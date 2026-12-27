@@ -1468,3 +1468,34 @@ export function lateStyles($, ours) {
     $(el).attr('rel', 'stylesheet').attr('media', 'print').attr('onload', "this.media='all'");
   });
 }
+
+// One whose tree cannot be kept, but which shows nothing of its own: only the page's content, put in a slot, with
+// the rest unseen (Shopify's <shopify-account>, its account button on every newer store: the theme's own icon and
+// "Account" in a plain button, and a sign-in window that stays shut). The slot is kept in a box laid out like the
+// one it stands in. Photographed, it came out blank, and SoccerMaxx's phone bar had a gap where "Account" is
+// (Shopify working set, 2026-12-26).
+// (Put on the page once; used by capture.mjs shadowStills and, for what a press opens, interact.mjs.)
+export function slottedHelper() {
+  window.__pvSlotted = (el) => {
+    const sr = el.shadowRoot; if (!sr) return null;
+    const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 1 && e.getBoundingClientRect().height > 1;
+    const shown = [], own = (root) => {
+      for (const e of root.querySelectorAll('*')) {
+        if (e.tagName === 'SLOT' && root === sr && e.assignedElements().some(seen)) { shown.push(e); continue; }
+        if (e.tagName === 'SLOT' || /^(STYLE|SCRIPT|LINK|TEMPLATE)$/.test(e.tagName)) continue;
+        if (e.parentElement && e.parentElement.closest('slot') && shown.includes(e.parentElement.closest('slot'))) continue;
+        const text = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+        if ((text || /^(IMG|SVG|VIDEO|CANVAS|IFRAME|INPUT|TEXTAREA|SELECT|OBJECT|EMBED)$/i.test(e.tagName)) && seen(e)) return true;
+        if (e.shadowRoot && seen(e) && own(e.shadowRoot)) return true;
+      }
+      return false;
+    };
+    if (own(sr) || !shown.length) return null;
+    const P = ['display', 'flex-direction', 'align-items', 'justify-content', 'gap', 'padding', 'margin', 'border', 'border-radius', 'background-color', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-transform', 'text-align', 'white-space', 'cursor'];
+    return shown.map((sl) => {
+      const box = sl.parentElement, slot = `<slot${sl.name ? ` name="${sl.name.replace(/[&"<]/g, '')}"` : ''}></slot>`; if (!box) return slot;
+      const cs = getComputedStyle(box), r = box.getBoundingClientRect();
+      return `<div style="${P.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(';').replace(/"/g, "'")};box-sizing:border-box;min-width:${+r.width.toFixed(2)}px;min-height:${+r.height.toFixed(2)}px">${slot}</div>`;
+    }).join('');
+  };
+}

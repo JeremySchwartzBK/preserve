@@ -80,7 +80,7 @@ export const LISTEN_INIT = `(() => {
   } catch (e) { /* as above */ }
 })();`;
 
-import { OVERLAY_SELECTORS, markPromos, keepOwnLayers, otherPlatform, parkPointer } from './lib.mjs';
+import { slottedHelper, OVERLAY_SELECTORS, markPromos, keepOwnLayers, otherPlatform, parkPointer } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 
 // In the page, right after a press: did the press send the page somewhere else? If so, where it came to rest is written
@@ -1571,12 +1571,12 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // noted as it stands open; shut, it is not drawn, and was left out of the saved page: Mackage's phone menu and
     // "Choose options" panel opened with no box, on top of the page (2026-12-27). capture.mjs shadowStills keeps it.
     // PRESERVE_OFF=shadowOpened
-    if (keep && SHOP && c.k === 'c' && !ruleOff('shadowOpened')) await page.evaluate(() => {
+    if (keep && SHOP && c.k === 'c' && !ruleOff('shadowOpened')) await page.evaluate(slottedHelper).then(() => page.evaluate(() => {
       for (const e of document.querySelectorAll('*')) {
         const sr = e.shadowRoot; if (!sr || !sr.querySelector('slot') || getComputedStyle(e).display === 'none') continue;
-        if ([...sr.querySelectorAll('*')].some((x) => { const r = x.getBoundingClientRect(); return r.width >= 40 && r.height >= 40 && x.checkVisibility({ visibilityProperty: true, opacityProperty: true }); })) e.__pvShOpen = sr.innerHTML;
+        if ([...sr.querySelectorAll('*')].some((x) => { const r = x.getBoundingClientRect(); return r.width >= 40 && r.height >= 40 && x.checkVisibility({ visibilityProperty: true, opacityProperty: true }); })) { e.__pvShOpen = sr.innerHTML; if (!e.hasAttribute('open')) e.__pvSlotOpen = window.__pvSlotted(e); }
       }
-    }).catch(() => {});
+    })).catch(() => {});
     const findClose = () => page.evaluate(([i, shop, sticky]) => {
             const L = window.__pvLast, roots = [...L.fresh, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
             // A drawer that was in the page all along and slides in when the page itself is given a class has changed

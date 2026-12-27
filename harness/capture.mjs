@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { PROFILES, launch, sleep, nudgeSize, phoneRootClip, unholdPage, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
+import { slottedHelper, PROFILES, launch, sleep, nudgeSize, phoneRootClip, unholdPage, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES, markStreamVideos, streamsSeen, streamVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -6177,6 +6177,7 @@ function afterCanvasStills() {
 // a small open tree with a slot and nothing to fetch or run is kept; anything else is photographed as before.
 export async function shadowStills(page, outDir, prof, info) {
   const keep = otherPlatform() && !ruleOff('shadowKept');
+  await page.evaluate(slottedHelper);
   const [n, kept] = await page.evaluate(async ([keep, marker, slots]) => {
     let i = 0; const kept = [];
     const tree = async (el, open) => {
@@ -6197,33 +6198,7 @@ export async function shadowStills(page, outDir, prof, info) {
       if (html.length > 40000 || /url\(|@import/i.test(html)) return null;
       return html;
     };
-    // One whose tree cannot be kept, but which shows nothing of its own: only the page's content, put in a slot, with
-    // the rest unseen (Shopify's <shopify-account>, its account button on every newer store: the theme's own icon and
-    // "Account" in a plain button, and a sign-in window that stays shut). The slot is kept in a box laid out like the
-    // one it stands in. Photographed, it came out blank, and SoccerMaxx's phone bar had a gap where "Account" is
-    // (Shopify working set, 2026-12-26).
-    const slotted = (el) => {
-      const sr = el.shadowRoot; if (!sr) return null;
-      const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 1 && e.getBoundingClientRect().height > 1;
-      const shown = [], own = (root) => {
-        for (const e of root.querySelectorAll('*')) {
-          if (e.tagName === 'SLOT' && root === sr && e.assignedElements().some(seen)) { shown.push(e); continue; }
-          if (e.tagName === 'SLOT' || /^(STYLE|SCRIPT|LINK|TEMPLATE)$/.test(e.tagName)) continue;
-          if (e.parentElement && e.parentElement.closest('slot') && shown.includes(e.parentElement.closest('slot'))) continue;
-          const text = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
-          if ((text || /^(IMG|SVG|VIDEO|CANVAS|IFRAME|INPUT|TEXTAREA|SELECT|OBJECT|EMBED)$/i.test(e.tagName)) && seen(e)) return true;
-          if (e.shadowRoot && seen(e) && own(e.shadowRoot)) return true;
-        }
-        return false;
-      };
-      if (own(sr) || !shown.length) return null;
-      const P = ['display', 'flex-direction', 'align-items', 'justify-content', 'gap', 'padding', 'margin', 'border', 'border-radius', 'background-color', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-transform', 'text-align', 'white-space', 'cursor'];
-      return shown.map((sl) => {
-        const box = sl.parentElement, slot = `<slot${sl.name ? ` name="${sl.name.replace(/[&"<]/g, '')}"` : ''}></slot>`; if (!box) return slot;
-        const cs = getComputedStyle(box), r = box.getBoundingClientRect();
-        return `<div style="${P.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(';').replace(/"/g, "'")};box-sizing:border-box;min-width:${+r.width.toFixed(2)}px;min-height:${+r.height.toFixed(2)}px">${slot}</div>`;
-      }).join('');
-    };
+    const slotted = window.__pvSlotted;   // lib.mjs slottedHelper
     for (const el of document.querySelectorAll('*')) {
       // Custom elements whose drawing lives in a shadow root (open or closed): defined, sized, and no light-DOM content.
       const tag = el.tagName.toLowerCase();
@@ -6237,6 +6212,9 @@ export async function shadowStills(page, outDir, prof, info) {
         if (html !== null) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(html)))); kept.push(tag + ' (shut)'); }
         continue;
       }
+      // Or one that stood in such a window, not drawn now that it is shut: Shopify's account button in The Landmark
+      // Project's phone menu lost the padding its shadow tree gives it, and "Log in" stood 40 px to the left.
+      if (keep && !pinned && el.__pvSlotOpen && (r.width < 8 || !el.checkVisibility({ visibilityProperty: true }))) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(el.__pvSlotOpen)))); kept.push(tag + ' (shut)'); continue; }
       if (r.width < 8 || r.height < 8 || getComputedStyle(el).visibility === 'hidden') continue;
       // One pinned to the window floats over the page (a chat bubble, an app's floating button): its box is see-through,
       // so its photo is a photo of the page behind it, and the picture, which takes the element's place in the page's

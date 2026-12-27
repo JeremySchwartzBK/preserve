@@ -54,9 +54,25 @@ for (const off of ['', 'inlineOnlyItsOwn']) {
   await ownCss(st); await p.goto('file://' + path.join(st, 'desktop.html')); await p.evaluate(() => window.__pvAct(0, 1));
   aside.push(await p.evaluate(() => { const r = document.querySelector('[data-pv-at="box"]').getBoundingClientRect(); return [r.left, r.height]; }));
 }
+// One panel serving two states that share their nearest mark (both hide the box beside it) and differ by a class on
+// the holder: each opens in its own place (Tenn Travel's menu opened where its search bar does, 2026-12-27).
+const place = [];
+for (const off of ['', 'actsOwnMark']) {
+  process.env.PRESERVE_OFF = off;
+  const st = fs.mkdtempSync(path.join(os.tmpdir(), 'pvoam-')); fs.mkdirSync(path.join(st, 'a'));
+  const act = ['as-search', 'as-side'].map((c, i) => ({ k: 'c', t: ['b' + i], ch: { pop: { c: [[c], []] }, near: { a: { hidden: [null, ''] } } }, add: [], u: { esc: true } }));
+  const pg = `<!doctype html><html><head><style>body{margin:0}.pop{position:relative;width:600px;height:400px}.stage{position:absolute;inset:0}.panel{position:relative;width:100px;height:100px;background:#cde}.as-search .panel{top:32px;margin:0 auto;width:200px}.as-side .panel{margin-left:auto;width:300px}</style></head><body><button data-pv-at="b0">Search</button><button data-pv-at="b1">Menu</button><div class="pop" data-pv-at="pop"><i data-pv-at="near">x</i><div class="stage"><div class="panel" id="p">panel</div></div></div>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(act)}</script>${ACT_SCRIPT}</body></html>`;
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(st, `${l}.html`), pg);
+  await ownCss(st); await p.goto('file://' + path.join(st, 'desktop.html')); const at = [];
+  for (const i of [0, 1]) { await p.evaluate((i) => window.__pvAct(i, 1), i); at.push(await p.evaluate(() => { const r = document.getElementById('p').getBoundingClientRect(), q = document.querySelector('.stage').getBoundingClientRect(); return [r.left, r.top - q.top, r.width].map(Math.round).join(); })); await p.evaluate((i) => window.__pvAct(i, 0), i); }
+  place.push(at);
+}
 await b.close();
 assert.deepEqual(aside, [[200, 500], [0, 500]], 'the box moves aside and takes its height; without the rule it stays: ' + JSON.stringify(aside));
 assert.equal(added, 260, 'a panel the hover adds opens to the height it was handed: ' + added);
 assert.deepEqual(tall, [300, 500, 200, 0], 'each menu opens the panel to its own height, and it closes: ' + JSON.stringify(tall));
+assert.deepEqual(place[0], ['200,32,200', '300,0,300'], 'each state puts the panel in its own place: ' + JSON.stringify(place));
+assert.notDeepEqual(place[1], place[0], 'the rule off: they mix, as before');
 console.log('own-css act var: ok');
 process.exit(0);

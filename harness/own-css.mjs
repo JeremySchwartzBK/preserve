@@ -586,15 +586,16 @@ async function layoutCss(base, stage, layout, report) {
     };
     // Rules for one state: each changed element gets the declarations it has in that state, keyed on the nearest
     // element whose attributes changed (itself, an ancestor, or a preceding sibling of either).
+    let actLog = null;
     function addState(name, d, changed, prefix = '', stateSel = stateSel0) {
       let n = 0, orphan = 0;
       for (const i in d) {
         const t = T.get(+i); if (!t) continue;
-        let sel = null;
+        let sel = null, mark = null;
         for (let k = 0; k < t.up.length && !sel; k++) {
           const a = t.up[k];
-          if (changed[a]) sel = stateSel(a, changed[a]) + (a === +i ? '' : ` .u${i}`), unique.add(a);
-          else { const s = t.sib[k].find((x) => changed[x]); if (s !== undefined) { sel = stateSel(s, changed[s]) + ` ~ .u${a}` + (a === +i ? '' : ` .u${i}`); unique.add(s); unique.add(a); } }
+          if (changed[a]) sel = stateSel(a, changed[a]) + (a === +i ? '' : ` .u${i}`), unique.add(a), mark = a;
+          else { const s = t.sib[k].find((x) => changed[x]); if (s !== undefined) { mark = s; sel = stateSel(s, changed[s]) + ` ~ .u${a}` + (a === +i ? '' : ` .u${i}`); unique.add(s); unique.add(a); } }
         }
         // Otherwise the element whose attributes changed sits elsewhere: a following sibling or a cousin, which plain
         // selectors can't reach (Colorize, Nov 19: a slideshow's pagers toggle and the slides beside them fade).
@@ -616,7 +617,7 @@ async function layoutCss(base, stage, layout, report) {
         }
         if (!sel) { orphan++; (report.orphanSamples ||= []).length < 6 && report.orphanSamples.push(`${name}: ${i} ${d[i][''] ? ser(d[i]['']).slice(0, 120) : Object.keys(d[i]).join(',')}`); continue; }
         unique.add(+i);
-        for (const ps in d[i]) { stateRules.push(`${prefix}${sel}${ps}{${ser(d[i][ps])}}`); n++; }
+        for (const ps in d[i]) { if (actLog && mark !== null) actLog.push({ at: stateRules.length, act: actLog.n, i, ps, mark, text: ser(d[i][ps]) }); stateRules.push(`${prefix}${sel}${ps}{${ser(d[i][ps])}}`); n++; }
       }
       report.states[name] = { changed: Object.keys(changed).length, rules: n, orphans: orphan };
     }
@@ -805,7 +806,8 @@ async function layoutCss(base, stage, layout, report) {
     const nActs = await page.evaluate(() => (window.__pvAct ? window.__pvActN : 0));
     dropActs.clear();
     if (nActs) {
-      let rules = 0, shown = 0;
+      let rules = 0, shown = 0; const actCh = {};
+      if (otherPlatform() && !ruleOff('actsOwnMark')) actLog = [];
       for (let i = 0; i < nActs; i++) {
         await startObs(); await page.evaluate((i) => window.__pvAct(i, 1), i); await sleep(60);
         const ch = await endObs();
@@ -837,14 +839,36 @@ async function layoutCss(base, stage, layout, report) {
           return out; }, i).catch(() => ({}));
         for (const k in cv) if (dd[k]) for (const ps in dd[k]) dd[k][ps] = dd[k][ps].map(([pk, pv, im]) => (typeof pv === 'string' && cv[k][pv.trim()] ? [pk, `var(${cv[k][pv.trim()]})`, im] : [pk, pv, im]));
         if (Object.keys(ch).length) {
-          const r0 = stateRules.length; addState(`act-${i}`, dd, ch);
+          const r0 = stateRules.length; if (actLog) actLog.n = i; addState(`act-${i}`, dd, ch);
           // A state our stylesheet can't draw is left out of the Preserve (the click or hover then does nothing, as
           // without the recorder) rather than shown half drawn.
-          if (report.states[`act-${i}`].orphans) { stateRules.length = r0; dropActs.add(i); }
-          else { rules += report.states[`act-${i}`].rules; shown++; }
+          if (report.states[`act-${i}`].orphans) { stateRules.length = r0; dropActs.add(i); if (actLog) while (actLog.length && actLog[actLog.length - 1].at >= r0) actLog.pop(); }
+          else { actCh[i] = ch; rules += report.states[`act-${i}`].rules; shown++; }
           delete report.states[`act-${i}`];
         }
         await page.evaluate((i) => window.__pvAct(i, 0), i); await revert(ch);
+      }
+      // A mark two states share does not tell them apart. Tenn Travel's one panel serves its search bar, menu and cart:
+      // search and menu both hide the search box ("hidden"), the nearest changed part to the panel, so the search
+      // bar's place was keyed on that and the menu opened 30 px off (Shopify, 2026-12-27). Where another state sets the
+      // same mark and the part looks different in it, the rule is keyed on a mark further up that the other does not
+      // set, if there is one. Other platforms. PRESERVE_OFF=actsOwnMark
+      if (actLog) {
+        const names = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
+        const covers = (o, m) => !!o && Object.entries(m).every(([a, [ov, nv]]) => { if (!o[a]) return false; if (a !== 'class') return o[a][1] === nv;
+          const was = names(ov), now = names(nv), there = names(o[a][1]); return [...now].every((x) => was.has(x) || there.has(x)) && [...was].every((x) => now.has(x) || !there.has(x)); });
+        const look = new Map(actLog.map((e) => [`${e.act}|${e.i}|${e.ps}`, e.text])), all = Object.keys(actCh); let n = 0;
+        for (const e of actLog) {
+          const mine = actCh[e.act], rivals = all.filter((j) => +j !== e.act && covers(actCh[j][e.mark], mine[e.mark]) && look.get(`${j}|${e.i}|${e.ps}`) !== e.text); if (!rivals.length) continue;
+          const own = (x) => mine[x] && !rivals.some((j) => covers(actCh[j][x], mine[x])), t = T.get(+e.i); let sel = null;
+          for (let k = 0; k < t.up.length && !sel; k++) {
+            const a = t.up[k], tail = a === +e.i ? '' : ` .u${e.i}`;
+            if (own(a)) { sel = stateSel0(a, mine[a]) + tail; unique.add(a); }
+            else { const s = t.sib[k].find(own); if (s !== undefined) { sel = stateSel0(s, mine[s]) + ` ~ .u${a}` + tail; unique.add(s); unique.add(a); } }
+          }
+          if (sel) { stateRules[e.at] = `${sel}${e.ps}{${e.text}}`; n++; }
+        }
+        if (n) report.actsOwnMark = n; actLog = null;
       }
       report.states.acts = { states: nActs, shown, rules, dropped: dropActs.size };
     }
