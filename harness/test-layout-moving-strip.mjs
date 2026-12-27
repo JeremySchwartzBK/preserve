@@ -36,5 +36,9 @@ const names = ['tee', 'cap', 'mug', 'sock', 'coat'], row = (first, list = names)
 const starts = (l, c) => compareLayout(l, c)['row-starts-elsewhere'].length;
 assert.equal(starts(row('tee'), row('sock')), 1, 'a row three along'); assert.equal(starts(row('tee'), row('tee')), 0);
 assert.equal(starts(row('tee'), row('sock', ['sock', 'mug', 'tee', 'cap', 'coat'])), 0, 'a shuffled list has no first item to compare');
+// Words at the end of the body that the live page holds nowhere: a captcha's notice (Mycurestore, 2026-12-27).
+const page = (loose) => ({ blocks: {}, overlaps: {}, words: { loose: [{ words: loose, y: 900, id: 'x' }], all: 'privacy terms skip to content '.repeat(10) } });
+const left = (w) => compareLayout(page([]), page(w))['left-over-part'].length;
+assert.equal(left(['protected by hcaptcha', 'privacy', 'terms']), 1, 'the notice is reported'); assert.equal(left(['skip to content']), 0, 'words the live page holds are not');
 console.log('layout-moving-strip: ok');
 process.exit(0);

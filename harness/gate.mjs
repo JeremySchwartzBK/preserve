@@ -90,6 +90,7 @@ const LAYOUT_TEXT = {
   'part-size-differs': 'a part of the page is a different size than on the live page',
   'part-moved': 'a part of the page sits in a different place than on the live page',
   'row-starts-elsewhere': 'a row of items starts at a different item than on the live page',
+  'left-over-part': 'something shows that is not on the live page',
   'picture-size-differs': 'a picture shows at a different size than on the live page',
   'text-wraps-differently': 'text breaks onto a different number of lines than on the live page',
   'parts-overlap-differently': 'parts of the page overlap differently than on the live page',

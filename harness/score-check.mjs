@@ -36,7 +36,7 @@ export const KIND = {
   'motion-lost': 'behavior', 'video-hidden': 'behavior', 'video-not-playing': 'behavior', 'animation-flattened': 'behavior', 'hover-effect-lost': 'behavior', 'drag-lost': 'behavior', 'arrows-lost': 'behavior', 'scroll-effect-lost': 'behavior', 'top-bar-not-held': 'behavior', 'top-bar-stays': 'behavior',
   'broken-images': 'content', 'blank-images': 'content', 'section-backdrop-differs': 'content', 'gallery-blank-slide': 'content', 'page-length-differs': 'content',
   'font-not-on-google-fonts': 'font',
-  'part-size-differs': 'layout', 'part-moved': 'layout', 'row-starts-elsewhere': 'layout', 'picture-size-differs': 'layout', 'parts-overlap-differently': 'layout', 'part-cut-off': 'layout',
+  'part-size-differs': 'layout', 'part-moved': 'layout', 'row-starts-elsewhere': 'layout', 'left-over-part': 'layout', 'picture-size-differs': 'layout', 'parts-overlap-differently': 'layout', 'part-cut-off': 'layout',
   'text-wraps-differently': ['font', 'layout'], 'frame-missing': 'frame', 'frame-size-differs': 'frame',
   'first-screen-differs': 'vague', 'page-differs': 'vague', 'differs-at-other-widths': 'vague', 'breaks-on-resize': 'vague', 'own-stylesheet-mismatch': 'vague',
 };

@@ -323,6 +323,25 @@ export const rowStarts = () => {
   return out;
 };
 
+// Words standing in the page outside its own parts (header, main, footer, sections), and every word the page holds, seen
+// or not: what an app or a captcha service put at the end of the body.
+export const looseWords = () => {
+  const norm = (t) => (t || '').replace(/\s+/g, ' ').trim().toLowerCase(), out = [];
+  for (const top of document.body.children) {
+    if (/^(script|style|noscript|template|link|iframe)$/.test(top.localName) || /preserve|^pv-/.test(top.id + ' ' + top.className) || top.matches('header,main,footer,nav') || top.querySelector('header,main,footer,h1') || document.body.children.length < 3) continue;
+    const words = [], w = document.createTreeWalker(top, NodeFilter.SHOW_TEXT); let first = null;
+    for (let n; (n = w.nextNode());) {
+      const t = norm(n.data), e = n.parentElement; if (t.length < 4 || !/\p{L}{3}/u.test(t) || e.closest('script,style,noscript,template')) continue;
+      if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const g = document.createRange(); g.selectNodeContents(n); const r = g.getBoundingClientRect();
+      if (r.width < 8 || r.height < 6 || r.right < 8 || r.left > innerWidth - 8 || r.bottom + scrollY < 0) continue;
+      first ||= { y: Math.round(r.top + scrollY), id: top.id || '' }; words.push(t);
+    }
+    if (words.length) out.push({ words, ...first });
+  }
+  return { loose: out, all: norm(document.body.textContent) };
+};
+
 export async function probeLayout(browser, url, { prof = 'desktop', width, isCopy = false, fontSwaps = {} } = {}) {
   const base = PROFILES[prof].context;
   const ctx = await browser.newContext({ ...base, viewport: { width: width || base.viewport.width, height: base.viewport.height }, ignoreHTTPSErrors: true });
@@ -359,6 +378,7 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
       const two = new Map((await page.evaluate(rowStarts).catch(() => [])).map((x) => [x.key, x.first]));
       m.rows = one.filter((x) => x.first && two.get(x.key) === x.first);
     }
+    if (otherPlatform() && !ruleOff('leftOverParts')) m.words = await page.evaluate(looseWords).catch(() => null);
     if (!isCopy) {
       const drawn = await framesDrawn(page); let i = 0;
       for (const b of Object.values(m.blocks)) for (const f of b.frames || []) f.drawn = drawn[i++] ?? null;
@@ -380,7 +400,7 @@ export const LIMITS = {
   minBlock: 40,                  // blocks smaller than this (either side) are not size-checked
 };
 
-export const CODES = ['part-size-differs', 'part-moved', 'picture-size-differs', 'text-wraps-differently', 'parts-overlap-differently', 'part-cut-off', 'frame-missing', 'frame-size-differs', 'row-starts-elsewhere'];
+export const CODES = ['part-size-differs', 'part-moved', 'picture-size-differs', 'text-wraps-differently', 'parts-overlap-differently', 'part-cut-off', 'frame-missing', 'frame-size-differs', 'row-starts-elsewhere', 'left-over-part'];
 
 
 export function compareLayout(live, copy, { label = '', codes = null } = {}) {
@@ -399,6 +419,15 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     const li = l.names.filter((x) => c.names.includes(x)), ci = c.names.filter((x) => l.names.includes(x));
     if (li.length < l.names.length * 0.8 || li.join('|') !== ci.join('|')) continue;
     out['row-starts-elsewhere'].push({ at: { blockId: l.key.replace(/#\d+$/, ''), label: l.label, pageY: l.y }, detail: `${where}a row starts at “${c.label}” in the Preserve and at “${l.label}” on the live page` });
+  }
+  // A part outside the page's own whose words the live page holds nowhere, shown or hidden: "Protected by hCaptcha" at
+  // the foot of Mycurestore's phone copy, put in while the page was being recorded (Shopify, 2026-12-27). Only seen by
+  // eye before. Other platforms. PRESERVE_OFF=leftOverParts
+  if (live.words && copy.words && live.words.all.length > 200) for (const p of copy.words.loose) {
+    // (Most of its words, that is: "Privacy" and "Terms" under it stand in the page's footer as well.)
+    const gone = p.words.filter((t) => !live.words.all.includes(t)), len = (l) => l.join('').length;
+    if (len(gone) < 8 || len(gone) < len(p.words) / 2) continue;
+    out['left-over-part'].push({ at: { blockId: p.id, label: gone[0].slice(0, 60), pageY: p.y }, detail: `${where}“${gone.slice(0, 2).join(' ').slice(0, 60)}” shows in the Preserve and not on the live page` });
   }
   // Sections where some words differ (contact details we replace, live edits): rows there size around other words.
   const reworded = new Set();
