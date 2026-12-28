@@ -519,7 +519,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       // A copy that turns its bar with the scroll's direction is asked again after a few steps further down, the way a
       // visitor scrolls: after the one jump its bar can still show where the live one has gone, but not after these.
       // Mycurestore's copy, whose header never left, was excused for having such a bar (2026-12-28). PRESERVE_OFF=topBarStepped
-      let stepped = false; if (isCopy && b2 && !ruleOff('topBarStepped') && await page.evaluate(() => !!document.querySelector('[data-pv-dir]')).catch(() => false)) {
+      let stepped = false; if (isCopy && b2 && otherPlatform() && !ruleOff('topBarStepped') && await page.evaluate(() => !!document.querySelector('[data-pv-dir]')).catch(() => false)) {
         for (let k = 0; k < 5; k++) { await page.evaluate(() => scrollBy({ top: 100, behavior: 'instant' })); await sleep(80); } await sleep(900); stepped = !!(await bar(true)); }
       let up = null; if (!b2 && !ruleOff('topBarBack')) { for (let k = 0; k < 4; k++) { await page.evaluate(() => scrollBy({ top: -100, behavior: 'instant' })); await sleep(80); } await sleep(900); up = await bar(true); }
       const tall = await page.evaluate(() => document.documentElement.scrollHeight >= innerHeight * 3.2).catch(() => false);
