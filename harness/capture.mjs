@@ -14,6 +14,7 @@ import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } f
 import { saveFrames } from './frames.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED, hoverMarksOff, HOVER_MARKS_OFF, noteCurrent } from './interact.mjs';
 import { recordHoverScrub } from './hover-scrub.mjs';
+import { recordMenuLevels } from './menu-levels.mjs';
 import { recordCompareDrag } from './compare-drag.mjs';
 import { recordRowDots } from './row-dots.mjs';
 import { ruleOff } from './rules.mjs';
@@ -8112,6 +8113,8 @@ export async function capture(url, outDir) {
     // Before-and-after pictures (compare-drag.mjs): the line dragged across once.
     if (otherPlatform() && !ruleOff('compareDrag')) (info.compareDrag ||= {})[prof] = await recordCompareDrag(page, { touch: prof === 'mobile' });
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) (info.interactions ||= {})[prof] = await recordInteractions(page, prof, skipPress[prof] ? { skipSigs: skipPress[prof] } : {}).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    // The rows inside the menus those presses open (menu-levels.mjs): "Women >" in a phone menu shows only once it is open.
+    if (otherPlatform() && !ruleOff('menuLevels') && info.interactions?.[prof] && !info.interactions[prof].error) (info.menuLevels ||= {})[prof] = await recordMenuLevels(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // A page that stopped answering while we pressed (interact.mjs FROZEN) can't be saved: that layout is taken again
     // from the start, without presses.
     // (So too one where the presses ran far past their time: the page was left wherever a press that never ended put it.)

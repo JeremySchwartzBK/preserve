@@ -154,7 +154,7 @@ async function watchFrozen(page, stop, { every = 5000, wait = 15000 } = {}) {
 }
 const PX = 48;
 // Attributes a picture's loader sets when it comes into view.
-const LAZY_ATTR = /^(src|srcset|sizes|loading|data-src|data-srcset|data-loader|data-load|data-loaded|data-image-.*|data-image)$/; // a pixel counts as changed past this sum of channel differences (behavior.mjs)
+export const LAZY_ATTR = /^(src|srcset|sizes|loading|data-src|data-srcset|data-loader|data-load|data-loaded|data-image-.*|data-image)$/; // a pixel counts as changed past this sum of channel differences (behavior.mjs)
 
 // Already replayed by our own stand-ins, or not this step's job: galleries, plugin carousels (one click is one step of
 // many, a later step's job), video players, sliders, tickers, followers, scroll effects,
@@ -164,7 +164,7 @@ const SKIP_IN = '[data-pv-rdi],[data-pv-rdk]:has([data-pv-rdi]),.gm-style,.sqs-b
 
 // The changes between two attribute records, per element: class names added and removed, inline style properties,
 // other attributes.
-function splitChange(attr, ov, nv) {
+export function splitChange(attr, ov, nv) {
   if (attr === 'class') {
     const o = new Set((ov || '').split(/\s+/).filter(Boolean)), n = new Set((nv || '').split(/\s+/).filter(Boolean));
     const add = [...n].filter((x) => !o.has(x)), rem = [...o].filter((x) => !n.has(x));

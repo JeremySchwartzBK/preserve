@@ -1,0 +1,67 @@
+// The second level of a menu: a phone menu whose rows open more, by sliding a panel in with its own "Back", by folding a
+// list out under the row, and a third level inside the second. The recorder (menu-levels.mjs) presses each row on the
+// page while its menu is open; the copy, without the page's own code, opens the same levels with the same looks, goes
+// back, and shuts them with the menu. On live Shopify stores 11 of 11 opened and no copy did (2026-12-28).
+// Usage: node test-menu-levels.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+process.env.PRESERVE_PLATFORM = 'shopify';
+import { recordMenuLevels } from './menu-levels.mjs';
+import { ownCss } from './own-css.mjs';
+import { ACT_SCRIPT } from './build.mjs';
+import { launch, PROFILES } from './lib.mjs';
+
+const acts = [{ k: 'c', t: ['1'], ch: { 1: { a: { 'aria-expanded': ['false', 'true'] } }, 2: { c: [['open'], []] } }, add: [], u: { again: true } }];
+const code = `<script>
+const $=(q)=>document.querySelector(q);
+$('#burger').onclick=()=>{const o=$('#drawer').classList.toggle('open');$('#burger').setAttribute('aria-expanded',o);if(!o)document.querySelectorAll('.panel').forEach(p=>p.classList.remove('in'))};
+document.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>{$(b.dataset.to).classList.add('in');b.setAttribute('aria-expanded','true')});
+document.querySelectorAll('.return').forEach(b=>b.onclick=()=>{const p=b.closest('.panel');p.classList.remove('in');$('[data-to="#'+p.id+'"]').setAttribute('aria-expanded','false')});
+$('#fold').onclick=()=>{const o=$('#list').classList.toggle('out');$('#fold').setAttribute('aria-expanded',o)};
+</script>`;
+const page = (own) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{margin:0;font:16px sans-serif}header{height:60px}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}
+#drawer{position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff;overflow:hidden;visibility:hidden}#drawer.open{visibility:visible}
+.panel{position:absolute;inset:0;background:#fde;transform:translateX(100%);visibility:hidden}.open .panel.in{transform:none;visibility:visible}
+#list{height:0;overflow:hidden;background:#def}#list.out{height:88px;background:#fed}</style></head><body>
+<header><button id="burger" data-pv-at="1" aria-expanded="false" aria-label="Menu">=</button></header>
+<div id="drawer" data-pv-at="2"><button id="w" data-to="#women" aria-expanded="false">Women</button><button id="fold" aria-expanded="false">Help</button>
+<div id="list"><a href="/faq">Questions</a><a href="/ship">Delivery</a></div><a href="/about">About</a>
+<div class="panel" id="women"><button class="return">Back</button><a href="/w1">Coats</a><button id="s" data-to="#shoes" aria-expanded="false">Shoes</button><div class="panel" id="shoes"><button class="return">Back</button><a href="/w2">Boots</a></div></div></div>
+<main style="height:2000px"><a href="/x">Shop</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(acts)}</script>${own}</body></html>`;
+
+const b = await launch();
+try {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')), f = path.join(dir, 'live.html');
+  fs.mkdirSync(path.join(dir, 'a')); fs.writeFileSync(f, page(code));
+  const c = await b.newContext({ ...PROFILES.mobile.context }), p = await c.newPage(); await p.goto('file://' + f);
+  const look = () => p.evaluate(() => [...document.querySelectorAll('#drawer,#drawer *,#burger')].map((e) => [e.className, e.getAttribute('aria-expanded')].join()).join('|'));
+  const rest = await look(), out = await recordMenuLevels(p);
+  assert.ok(!out.error, out.error); assert.equal(out.kept, 3, JSON.stringify(out)); assert.equal(await look(), rest, 'the page is left as it was at rest');
+  const D = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1).map((d) => [d.k, document.querySelector(`[data-pv-at="${d.t[0]}"]`).id, d.in, !!d.u.again, !!d.u.by]));
+  assert.deepEqual(D, [['n', 'w', 'p0', false, true], ['n', 'fold', 'p0', true, false], ['n', 's', 'n0', false, true]]);
+
+  // The copy: the page without its code, with our player and our stylesheet.
+  await p.evaluate(() => document.querySelectorAll('script:not([type])').forEach((s) => s.remove()));
+  const html = (await p.content()).replace('</body>', `${ACT_SCRIPT}</body>`);
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `${l}.html`), html);
+  fs.unlinkSync(f);
+  const r = await ownCss(dir); for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
+  const q = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await q.goto('file://' + path.join(dir, 'mobile.html'));
+  const seen = () => q.evaluate(() => [...document.querySelectorAll('#drawer a,#drawer button')].filter((e) => { const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + 9, r.top + 9); return r.width > 4 && h === e; }).map((e) => e.innerText).join(' '));
+  const tap = async (t, n = 0) => { await q.getByText(t, { exact: true }).nth(n).tap(); await q.waitForTimeout(150); return seen(); };
+  assert.equal(await seen(), '');
+  const main = await tap('='); assert.equal(main, 'Women Help About');
+  assert.equal(await tap('Help'), 'Women Help Questions Delivery About', 'the list folds out under its row');
+  assert.equal(await tap('Help'), main, 'and in again');
+  assert.equal(await tap('Women'), 'Back Coats Shoes', 'the panel covers the menu');
+  assert.equal(await tap('Shoes'), 'Back Boots', 'a level inside the level');
+  assert.equal(await tap('Back', 1), 'Back Coats Shoes');
+  assert.equal(await tap('Back'), main);
+  await tap('Women'); assert.equal(await tap('='), '', 'the menu shuts');
+  assert.equal(await tap('='), main, 'and opens again on its first level');
+  console.log('ok');
+} finally { await b.close(); }

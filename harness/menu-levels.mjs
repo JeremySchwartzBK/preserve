@@ -1,0 +1,176 @@
+// The second level of a menu a press opens. interact.mjs presses every control that shows on the page at rest; the rows
+// inside a menu show only once it is open, so "Women >" in a phone menu was never pressed, and in the copy it did
+// nothing (11 of 11 Shopify stores whose rows open live, 2026-12-28). With the presses recorded and the page at rest,
+// each menu a kept press opens is opened again on the live page; each row in it that holds more is pressed once; the
+// class names, attributes and inline styles that press changes are kept as a state of its own that hangs from the
+// menu's (script#preserve-acts-data, k:'n', `in` the id of the state it opens inside), with the way back: a second
+// press on the row (`again`) or a control the opened level shows (`by`). A row inside an opened level is pressed too.
+// Afterwards every part is put back as it was, whatever the menu's own way of closing left behind.
+// build.mjs ACT_SCRIPT replays them, own-css.mjs writes their looks. Other platforms only. PRESERVE_OFF=menuLevels
+import { splitChange, LAZY_ATTR } from './interact.mjs';
+
+const MAX_ROWS = 24, MAX_MENUS = 3, BUDGET = 150000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// What the page says of itself: every part's attributes, and the controls a visitor could press now.
+export const LEVELS_INIT = () => {
+  if (window.__pvLv) return;
+  const OURS = /^(data-pv-|data-preserve)/, CTRL = 'a,button,summary,[role=button],[aria-expanded],[aria-controls]';
+  const attrs = (e) => { const o = {}; for (const a of e.attributes) if (!OURS.test(a.name)) o[a.name] = a.value; return o; };
+  const text = (e) => ((e.innerText || '').trim() || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').slice(0, 60);
+  const shows = (e) => {
+    const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4 || r.right < 4 || r.left > innerWidth - 4) return false;
+    if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+    // Cut away by a box around it (a level folded to no height).
+    for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) {
+      const s = getComputedStyle(p); if (s.overflowX === 'visible' && s.overflowY === 'visible') { if (s.position === 'fixed') break; continue; }
+      const q = p.getBoundingClientRect(); if (q.height < 2 || q.width < 2) return false;
+      if (s.overflowY !== 'auto' && s.overflowY !== 'scroll' && (r.top >= q.bottom - 2 || r.bottom <= q.top + 2)) return false;
+      if (r.left >= q.right - 2 || r.right <= q.left + 2) return false;
+      if (s.position === 'fixed') break;
+    }
+    return true;
+  };
+  const point = (e) => { const r = e.getBoundingClientRect(); return [Math.min(innerWidth - 3, Math.max(3, r.left + r.width / 2)), Math.min(innerHeight - 3, Math.max(3, r.top + r.height / 2))]; };
+  const hit = (e) => { const h = document.elementFromPoint(...point(e)); return !!h && (h === e || e.contains(h) || (h.contains(e) && !!h.closest(CTRL))); };
+  const L = window.__pvLv = {
+    els: new Map(), n: 0,
+    ref(e) { for (const [k, x] of L.els) if (x === e) return k; L.els.set(++L.n, e); return L.n; },
+    snap() { const m = new Map(); for (const e of document.querySelectorAll('*')) m.set(e, attrs(e)); return m; },
+    // The part of the page a row belongs to: the highest box around it that does not hold the page's own content.
+    scope(e) { let s = e; for (let p = e.parentElement; p && p !== document.body && !p.querySelector('main,#main,#MainContent,[role=main]'); p = p.parentElement) s = p; return s; },
+    diff(a, b, row) {
+      const s = L.scope(row), out = [];
+      for (const [e, now] of b) {
+        const was = a.get(e); if (!was || !(s.contains(e) || e.contains(row))) continue;
+        const d = {}; for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (was[k] !== now[k]) d[k] = [was[k] ?? null, now[k] ?? null];
+        if (Object.keys(d).length) out.push([L.ref(e), d, e.localName]);
+      }
+      return out;
+    },
+    fresh(a, row) { const s = L.scope(row); let n = 0; for (const e of s.querySelectorAll('*')) if (!a.has(e) && a.has(e.parentElement) && (e.innerText || '').trim()) n++; return n; },
+    // Controls showing now, those further down a menu that scrolls too.
+    now(root) { return [...(root || document).querySelectorAll(CTRL)].filter(shows).map((e) => [L.ref(e), text(e)]); },
+    menuOf(trigger, before) {
+      const had = new Set(before), l = [...document.querySelectorAll(CTRL)].filter((e) => !had.has(L.ref(e)) && shows(e) && !trigger.contains(e) && !e.closest('main,#main,#MainContent,[role=main]'));
+      return l.length >= 3 ? l : null;
+    },
+    rows(ids) {
+      return ids.filter((k) => { const e = L.els.get(k); if (!e || !e.isConnected || !shows(e)) return false;
+        const n = [text(e), e.getAttribute('aria-label'), e.id, e.getAttribute('class'), e.getAttribute('aria-controls')].join(' ');
+        if (/close|cart|search|\bbag\b|log ?in|account|country|currency|language|locali[sz]|subscribe|sign ?up|wishlist|back/i.test(n)) return false;
+        // Every row that says it holds more, a bare button, a link to nowhere, or a link whose list item holds a list.
+        if (e.matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]')) return true;
+        if (e.localName === 'button' || e.getAttribute('role') === 'button') return !e.closest('form');
+        const h = e.getAttribute('href'); return e.localName === 'a' && (h === null || /^(#|javascript:)/.test(h.trim()));
+      });
+    },
+    bring(k) { const e = L.els.get(k); if (!e || !e.isConnected || !shows(e)) return null; const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) e.scrollIntoView({ block: 'center', behavior: 'instant' }); return hit(e) ? point(e) : null; },
+  };
+  // A press never leaves the page, whatever the row links to; the site's own code has answered by now.
+  L.stay = (ev) => { const a = ev.composedPath().find((x) => x.localName === 'a' && x.hasAttribute('href')); if (a && !/^(#|javascript:)/.test(a.getAttribute('href').trim())) ev.preventDefault(); };
+  L.noSend = (ev) => ev.preventDefault();
+  addEventListener('click', L.stay); addEventListener('submit', L.noSend, true);
+};
+
+export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
+  const out = { menus: 0, rows: 0, kept: 0, skipped: {} }, t0 = Date.now(), late = () => Date.now() - t0 > budget;
+  const skip = (w) => { out.skipped[w] = (out.skipped[w] || 0) + 1; };
+  const url0 = page.url(), y0 = await page.evaluate(() => scrollY);
+  const acts = await page.evaluate(() => { try { return JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch { return []; } });
+  if (!acts.some((d) => d.k === 'c')) return out;
+  await page.evaluate(LEVELS_INIT);
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await sleep(300);
+  await page.evaluate(() => { window.__pvLv.rest = window.__pvLv.snap(); });
+  const settle = async () => { await sleep(700); let last = null; for (let i = 0; i < 8; i++) { const s = await page.evaluate(() => { const l = window.__pvLv.now(); return l.length + '|' + l.map((x) => x[0]).join(','); }); if (s === last) break; last = s; await sleep(250); } };
+  const press = async (k) => { const p = await page.evaluate((k) => window.__pvLv.bring(k), k); if (!p) return false; await page.mouse.click(p[0], p[1]); await settle(); return page.url() === url0; };
+  const showing = () => page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
+  // The same controls showing, but for a few: a slideshow turning beside the menu brings its own in and out.
+  const same = (a, b) => { const s = new Set(a), n = b.filter((x) => s.has(x)).length, most = Math.max(a.length, b.length); return most - n <= Math.max(2, most * 0.08); };
+  // Back from a level: what it brought is gone and what stood there before shows.
+  const wentBack = (now, at0, more) => { const s = new Set(now); return more.filter((x) => s.has(x)).length <= more.length * 0.1 && at0.filter((x) => s.has(x)).length >= at0.length * 0.9; };
+  // Everything as it was at rest, by hand: the menu's own closing can leave a level open inside it.
+  const putBack = () => page.evaluate(([src, fl]) => {
+    const L = window.__pvLv, LAZY = new RegExp(src, fl);
+    for (const [e, was] of L.rest) { if (!e.isConnected) continue; for (const a of [...e.attributes]) if (!/^(data-pv-|data-preserve)/.test(a.name) && !(a.name in was) && !(LAZY.test(a.name) && /^(img|source)$/.test(e.localName))) e.removeAttribute(a.name);
+      for (const a in was) if (e.getAttribute(a) !== was[a] && !(LAZY.test(a) && /^(img|source)$/.test(e.localName))) e.setAttribute(a, was[a]); }
+  }, [LAZY_ATTR.source, LAZY_ATTR.flags]);
+  const found = [];
+  try {
+    for (let i = 0; i < acts.length && out.menus < MAX_MENUS && !late(); i++) {
+      const d = acts[i]; if (d.k !== 'c' || (d.add || []).length) continue;
+      const trig = await page.evaluate((id) => { const e = document.querySelector(`[data-pv-at="${id}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return r.width && r.top >= -5 && r.top < 220 && r.width < innerWidth * 0.5 ? window.__pvLv.ref(e) : null; }, d.t[0]);
+      if (!trig) continue;
+      const before = await showing();
+      const open = async () => { if (!(await press(trig))) return null; return page.evaluate(([k, b]) => { const L = window.__pvLv, l = L.menuOf(L.els.get(k), b); return l && l.map((e) => L.ref(e)); }, [trig, before]); };
+      const shut = async () => { await page.keyboard.press('Escape').catch(() => {}); await sleep(500); if (!same(await showing(), before)) { await press(trig); } await putBack(); await sleep(300); };
+      let menu = await open(); if (!menu) { await shut(); continue; }
+      const shown = await showing();
+      out.menus++;
+      // Each level once: the rows of the menu, then the rows of what each of them opened.
+      const queue = (await page.evaluate((l) => window.__pvLv.rows(l), menu)).map((row) => ({ row, path: [] }));
+      const seen = new Set(queue.map((q) => q.row));
+      while (queue.length && out.rows < MAX_ROWS && !late()) {
+        const q = queue.shift();
+        const reach = async () => { for (const p of q.path) if (!(await press(p))) return false; return true; };
+        if (!(await reach())) { skip('not reached'); await shut(); if (!(menu = await open())) break; continue; }
+        const at0 = await showing();
+        await page.evaluate(() => { window.__pvLv.a = window.__pvLv.snap(); });
+        out.rows++;
+        if (!(await press(q.row))) { skip('covered or left the page'); if (page.url() !== url0) throw new Error('left the page'); await shut(); if (!(menu = await open())) break; continue; }
+        const r = await page.evaluate((k) => { const L = window.__pvLv, b = L.snap(), row = L.els.get(k); L.b = b; return { ch: L.diff(L.a, b, row), fresh: L.fresh(L.a, row) }; }, q.row);
+        const at1 = await showing(), more = at1.filter((x) => !at0.includes(x));
+        let u = null;
+        if (!more.length || !r.ch.length) skip('nothing opened'); else if (r.fresh > 2) skip('drawn anew');
+        else {
+          // The way back: the same row again, else the first of what the new level shows that leads back.
+          if (await press(q.row) && wentBack(await showing(), at0, more)) u = { again: true };
+          else {
+            if (!same(await showing(), at1)) { await shut(); menu = await open(); if (!menu || !(await reach()) || !(await press(q.row))) { found.push({ ...q, i, ch: r.ch, u: {} }); break; } }
+            const [says, back] = await page.evaluate((more) => { const L = window.__pvLv, l = more.map((k) => [k, L.els.get(k)]).filter(([, e]) => e.localName !== 'a' || !e.getAttribute('href') || /^#/.test(e.getAttribute('href')));
+              const says = l.filter(([, e]) => /back|return|previous|prev\b|‹|←|zurück|retour|tilbage|terug|indietro/i.test([e.innerText, e.getAttribute('aria-label'), e.getAttribute('class')].join(' ')));
+              return [says.map((x) => x[0]), [...says, ...l.filter((x) => !says.includes(x)).sort((x, y) => x[1].getBoundingClientRect().top - y[1].getBoundingClientRect().top)].slice(0, 3).map((x) => x[0])]; }, more);
+            for (const b of back) if (await press(b)) { { const at2 = await showing(); if (wentBack(at2, at0, more)) { u = { by: [b] }; break; } if (!same(at2, at1)) break; } }
+            if (!u && says.length) u = { by: says.slice(0, 1) }; // it says it leads back
+          }
+          found.push({ ...q, i, ch: r.ch, u: u || {} });
+          const deeper = q.path.length ? [] : await page.evaluate((l) => l.length ? l.filter((k) => { const e = window.__pvLv.els.get(k); return e && e.isConnected && e.matches('summary,button,[aria-expanded],[aria-controls],[aria-haspopup]'); }) : [], more);
+          for (const k of deeper) if (!seen.has(k) && !(u?.by || []).includes(k)) { seen.add(k); queue.push({ row: k, path: [q.row], deep: true }); }
+        }
+        // Back to the menu as it opened, for the next row.
+        if (!same(await showing(), shown)) { await shut(); if (!(menu = await open())) break; }
+      }
+      await shut();
+    }
+  } catch (e) { out.error = String(e.message).split('\n')[0]; }
+  // Into the page's list of states, each hanging from the one it opens inside.
+  out.kept = await page.evaluate(async ([found, url0]) => {
+    const L = window.__pvLv, el = document.getElementById('preserve-acts-data'); if (location.href !== url0 || !L) return 0;
+    const D = JSON.parse(el.textContent); let n = 0, top = 0; for (const e of document.querySelectorAll('[data-pv-at]')) top = Math.max(top, +e.getAttribute('data-pv-at') || 0);
+    const S = window.__pvActs; if (S) S.n = Math.max(S.n, top + 1);
+    const id = (k) => { const e = L.els.get(k); if (!e || !e.isConnected) return null; if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S ? S.n++ : ++top)); return e.getAttribute('data-pv-at'); };
+    const byRow = {};
+    for (const f of found) {
+      const up = f.path.length ? byRow[`${f.i}|${f.path[f.path.length - 1]}`] : D[f.i]; if (!up || !Object.keys(f.changes).length) continue;
+      const t = id(f.row); if (t === null) continue;
+      const ch = {}; for (const k in f.changes) { const x = id(+k); if (x !== null) ch[x] = f.changes[k]; }
+      const u = f.u.by ? { by: f.u.by.map(id).filter((x) => x !== null) } : f.u;
+      const s = { k: 'n', id: `n${n}`, in: (up.id ||= `p${f.i}`), t: [t], ch, add: [], u }; D.push(s); byRow[`${f.i}|${f.row}`] = s; n++;
+    }
+    el.textContent = JSON.stringify(D); return n;
+  }, [found.map((f) => {
+    const changes = {};
+    for (const [k, d, tag] of f.ch) for (const [attr, [ov, nv]] of Object.entries(d)) {
+      if (LAZY_ATTR.test(attr) && /^(img|source|video|picture)$/.test(tag)) continue;
+      if (/https?:|url\(/i.test(nv || '') || /https?:|url\(/i.test(ov || '')) continue;
+      const x = splitChange(attr, ov, nv); if (!x) continue;
+      const o = (changes[k] ||= {}); if (x.c) o.c = x.c; if (x.s) o.s = x.s; if (x.a) o.a = { ...(o.a || {}), ...x.a };
+    }
+    return { i: f.i, row: f.row, path: f.path, u: f.u, changes };
+  }), url0]).catch((e) => { out.error = String(e.message).split('\n')[0]; return 0; });
+  await putBack().catch(() => {});
+  await page.evaluate((y) => { const L = window.__pvLv; if (L) { removeEventListener('click', L.stay); removeEventListener('submit', L.noSend, true); delete window.__pvLv; } document.activeElement?.blur?.(); scrollTo({ top: y, behavior: 'instant' }); }, y0).catch(() => {});
+  await page.mouse.move(-2, 300).catch(() => {});
+  out.ms = Date.now() - t0;
+  return out;
+}

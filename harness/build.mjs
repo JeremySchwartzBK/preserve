@@ -2110,7 +2110,11 @@ var on=[];
 function theirs(i){var d=D[i],id;if(d.add&&d.add.length)return;for(id in d.ch)if(d.ch[id].s||d.ch[id].m)return;
 setTimeout(function(){if(!on[i])return;for(var id in d.ch){var e=at(id),c=d.ch[id].c;if(!e||!c)continue;
 if(c[0].some(function(x){return !e.classList.contains(x)})||c[1].some(function(x){return e.classList.contains(x)})){d.own=1;on[i]=false;delete d.did;put(i,1);return}}},0)}
-function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)})}
+// A level inside an opened menu (menu-levels.mjs, k:'n') hangs from the state it opens inside (in, that state's id):
+// it answers only while that one is open, and goes with it, the deepest first.
+function under(i){var d=D[i];if(d.id)D.forEach(function(o,j){if(on[j]&&o.k==='n'&&o['in']===d.id)set(j,0)})}
+function upOf(d){for(var j=0;j<D.length;j++)if(D[j].id===d['in'])return j;return -1}
+function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;if(!v)under(i);on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)})}
 // A dialog the live page opens as a modal is lifted over the page by the browser; opened by its attribute alone it stays
 // where it stands in the page, out of sight (interact.mjs modalDialogs). Its dimmer is put back with it, and Escape or a
 // press beside it, which the browser and the site answer on the live page, close the state too.
@@ -2196,7 +2200,7 @@ raf=requestAnimationFrame(tick)});
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
 function parts(d){var l=[];d.t.concat(Object.keys(d.ch),d.add||[]).forEach(function(id){var e=at(id);if(e&&l.indexOf(e)<0)l.push(e)});return l}
 function cover(e){var r=e.getBoundingClientRect();return r.width>=innerWidth*0.95&&r.height>=innerHeight*0.95}
-function inside(d,n){return parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&e.contains(n)})}
+function inside(d,n){return parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&e.contains(n)})||(!!d.id&&D.some(function(o,j){return on[j]&&o.k==='n'&&o['in']===d.id&&inside(o,n)}))}
 // The pointer going onto another hover link closes the open ones it does not sit inside. A changed part that also
 // holds the open state's own link (a menu bar that is restyled while any menu is open) does not count as "inside":
 // under the pointer the whole time, it kept every menu open, each one's content laid over the last (ramp.com).
@@ -2207,7 +2211,13 @@ function holds(o,n){return parts(o).some(function(e){return e!==document.body&&e
 function wraps(d,e){return d.t.some(function(x){var y=at(x);return y&&y!==e&&e.contains(y)})}
 function other(d){var h=document.querySelectorAll(':hover'),n=h[h.length-1],l=n&&n.closest&&n.closest('a,button,[role=button]');if(!l)return false;
 return !parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!wraps(d,e)&&(e.contains(l)||l.contains(e))})}
-D.forEach(function(d,i){var u=d.u||{};d.t.forEach(function(id){var t=at(id);if(!t)return;
+// (Heard before anything else on the page: a row's own press must not count as one beside the menu, nor its "Back" as a close.)
+(function(){var N=D.filter(function(d){return d.k==='n'});if(!N.length)return;
+N.forEach(function(d){d.t.concat((d.u||{}).by||[]).forEach(function(id){var t=at(id);if(t){t.setAttribute('data-pv-actc','');t.style.cursor='pointer'}})});
+function has(ids,n){return (ids||[]).some(function(id){var e=at(id);return e&&e.contains(n)})}
+addEventListener('click',function(e){var n=e.target;if(!n||n.nodeType!==1)return;for(var i=D.length-1;i>=0;i--){var d=D[i],u=d.u||{};if(d.k!=='n')continue;
+if(on[i]?(has(u.by,n)||(u.again&&has(d.t,n))):(has(d.t,n)&&on[upOf(d)])){e.preventDefault();e.stopImmediatePropagation();set(i,on[i]?0:1,1);return}}},true)})();
+D.forEach(function(d,i){var u=d.u||{};if(d.k==='n')return;d.t.forEach(function(id){var t=at(id);if(!t)return;
 if(d.k==='h'){if(!hov)return;var tm;
 t.addEventListener('mouseenter',function(){clearTimeout(tm);D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&((o.u||{}).set!=null?o.u.set===u.set:!holds(o,t)))set(j,0)});set(i,1)});
 if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};

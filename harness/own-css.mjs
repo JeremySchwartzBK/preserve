@@ -586,6 +586,8 @@ async function layoutCss(base, stage, layout, report) {
     };
     // Rules for one state: each changed element gets the declarations it has in that state, keyed on the nearest
     // element whose attributes changed (itself, an ancestor, or a preceding sibling of either).
+    // A level's rules stand over those of the menu it opens inside, whichever of their marks is the longer.
+    const levelSel = (deep) => (E, ch) => `.u${E}`.repeat(3 * deep) + stateSel0(E, ch);
     let actLog = null;
     function addState(name, d, changed, prefix = '', stateSel = stateSel0) {
       let n = 0, orphan = 0;
@@ -617,7 +619,7 @@ async function layoutCss(base, stage, layout, report) {
         }
         if (!sel) { orphan++; (report.orphanSamples ||= []).length < 6 && report.orphanSamples.push(`${name}: ${i} ${d[i][''] ? ser(d[i]['']).slice(0, 120) : Object.keys(d[i]).join(',')}`); continue; }
         unique.add(+i);
-        for (const ps in d[i]) { if (actLog && mark !== null) actLog.push({ at: stateRules.length, act: actLog.n, i, ps, mark, text: ser(d[i][ps]) }); stateRules.push(`${prefix}${sel}${ps}{${ser(d[i][ps])}}`); n++; }
+        for (const ps in d[i]) { if (actLog && actLog.n !== null && mark !== null) actLog.push({ at: stateRules.length, act: actLog.n, i, ps, mark, text: ser(d[i][ps]) }); stateRules.push(`${prefix}${sel}${ps}{${ser(d[i][ps])}}`); n++; }
       }
       report.states[name] = { changed: Object.keys(changed).length, rules: n, orphans: orphan };
     }
@@ -817,6 +819,12 @@ async function layoutCss(base, stage, layout, report) {
       let rules = 0, shown = 0, actCdp = null; const actCh = {};
       if (otherPlatform() && !ruleOff('actsOwnMark')) actLog = [];
       for (let i = 0; i < nActs; i++) {
+        // A level inside an opened menu (menu-levels.mjs) is drawn with what it opens inside open, and told from that.
+        const over = await page.evaluate((i) => { const D = JSON.parse(document.getElementById('preserve-acts-data').textContent), l = []; for (let d = D[i]; d && d.k === 'n';) { const j = D.findIndex((x) => x.id === d.in); if (j < 0) break; l.unshift(j); d = D[j]; } return l; }, i);
+        if (over.some((j) => dropActs.has(j))) { dropActs.add(i); continue; }
+        let from = rest;
+        if (over.length) { await startObs(); for (const j of over) await page.evaluate((j) => window.__pvAct(j, 1), j); await sleep(60); from = await capture(); }
+        const overCh = over.length ? await endObs() : null;
         await startObs(); await page.evaluate((i) => window.__pvAct(i, 1), i); await sleep(60);
         const ch = await endObs();
         // Inline style the plugin changed is put back by our script itself (no rule needed): those elements' own
@@ -826,7 +834,7 @@ async function layoutCss(base, stage, layout, report) {
           // rules hold the looks that read them as plain values, so without a rule of its own the part keeps its look
           // at rest (route.com's menu panel, added by the hover and sized by two such properties, opened 0 by 0).
           return Object.keys(d.ch).filter((id) => d.ch[id].s && Object.keys(d.ch[id].s).some((n) => n.indexOf('--') !== 0)).map((id) => document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz')).filter(Boolean); }, i);
-        const dd = diffAll(rest, await capture());
+        const dd = diffAll(from, await capture());
         // Only what the script writes is left out, not everything else that the state does to the part: Bezier Games'
         // menu gives the page's box a min-height inline while the class on <html> slides the box aside, the slide was
         // dropped with it, and the menu opened behind the page (Shopify, 2026-12-27). Other platforms.
@@ -923,14 +931,15 @@ async function layoutCss(base, stage, layout, report) {
           cand.forEach(([j, ps, pk], n) => { if (reads[n]) dd[j][ps] = dd[j][ps].map((x) => (x[0] === pk ? [pk, x[1].replace(has, `$1var(${name})`), x[2]] : x)); });
         }
         if (Object.keys(ch).length) {
-          const r0 = stateRules.length; if (actLog) actLog.n = i; addState(`act-${i}`, dd, ch);
+          const r0 = stateRules.length; if (actLog) actLog.n = over.length ? null : i; addState(`act-${i}`, dd, ch, '', over.length ? levelSel(over.length) : stateSel0);
           // A state our stylesheet can't draw is left out of the Preserve (the click or hover then does nothing, as
           // without the recorder) rather than shown half drawn.
           if (report.states[`act-${i}`].orphans) { stateRules.length = r0; dropActs.add(i); if (actLog) while (actLog.length && actLog[actLog.length - 1].at >= r0) actLog.pop(); }
-          else { actCh[i] = ch; rules += report.states[`act-${i}`].rules; shown++; }
+          else { if (!over.length) actCh[i] = ch; rules += report.states[`act-${i}`].rules; shown++; }
           delete report.states[`act-${i}`];
         }
         await page.evaluate((i) => window.__pvAct(i, 0), i); await revert(ch);
+        if (over.length) { for (const j of [...over].reverse()) await page.evaluate((j) => window.__pvAct(j, 0), j); await revert(overCh); }
       }
       // A mark two states share does not tell them apart. Tenn Travel's one panel serves its search bar, menu and cart:
       // search and menu both hide the search box ("hidden"), the nearest changed part to the panel, so the search

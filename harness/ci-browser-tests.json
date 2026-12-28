@@ -745,5 +745,6 @@
   {"name": "The recorder's resting pointer stays off parts the window carries along (a sticky header's hover menu)", "file": "test-acts-away-clear.mjs", "secs": 150},
   {"name": "A site's own unlabelled arrows are tied to their Swiper rows, and a padded row lays out as Swiper does", "file": "test-swiper-site-arrows.mjs", "secs": 5},
   {"name": "A pointer circle that trails the pointer and grows over links does so in the copy", "file": "test-pointer-trail-grow.mjs", "secs": 20},
-  {"name": "A stylesheet link a kept script writes at run time asks for nothing", "file": "test-own-css-late-stylesheet.mjs", "secs": 10}
+  {"name": "A stylesheet link a kept script writes at run time asks for nothing", "file": "test-own-css-late-stylesheet.mjs", "secs": 10},
+  {"name":"The second level of a phone menu opens in the copy","file":"test-menu-levels.mjs","secs":20}
 ]
