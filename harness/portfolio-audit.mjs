@@ -16,7 +16,7 @@ import dns from 'node:dns/promises';
 import sharp from 'sharp';
 import { launch, hideOverlays, isBotWall, sleep } from './lib.mjs';
 import { guardContext, guardedGoto, refuseRequest, SAFE_CONTEXT } from './net-guard.mjs';
-import { pickProjects, readCase, compare, decide, platformOf, CATEGORIES } from './audit-judge.mjs';
+import { pickProjects, readCase, compare, decide, platformOf, findSite, identify, CATEGORIES } from './audit-judge.mjs';
 
 export const LIMITS = { projects: 15, pageMs: 30e3, auditMs: 10 * 60e3, concurrency: 3, pictureBytes: 15e6 };
 const DESKTOP = { viewport: { width: 1440, height: 900 } };
@@ -138,6 +138,7 @@ export async function readCaseStudy(ctx, caseUrl, cost) {
     client: r.data.client, liveUrl: r.data.live_link != null ? links[r.data.live_link]?.href || null : null,
     launch: pick ? { buf: await toJpeg(pick.buf, 1400), src: pick.src, source: 'portfolio', device: r.data.device === 'phone' ? 'phone' : 'desktop' } : null,
     whyNone: pick ? null : (r.data.why_none || null), website: r.data.is_website_project !== false, published: data.published,
+    text: data.text.slice(0, 3000),
   };
 }
 
@@ -210,6 +211,35 @@ export async function archiveLaunch(browser, url, published) {
   } finally { await ctx.close().catch(() => {}); }
 }
 
+// Addresses written out in the case study's text (not linked), then web search: up to three candidates, each opened
+// and checked. Returns { liveUrl, check, look, found } for the first that is clearly the client's, or null.
+const TEXT_DOMAIN = /\b(?:https?:\/\/)?((?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|co|uk|org|net|io|studio|design|com\.au|co\.uk|ca|us|shop|store|art|me|co\.nz|ie|de|fr|nl))\b/gi;
+async function searchSite(browser, rec, cost) {
+  const own = site(host(rec.caseUrl || ''));
+  const cands = [];
+  const add = (u, how) => { const h = host(/^https?:/.test(u) ? u : `https://${u}`); if (h && site(h) !== own && !NOT_CLIENT.test(h) && !cands.some((c) => site(c.h) === site(h))) cands.push({ h, url: `https://${h}/`, how }); };
+  for (const m of (rec.caseText || '').matchAll(TEXT_DOMAIN)) add(m[1], 'named in your case study');
+  if (cands.length < 3) {
+    const r = await findSite({ client: rec.client, caseUrl: rec.caseUrl, text: rec.caseText });
+    cost.ai += r.cost;
+    for (const c of r.data?.candidates || []) add(c.url, 'found by its name');
+  }
+  let different = null;
+  for (const c of cands.slice(0, 3)) {
+    const check = await checkLive(browser, c.url, rec.launch.device || 'desktop');
+    if (!check.shot || check.error || check.refused || goneLike(check)) continue;
+    const id = await identify({ launch: rec.launch.buf, live: check.shot, liveUrl: c.url, title: check.title, text: check.text, client: rec.client });
+    cost.ai += id.cost;
+    if (id.data?.same_business !== 'yes') continue;
+    const a = await compare({ launch: rec.launch.buf, live: check.shot, liveUrl: c.url, client: rec.client, source: rec.launch.source, device: rec.launch.device });
+    cost.ai += a.cost;
+    if (!a.data || a.data.confidence === 'low' || !['same_design', 'same_design_small_changes'].includes(a.data.verdict)) { different ||= c.url; continue; }
+    return { liveUrl: c.url, check, look: a.data, found: { how: c.how, evidence: id.data.evidence } };
+  }
+  return different ? { maybeUrl: different } : null;
+}
+const goneLike = (check) => check.dns === 'nxdomain' || (check.status && check.status >= 400);
+
 // One project end to end. `p` is { href, client, kind } from findProjects (or a bare case-study address; `live` set
 // only in tests, to give the live address a hand audit found when the page has none).
 export async function auditProject(browser, p, cost, outDir, n) {
@@ -221,10 +251,18 @@ export async function auditProject(browser, p, cost, outDir, n) {
     try {
       const c = await readCaseStudy(ctx, p.href, cost);
       if (c.error) { rec.caseError = c.error; }
-      else Object.assign(rec, { client: c.client || rec.client, liveUrl: p.live || c.liveUrl, launch: c.launch, whyNone: c.whyNone, website: c.website, published: c.published });
+      else Object.assign(rec, { client: c.client || rec.client, liveUrl: p.live || (p.ignoreLink ? null : c.liveUrl), launch: c.launch, whyNone: c.whyNone, website: c.website, published: c.published, caseText: c.text });
     } finally { await ctx.close().catch(() => {}); }
   }
-  if (rec.liveUrl) {
+  // No link to the live site: look for it by name, and use it only when it is clearly this client's site, still in
+  // the design from the case study. A found site never counts as redesigned or gone (it may be the wrong site).
+  if (!rec.liveUrl && rec.launch && rec.website !== false && rec.client && !p.noSearch) {
+    const f = await searchSite(browser, rec, cost).catch(() => null);
+    rec.searched = true;
+    if (f) Object.assign(rec, f);
+  }
+  delete rec.caseText;
+  if (rec.liveUrl && !rec.found) {
     const check = await checkLive(browser, rec.liveUrl, rec.launch?.device || 'desktop');
     if (check.refused) rec.refused = true;
     rec.check = check;

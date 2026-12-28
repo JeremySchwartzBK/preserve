@@ -14,15 +14,16 @@ const PRICE = { in: 4, out: 20, cacheRead: 0.4, cacheWrite: 5 };  // $ per milli
 export const CATEGORIES = ['intact', 'small_changes', 'redesigned', 'gone', 'unclear'];
 
 let client;
-async function ask({ system, content, schema, effort = 'low', max = 4000 }) {
+async function ask({ system, content, schema, effort = 'low', max = 4000, tools }) {
   client ||= new Anthropic();
   const msg = await client.beta.messages.create({
     model: AUDIT_MODEL, max_tokens: max, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
     thinking: { type: 'adaptive' }, output_config: { effort, format: { type: 'json_schema', schema } },
-    system, messages: [{ role: 'user', content }],
+    system, messages: [{ role: 'user', content }], ...(tools ? { tools } : {}),
   });
   const u = msg.usage || {};
-  const cost = ((u.input_tokens || 0) * PRICE.in + (u.output_tokens || 0) * PRICE.out + (u.cache_read_input_tokens || 0) * PRICE.cacheRead + (u.cache_creation_input_tokens || 0) * PRICE.cacheWrite) / 1e6;
+  const searches = u.server_tool_use?.web_search_requests || 0;   // $10 per 1,000 searches
+  const cost = ((u.input_tokens || 0) * PRICE.in + (u.output_tokens || 0) * PRICE.out + (u.cache_read_input_tokens || 0) * PRICE.cacheRead + (u.cache_creation_input_tokens || 0) * PRICE.cacheWrite) / 1e6 + searches * 0.01;
   if (msg.stop_reason === 'refusal' || msg.stop_reason === 'schema_enforcement_failed' || msg.stop_reason === 'max_tokens') {
     return { data: null, cost, error: msg.stop_reason };
   }
@@ -83,6 +84,32 @@ export async function compare({ launch, live, liveUrl, client, source, device })
   return ask({ system, content, schema, max: 3000, effort: 'medium' });
 }
 
+// 4. When a case study doesn't link to the client's site: search the web for the client's own website. Only
+// candidates; nothing is used until the site is opened and identify() and compare() both agree it is this project.
+export async function findSite({ client, caseUrl, text }) {
+  const schema = obj({
+    candidates: { type: 'array', items: obj({ url: { type: 'string' }, why: { type: 'string' } }), description: 'at most 3, best first; empty when nothing fits' },
+  });
+  const system = 'You find the official website of a small business or person, given a web designer\'s case study about designing that website. Search the web. Return only the client\'s own home page addresses, never the designer\'s site, directories, social profiles, review sites, marketplaces or news articles. Prefer a site whose name matches the client exactly, in the same place and line of work the case study describes. Return none rather than guess.';
+  const prompt = `Client: ${client}\nCase study: ${caseUrl}\nCase study text (start):\n${(text || '').slice(0, 1500)}`;
+  return ask({ system, content: [{ type: 'text', text: prompt }], schema, max: 6000, tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: 3 }] });
+}
+
+// 5. Is the site we found by search really this client's, the one in the case study? Strong evidence only: the
+// same business name or logo. A matching design alone is not enough, and a different design is not proof it isn't.
+export async function identify({ launch, live, liveUrl, title, text, client }) {
+  const schema = obj({
+    same_business: { type: 'string', enum: ['yes', 'no', 'unsure'] },
+    evidence: { type: 'string', description: 'what shows it, a few words, e.g. "same name and logo in the header"' },
+  });
+  const system = 'You check whether a website we found by searching is the same business as the client in a web designer\'s case study. Answer yes only when the live site clearly shows the same business: the same business name, or the same logo, consistent with the case study picture. Answer no when it is a different business, even one with a similar name. Answer unsure otherwise. Never answer yes from a similar design alone.';
+  const content = [
+    { type: 'text', text: `Client in the case study: ${client}\nFound site: ${liveUrl}\nIts title: ${title || ''}\nIts text (start):\n${(text || '').slice(0, 1200)}\n\nCase study picture:` }, img(launch),
+    { type: 'text', text: 'Found site today:' }, img(live),
+  ];
+  return ask({ system, content, schema, max: 2000 });
+}
+
 // Facts from the live check that mean the site is gone, whatever the pictures say. Pure: `check` is what the browser
 // saw ({ dns, status, error, title, text, finalUrl }).
 const PARKED = [
@@ -114,7 +141,14 @@ const dom = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLo
 // Everything we know about one project, to what the report says. Returns { category, reason, basis }.
 // basis says what the category rests on: 'fact' (shown by the address itself), 'look' (the side-by-side) or 'none'.
 export function decide(p) {
-  if (!p.liveUrl) return { category: 'unclear', reason: 'We couldn\'t find a link to the live site on this project.', basis: 'none' };
+  const d = decideLook(p);
+  // A site we found ourselves is only ever "still as built" or "small changes" (searchSite keeps no other).
+  if (p.found && d.basis === 'look') d.reason += ` Your project page doesn't link to this site; we found it by ${p.found.how === 'named in your case study' ? 'the address named on the page' : 'its name'}.`;
+  return d;
+}
+function decideLook(p) {
+  if (!p.liveUrl && p.maybeUrl) return { category: 'unclear', reason: `Your project page doesn't link to the live site. ${dom(p.maybeUrl) || p.maybeUrl} looks like theirs, but it looks different from your portfolio, so we're not counting it either way.`, basis: 'none' };
+  if (!p.liveUrl) return { category: 'unclear', reason: p.searched ? 'Your project page doesn\'t link to the live site, and we couldn\'t find it for sure.' : 'We couldn\'t find a link to the live site on this project.', basis: 'none' };
   if (p.refused) return { category: 'unclear', reason: 'We couldn\'t open this site\'s address.', basis: 'none' };
   const gone = goneProof(p.check || {});
   if (gone) return { category: 'gone', reason: gone, basis: 'fact' };
