@@ -1,6 +1,10 @@
 ---
 // Every page of the website. Search engines are kept away until launch: build with PUBLIC_INDEX=1 to let them in.
 import facts from '../facts.mjs';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+// The stylesheet's address changes with its content, so a new deploy never shows new pages with an old cached one.
+const cssV = createHash('sha1').update(readFileSync(process.cwd() + '/public/site.css')).digest('hex').slice(0, 8);
 const { title, description = 'Preserve keeps a working copy of the sites you design, as they looked at launch, to share with future clients.', bare = false } = Astro.props;
 const path = Astro.url.pathname;
 const index = import.meta.env.PUBLIC_INDEX === '1';
@@ -16,7 +20,7 @@ const full = title ? `${title} · Preserve` : 'Preserve: keep the sites you desi
   <meta name="description" content={description}>
   {!index && <meta name="robots" content="noindex">}
   <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/site.css">
+  <link rel="stylesheet" href={`/site.css?v=${cssV}`}>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <slot name="head" />
 </head>

@@ -32,4 +32,5 @@ schema-ready-batch.sql
 schema-payments.sql
 schema-embed-default.sql
 schema-tracking.sql
+schema-waitlist.sql
 schema-portfolio-audit.sql
