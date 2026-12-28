@@ -1553,6 +1553,22 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     const tiedHit = await page.evaluate(([i, aside]) => { const M = window.__pvM, t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!M || !t || !t.closest('[data-pv-scroll],[data-pv-htrack]')) return false;
       if (aside) for (const [e, o] of [...M.at]) if (e.nodeType === 1 && e.matches('[data-pv-scroll]') && !e.matches('[data-pv-htrack]') && 'style' in o) { delete o.style; if (!Object.keys(o).length) M.at.delete(e); }
       for (const e of M.at.keys()) if (e.nodeType === 1 && e.matches('[data-pv-scroll],[data-pv-htrack]') && (!aside || e.matches('[data-pv-htrack]') || e.contains(t))) return true; return false; }, [c.i, SHOP && !ruleOff('tiedStyleAside')]).catch(() => false);
+    // A class name the scroll alone puts on the page's bar, or takes off it, is the scroll's doing, not the press's: the
+    // page is scrolled to reach each control, and a header that hides on the way down was hiding while the control was
+    // tried. SoccerMaxx's "All" products tab was recorded as giving the header its "header-hidden", so tapping it in
+    // the copy took the header off the top of the page (Shopify, 2026-12-28). The names are noted by the recorder of
+    // that bar's movement (capture.mjs scrollDirection, window.__pvScrollNames). A press inside the bar itself may well
+    // change its look by such a name (a menu that gives a clear header its solid ground), so there it stays.
+    // Every platform but Squarespace. PRESERVE_OFF=barNamesAside
+    if (otherPlatform() && !ruleOff('barNamesAside')) await page.evaluate((i) => {
+      const M = window.__pvM, N = window.__pvScrollNames, t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!M || !N || !t || t.closest('[data-pv-dir]')) return;
+      for (const [e, o] of [...M.at]) {
+        const names = N.get(e); if (!names || !('class' in o) || !(e.matches('[data-pv-dir]') || e.closest('[data-pv-dir]') || e.querySelector('[data-pv-dir]'))) continue;
+        const was = new Set((o.class || '').split(/\s+/).filter(Boolean)), now = new Set(e.classList);
+        for (const x of names) if (was.has(x) !== now.has(x)) { if (now.has(x)) was.add(x); else was.delete(x); }
+        if (was.size === now.size && [...was].every((x) => now.has(x))) { delete o.class; if (!Object.keys(o).length) M.at.delete(e); } else o.class = [...was].join(' ');
+      }
+    }, c.i).catch(() => {});
     const s = await stop(true);
     // A press that starts or stops a film is the film's own control (a hero film's play / pause button): the copy's
     // films play by themselves, and a stopped film can't be undone by hand. Altos Labs' pause button was kept with no

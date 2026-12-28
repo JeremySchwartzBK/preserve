@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
 import { GOTO_SCRIPT } from './build.mjs';
+import { scrollDirection } from './capture.mjs';
 
 const SITE = `<!doctype html><html><head><style>html{scroll-behavior:smooth}body{margin:0;font:16px sans-serif}
 #bar{position:fixed;top:0;left:0;right:0;height:8vh;background:#fff;z-index:5}#banner{height:90vh;background:#234;position:relative}.arrow{position:absolute;left:50%;bottom:20px;width:60px;height:40px;margin-left:-30px;background:#fc0;cursor:pointer}
@@ -47,5 +48,32 @@ try {
   await copy.evaluate(() => document.getElementById('up').scrollIntoView({ block: 'center', behavior: 'instant' })); await sleep(200);
   await copy.click('#up'); await sleep(1500);
   assert.equal(await copy.evaluate(() => scrollY), 0, 'the other button goes back to the top');
+  // A header that hides while the page goes down was hiding as a tab far down the page was tried: its "bar-hidden" is
+  // the scroll's doing, not the tab's (SoccerMaxx, Shopify, 2026-12-28; interact.mjs barNamesAside).
+  const BAR = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5;transition:transform .2s}#h.bar-hidden{transform:translateY(-100%)}
+section{height:900px;border-top:1px solid #999}button{width:160px;height:44px}.p{height:200px;background:#246}#p2{background:#c62}.p[hidden]{display:none}.on{background:#fc0}</style></head><body>
+<header id="h" class="bar">Shop</header><section>One</section><section>Two</section><section>Three <div role="tablist"><button id="t1" class="on" role="tab" aria-controls="p1">New</button><button id="t2" role="tab" aria-controls="p2">All</button></div><div class="p" id="p1">New things</div><div class="p" id="p2" hidden>All things</div></section><section>Four</section><section>Five</section>
+<script src="https://theme.test/bar.js"></script></body></html>`;
+  const BARJS = `document.addEventListener('DOMContentLoaded', function () { var h = document.getElementById('h'), y0 = 0;
+  addEventListener('scroll', function () { var y = scrollY; if (y > y0 && y > 100) h.classList.add('bar-hidden'); else if (y < y0) h.classList.remove('bar-hidden'); y0 = y; if (window.rests) setTimeout(function () { h.classList.remove('bar-hidden'); }, 60); });
+  ['1', '2'].forEach(function (n) { document.getElementById('t' + n).addEventListener('click', function () { h.classList.add('bar-hidden'); ['1', '2'].forEach(function (k) { document.getElementById('t' + k).classList.toggle('on', k === n); document.getElementById('p' + k).hidden = k !== n; }); }); }); });`;
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const barActs = async (off) => {
+    if (off) process.env.PRESERVE_OFF = 'barNamesAside'; else delete process.env.PRESERVE_OFF;
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: BAR }));
+    await c.route('https://theme.test/bar.js', (r) => r.fulfill({ contentType: 'text/javascript', body: BARJS }));
+    await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(500);
+    const d = await scrollDirection(p); assert.ok(d.kept, 'the bar that hides on the way down is recorded: ' + JSON.stringify(d));
+    await p.evaluate(() => { window.rests = true; });   // the bar is back in view when a press starts, as a step up leaves it
+    const rec = await recordInteractions(p, 'desktop');
+    const html = await p.content(); await c.close();
+    return { rec: JSON.stringify(rec), tab: /All things/.test(html), data: (html.match(/id="preserve-acts-data"[^>]*>([^<]*)</) || [])[1] || '' };
+  };
+  const kept = await barActs(false), old = await barActs(true);
+  assert.ok(/hidden/.test(kept.data), 'the tab itself is still recorded: ' + kept.rec);
+  assert.ok(!/bar-hidden/.test(kept.data), 'the header keeps its own look when the tab is pressed: ' + kept.data.slice(0, 600));
+  assert.ok(/bar-hidden/.test(old.data), 'with the rule off the tab takes the header along (the fault): ' + old.data.slice(0, 600));
   console.log('acts press scroll: ok');
 } finally { await browser.close(); }

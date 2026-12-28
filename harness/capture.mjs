@@ -4412,6 +4412,13 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
+  // Which class names scrolling alone puts on a part or takes off it, for the press recorder (interact.mjs barNamesAside).
+  if (otherPlatform() && !ruleOff('barNamesAside')) await page.evaluate(() => {
+    const N = window.__pvScrollNames = window.__pvScrollNames || new Map();
+    const note = (ms) => { for (const m of ms) { const was = new Set((m.oldValue || '').split(/\s+/).filter(Boolean)), now = m.target.classList || []; for (const x of [...[...now].filter((x) => !was.has(x)), ...[...was].filter((x) => !m.target.classList.contains(x))]) { if (!N.has(m.target)) N.set(m.target, new Set()); N.get(m.target).add(x); } } };
+    const mo = new MutationObserver(note); mo.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+    window.__pvScrollNamesOff = () => { note(mo.takeRecords()); mo.disconnect(); delete window.__pvScrollNamesOff; };
+  }).catch(() => {});
   const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back, downSeen, holds, restAway]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
@@ -4613,6 +4620,7 @@ export async function scrollDirection(page) {
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept, ...(walkTop ? { walkTop: true } : {}) };
   }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth'), otherPlatform() && !ruleOff('dirDownSeen'), otherPlatform() && !ruleOff('dirHolds'), otherPlatform() && !ruleOff('dirRestAway')]);
+  await page.evaluate(() => window.__pvScrollNamesOff && window.__pvScrollNamesOff()).catch(() => {});
   return r;
 }
 
