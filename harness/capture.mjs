@@ -6856,7 +6856,22 @@ export async function widthSizes(page, prof) {
   // second and a half at most. Not Squarespace until a site check there. PRESERVE_OFF=widthsWaitGlide
   const glide = otherPlatform() && !ruleOff('widthsWaitGlide');
   const gliding = () => page.evaluate(() => document.getAnimations().some((a) => { const t = a.effect && a.effect.target; return a.transitionProperty && a.playState === 'running' && /^(transform|translate|left|top|right|bottom|width|height)$/.test(a.transitionProperty) && t && t.style && (t.style.left || t.style.top || t.style.transform); })).catch(() => false);
-  const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); if (glide) for (let k = 0; k < 15 && await gliding(); k++) await sleep(100); return snap(); };
+  // A slideshow that plays by itself can pass over a change of the window: Flickity does nothing about one that comes
+  // while a slide is on its way. Grundig's hero, three seconds a slide, kept the height of another width at two widths
+  // in six, the second visit gave another height than the first, and no height was kept: at 1024 the copy had a white
+  // band under the hero and at 1728 its foot was cut off (Shopify working set, 2026-12-28). Such a page is told again
+  // that the window changed while its slideshows stand still, up to three times until nothing was moving meanwhile.
+  // Not Squarespace until a site check there. PRESERVE_OFF=widthsWhileStill
+  const auto = otherPlatform() && !ruleOff('widthsWhileStill') && await page.evaluate(() => [...document.querySelectorAll('[data-pv-gal]')].some((g) => /"auto":[1-9]/.test(g.getAttribute('data-pv-gal') || '') && g.querySelector('[data-pv-gi]'))).catch(() => false);
+  const toldAgain = () => page.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const parts = [...document.querySelectorAll('[data-pv-gal]')].filter((g) => /"auto":[1-9]/.test(g.getAttribute('data-pv-gal') || '')).flatMap((g) => [...g.querySelectorAll('[data-pv-gi]')].slice(0, 12));
+    const where = () => parts.map((e) => Math.round(e.getBoundingClientRect().left)).join();
+    // (Two looks 60 ms apart are the same: standing still. A strip that never rests is given up on after two seconds.)
+    const still = async () => { for (let k = 0; k < 30; k++) { const a = where(); await wait(60); if (where() === a) return true; } return false; };
+    for (let k = 0; k < 3; k++) { if (!await still()) return; const a = where(); dispatchEvent(new Event('resize')); await wait(220); if (where() === a) return; }
+  }).catch(() => {});
+  const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); if (auto) await toldAgain(); if (glide) for (let k = 0; k < 15 && await gliding(); k++) await sleep(100); return snap(); };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   const s0 = await snap(); await sleep(700); const s0b = await snap();
   const S = {}, again = {}; let s1, C0 = {};
@@ -6883,7 +6898,7 @@ export async function widthSizes(page, prof) {
     // What a width gave once it must give again: a second visit to two of the widths tells the values that follow the
     // window from those that were simply somewhere else each time (a slideshow going on to its next slide).
     for (const w of [widths[0], widths[widths.length - 3] || widths[widths.length - 1]]) again[w] = await at(w);
-  } finally { await page.setViewportSize({ width: W, height: H }).catch(() => {}); await sleep(900); s1 = await snap().catch(() => ({})); C0 = await bases(); await page.evaluate((y) => { if (Math.abs(scrollY - y) > 2) scrollTo(0, y); }, y0).catch(() => {}); }
+  } finally { await page.setViewportSize({ width: W, height: H }).catch(() => {}); await sleep(900); if (auto) await toldAgain(); s1 = await snap().catch(() => ({})); C0 = await bases(); await page.evaluate((y) => { if (Math.abs(scrollY - y) > 2) scrollTo(0, y); }, y0).catch(() => {}); }
   const tables = {}, fixed = {}; let n = 0, moving = 0, notBack = 0, classes = 0;
   if (process.env.PV_DEBUG_WS) console.log('ws parts seen', Object.keys(s0).length, 'svg d', Object.values(s0).filter((o) => o['@d']).length, 'widths', Object.keys(S).join(' '));
   // Every part and property seen at any width: one the page writes only at some widths (a card that starts a new row
