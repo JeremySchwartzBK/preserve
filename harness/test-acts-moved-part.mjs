@@ -62,6 +62,15 @@ try {
   l = await look(shared.copy); assert.equal(l.in, 'layer', 'the menu is still there to open: ' + JSON.stringify([l, shared.rec])); assert.ok(l.w >= 390);
   process.env.PRESERVE_OFF = 'movedBackHome';
   assert.ok(!/id="menu"/.test((await run()).html), 'switched off, the menu is lost');
+  delete process.env.PRESERVE_OFF; PLUGIN = plug; SITE = body;
+
+  // A menu lifted out of its header onto the page itself, where the header has a shift on it and would hold the menu,
+  // pinned to the window, inside its own 60 px (Element Matcha, 2026-12-28; other platforms).
+  SITE = SITE.replace('.bar{', '.menu.open{position:fixed;inset:60px 0 0} .bar{transform:translateY(0);').replace('<div class="layer" id="layer"></div>', '');
+  PLUGIN = PLUGIN.replace("document.getElementById('layer')", 'document.body').replace("layer.style.display = '';", '').replace("layer.style.display = 'block';", '');
+  const tall = async () => { const { copy: c } = await run(); await c.click('#btn'); await sleep(300); return c.evaluate(() => [document.getElementById('menu').parentElement.tagName, Math.round(document.getElementById('menu').getBoundingClientRect().height) >= 700]); };
+  assert.deepEqual(await tall(), ['BODY', true], 'lifted onto the page, as tall as the window');
+  process.env.PRESERVE_OFF = 'movesToPage'; assert.deepEqual(await tall(), ['DIV', false], 'that rule off: held in the header');
   delete process.env.PRESERVE_PLATFORM; PLUGIN = plug; SITE = body;
 
   process.env.PRESERVE_OFF = 'pressMoves';

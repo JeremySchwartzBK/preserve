@@ -929,7 +929,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // of the header bar into a layer under it while open, and put back on closing. Played back where it was, it came
     // out narrow and half off the top of the window (Sofia Larios, Webflow, 2026-12-22). Up to three such parts are
     // kept with where they went; a part that was only shuffled inside the same parent is not one.
-    const moved = removed.filter(([n, t]) => n.isConnected && window.__pvM.first.get(n) === 'r' && n.parentElement && n.parentElement !== t && t.isConnected && !fresh.some((f) => f.contains(n)) && (() => { const r = n.getBoundingClientRect(); return r.width * r.height > 0; })()).slice(0, 3).map(([n]) => [n, n.parentElement, n.nextElementSibling]);
+    // (A theme's drawer often has no box of its own, only the pieces in its sealed part: Element Matcha's.)
+    const moved = removed.filter(([n, t]) => n.isConnected && window.__pvM.first.get(n) === 'r' && n.parentElement && n.parentElement !== t && t.isConnected && !fresh.some((f) => f.contains(n)) && (() => { const has = (e) => { const r = e.getBoundingClientRect(); return r.width * r.height > 0; }; return has(n) || (shared && !!n.shadowRoot && [...n.shadowRoot.querySelectorAll('*')].some(has)); })()).slice(0, 3).map(([n]) => [n, n.parentElement, n.nextElementSibling]);
     window.__pvLast = { ch, added, fresh, removed, sc, swap: swapped.map(([n, t]) => [n.tagName, t]), moved };
     // A lone icon (a drawing or picture with no words) taken out of a small icon holder that is still on the page is
     // the site redrawing an icon, not replacing part of the page: opening Oscar Health's phone menu redraws the arrow
@@ -1771,7 +1772,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     let st = null;
     if (keep) {
       // Number what took part, keep the change (the elements a plugin added stay aside until the end).
-      st = await page.evaluate(([trig, kind, why, sib, moves]) => {
+      st = await page.evaluate(([trig, kind, why, sib, moves, toPage]) => {
         const S = window.__pvActs ||= { n: 0, states: [], hold: [] };
         const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++)); return e.getAttribute('data-pv-at'); };
         const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return null;
@@ -1793,7 +1794,17 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         const sc = kind === 'h' ? (window.__pvLast.sc || []).filter(([e]) => t.contains(e)).map(([e, a, b]) => [id(e), a, b]) : [];
         // (And where each stood, for the end of the pass: see movedBackHome.)
         if (moves) for (const [n] of window.__pvLast.moved || []) { const was = window.__pvLast.removed.find((x) => x[0] === n); if (was) (S.home ||= []).push([n, was[1], was[2]]); }
-        const re = moves ? (window.__pvLast.moved || []).filter(([n, p]) => n.isConnected && p.isConnected && p !== document.body).map(([n, p, x]) => [id(n), id(p), x && x.isConnected && x.parentElement === p ? id(x) : null]) : [];
+        // A part lifted out onto the page itself is as well off where it was, unless something round its home holds what
+        // is pinned to the window (a header with a shift on it): there the open menu was as tall as its header, with its
+        // links cut off (Element Matcha, Shopify, 2026-12-28). Then it is moved in the copy too. PRESERVE_OFF=movesToPage
+        const boxedAtHome = (n) => {
+          const was = toPage && window.__pvLast.removed.find((x) => x[0] === n);
+          for (let e = was && was[1]; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+            const c = getComputedStyle(e); if (c.transform !== 'none' || c.translate !== 'none' || c.scale !== 'none' || c.rotate !== 'none' || c.filter !== 'none' || (c.backdropFilter || 'none') !== 'none' || c.perspective !== 'none' || /paint|layout|strict|content/.test(c.contain) || /transform|filter/.test(c.willChange)) return true;
+          }
+          return false;
+        };
+        const re = moves ? (window.__pvLast.moved || []).filter(([n, p]) => n.isConnected && p.isConnected && (p !== document.body || boxedAtHome(n))).map(([n, p, x]) => [id(n), p === document.body ? -1 : id(p), x && x.isConnected && x.parentElement === p ? id(x) : null]) : [];
         // The parts just numbered join the marks the capture keeps (capture.mjs noteMarks), so that a part the site draws
         // again later gets its number back: Pluto's phone menu button and the eight parts its press changes were drawn
         // again by Framer after the press, their numbers went with them, and the copy's menu button did nothing
@@ -1801,7 +1812,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         const N = window.__pvMarks;
         if (N) { const had = new Set(N.map((m) => m.e)); for (const e of document.body.querySelectorAll('[data-pv-at]')) if (!had.has(e)) N.push(window.__pvNote(e)); }
         return { t: id(t), k: kind, ch, sc, added, tags, close, also, own, re, set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
-      }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib, !ruleOff('pressMoves')]);
+      }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib, !ruleOff('pressMoves'), SHOP && !ruleOff('movesToPage')]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
     // The whole movement, not only where it ends: a hover a script plays by writing styles frame by frame (a card's

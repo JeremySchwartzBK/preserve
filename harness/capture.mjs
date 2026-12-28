@@ -6200,8 +6200,39 @@ function afterCanvasStills() {
 export async function shadowStills(page, outDir, prof, info) {
   const keep = otherPlatform() && !ruleOff('shadowKept');
   await page.evaluate(slottedHelper);
-  const [n, kept] = await page.evaluate(async ([keep, marker, slots]) => {
+  const [n, kept] = await page.evaluate(async ([keep, marker, slots, outer]) => {
     let i = 0; const kept = [];
+    // The page's own rules for the named pieces of a sealed part (".drawer::part(content) {…}"): the copy's stylesheet
+    // is written from what the page's ordinary elements look like, and has nothing for these. They are written into the
+    // part, with the values of the style variables they name as they stand on its element. Element Matcha's phone menu
+    // opened as a narrow list on top of the page, with no box, no veil and a bare close button (Shopify, 2026-12-28).
+    // Where a rule hangs on the element's state ([open]), it still does. PRESERVE_OFF=shadowParts
+    const split = (t) => { const o = []; let d = 0, c = ''; for (const ch of t) { if (ch === '(' || ch === '[') d++; else if (ch === ')' || ch === ']') d--; if (ch === ',' && !d) { o.push(c.trim()); c = ''; } else c += ch; } o.push(c.trim()); return o; };
+    const partRules = []; if (keep && outer) {
+      const walk = (rules, wraps) => { for (const q of rules) {
+        if (q.selectorText !== undefined) { if (q.selectorText.includes('::part(') && q.style.cssText && !/url\(/i.test(q.style.cssText)) for (const one of split(q.selectorText)) { const m = /^(.*?)::part\(([^)]+)\)(.*)$/.exec(one); if (m) partRules.push({ host: m[1].trim() || '*', part: m[2].trim().split(/\s+/), rest: m[3], css: q.style.cssText, wraps }); } }
+        else if (q.cssRules) walk(q.cssRules, q.conditionText && /^@(media|supports)/.test(q.cssText) ? [...wraps, q.cssText.slice(0, q.cssText.indexOf('{')).trim()] : wraps); } };
+      for (const sh of document.styleSheets) {
+        let list = null; try { list = sh.cssRules; } catch {}
+        if (!list && sh.href && !/fonts?[.-]/i.test(new URL(sh.href).host)) try { const q = await fetch(sh.href); const t = q.ok ? await q.text() : ''; if (t.includes('::part(')) { const c = new CSSStyleSheet(); c.replaceSync(t); list = c.cssRules; } } catch {}
+        if (list) walk(list, sh.media && sh.media.mediaText && sh.media.mediaText !== 'all' ? ['@media ' + sh.media.mediaText] : []);
+      }
+    }
+    const STATE = /:not\(\[[^\]]*\]\)|\[(?:open|active|inert|hidden|aria-[\w-]+|data-(?:open|active|state))[^\]]*\]|:(?:hover|focus(?:-within|-visible)?|open)\b/g;
+    const fromPage = (el) => {
+      if (!partRules.length) return '';
+      const cs = getComputedStyle(el), val = (t) => { for (let k = 0; k < 6 && t.includes('var('); k++) t = t.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)/g, (m, name, other) => { const v = cs.getPropertyValue(name).trim(); return v || (other !== undefined ? other : m); }); return t; };
+      let out = '';
+      for (const q of partRules) {
+        const on = (q.host.match(STATE) || []).join(''), bare = q.host.replace(STATE, '').replace(/([\s>+~])$/, '$1*').trim() || '*';
+        let hit = false; try { hit = el.matches(bare); } catch {} if (!hit) continue;
+        // Heavier page rules still win over lighter ones: the piece is named as many times over as the rule had classes.
+        const w = Math.min(6, (q.host.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '').match(/[.#[]|:(?!:)/g) || []).length);
+        const line = `${on ? `:host(${on}) ` : ''}${q.part.map((x) => `[part~="${x}"]`).join('')}${`[part]`.repeat(w + 1)}${q.rest}{${val(q.css)}}`;
+        out += q.wraps.reduceRight((t, x) => `${x}{${t}}`, line);
+      }
+      return out;
+    };
     const tree = async (el, open) => {
       const sr = el.shadowRoot; if (!sr || !(el.children.length || el.textContent.trim()) || !sr.querySelector('slot')) return null;
       for (const e of sr.querySelectorAll('*')) if (e.shadowRoot || /^(IMG|PICTURE|VIDEO|AUDIO|IFRAME|SCRIPT|OBJECT|EMBED|CANVAS)$/.test(e.tagName)) return null;
@@ -6216,7 +6247,8 @@ export async function shadowStills(page, outDir, prof, info) {
         if (t === null) return null;
         const st = document.createElement('style'); st.textContent = t; to[k].replaceWith(st);
       }
-      const html = (css ? '<style>' + css + '</style>' : '') + box.innerHTML;
+      const theirs = fromPage(el);
+      const html = (css ? '<style>' + css + '</style>' : '') + box.innerHTML + (theirs ? '<style>' + theirs + '</style>' : '');
       if (html.length > 40000 || /url\(|@import/i.test(html)) return null;
       return html;
     };
@@ -6268,7 +6300,7 @@ export async function shadowStills(page, outDir, prof, info) {
       el.setAttribute('data-preserve-still', `${i++}`);
     }
     return [i, kept];
-  }, [keep, otherPlatform() && !ruleOff('stillNotMarker'), !ruleOff('shadowSlotted')]);
+  }, [keep, otherPlatform() && !ruleOff('stillNotMarker'), !ruleOff('shadowSlotted'), !ruleOff('shadowParts')]);
   if (kept.length) (info.shadowKept ||= {})[prof] = kept;
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });

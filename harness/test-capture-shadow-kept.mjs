@@ -60,7 +60,7 @@ document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')
   const BOXLESS = DRAWER.replace('side-drawer:not([open]){display:none}', 'side-drawer{display:contents}').replace('<div part="base">', '<div part="base" style="display:none!important">')
     .replace("this.style.display='contents'", "this.shadowRoot.querySelector('[part=base]').style.display=''").replace("this.style.display='none'", "this.shadowRoot.querySelector('[part=base]').style.setProperty('display','none','important')");
   assert.equal(BOXLESS.split("querySelector('[part=base]')").length, 3);
-  const drawer = async (off, page = DRAWER) => {
+  const drawer = async (off, page = DRAWER, strip = (h) => h) => {
     if (off) process.env.PRESERVE_OFF = off;
     const ctx = await b.newContext({ viewport: { width: 800, height: 600 } }); await ctx.addInitScript(LISTEN_INIT);
     await ctx.route('http://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: page }));
@@ -68,7 +68,7 @@ document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')
     const rec = await recordInteractions(p, 'desktop'); await shadowStills(p, out, 'desktop', {}); delete process.env.PRESERVE_OFF;
     const saved = await p.evaluate(() => { document.querySelectorAll('script:not([type])').forEach((x) => x.remove()); return '<!doctype html>' + document.documentElement.outerHTML; });
     assert.ok(saved.includes('preserve-acts-data'), 'the press is recorded ' + JSON.stringify(rec).slice(0, 300));
-    const c = await b.newPage({ viewport: { width: 800, height: 600 } }); await c.setContent(saved.replace('</body>', SHADOW_SCRIPT + ACT_SCRIPT + '</body>')); await c.waitForTimeout(200);
+    const c = await b.newPage({ viewport: { width: 800, height: 600 } }); await c.setContent(strip(saved).replace('</body>', SHADOW_SCRIPT + ACT_SCRIPT + '</body>')); await c.waitForTimeout(200);
     const seen = () => c.evaluate(() => { const e = document.getElementById('d'), x = e.shadowRoot?.querySelector('[part=box]'); return getComputedStyle(e).display === 'none' ? 'shut' : x && x.getBoundingClientRect().height === innerHeight && getComputedStyle(x).opacity === '1' ? 'in its box' : 'no box'; });
     const got = [await seen()];
     await c.mouse.click(30, 20); await c.waitForTimeout(200); got.push(await seen()); if (off) return got;
@@ -78,6 +78,12 @@ document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')
   };
   assert.deepEqual(await drawer(), ['shut', 'in its box', 'shut', 'shut'], 'the drawer opens in its box, and its own close button and its dimmer shut it');
   assert.deepEqual(await drawer(null, BOXLESS), ['shut', 'in its box', 'shut', 'shut'], 'and so does one whose element has no box of its own');
+  // The copy's stylesheet has nothing for the named pieces of a sealed part: the page's rules for them travel inside it
+  // (Element Matcha's phone menu, 2026-12-28), variables, media rules and rules hung on [open] with them.
+  const PARTS = DRAWER.replace('side-drawer::part(box){position:relative;width:300px;height:100%;background:#fff}', ':root{--w:300px}@media (min-width:100px){:where(.drawer,.modal)::part(box){position:relative;width:var(--w);height:50%;background:#fff}}.drawer[open]::part(box){height:100%}').replace('<style>', '<style data-pv-own="1">');
+  const bare = async (off) => drawer(off, PARTS, (h) => h.replace(/<style data-pv-own="1">.*?<\/style>/s, '<style>side-drawer:not([open]){display:none}</style>'));
+  assert.deepEqual(await bare(), ['shut', 'in its box', 'shut', 'shut'], 'the page\'s rules for its pieces are kept with it');
+  assert.deepEqual(await bare('shadowParts'), ['shut', 'no box'], 'that rule off: no box');
   assert.deepEqual(await drawer('shadowOpened'), ['shut', 'no box'], 'that rule off: the content opens with no box, as before');
   console.log('capture shadow kept: ok');
 } finally { await b.close(); fs.rmSync(out, { recursive: true, force: true }); }
