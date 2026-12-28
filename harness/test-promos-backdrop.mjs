@@ -27,5 +27,9 @@ try {
   assert.deepEqual(await marks(page('transparent', false)), [], 'an empty see-through layer with no pop-up above it is left alone');
   // The veil of the page's own menu, open under the sheet, stays with the menu (LeTAO, 2026-12-27).
   assert.deepEqual(await marks(page('transparent').replace('<div class="body-overlay">', '<div class="body-overlay" id="NavDrawerOverlay">')), ['popup-promo'], "the menu's own veil stays");
+  // Dimming, with no pop-up at all: the open menu's own veil stays (Minimad Things, 2026-12-28); with no menu open it goes.
+  const nav = (left) => page('color(srgb 0.9 0.9 0.9 / 0.7)', false).replace('<div class="body-overlay">', `<nav class="site-drawer" id="NavDrawer" style="position:fixed;top:0;bottom:0;left:${left};width:300px;z-index:9000;background:#fff"><a href="/a">Shop</a><a href="/b">Ideas</a><a href="/c">Story</a></nav><div class="body-overlay" id="NavDrawerOverlay">`);
+  assert.deepEqual(await marks(nav('0')), [], "the open menu's dimming veil stays");
+  assert.deepEqual(await marks(nav('-320px')), ['div.body-overlay'], 'a dimmed page with the menu shut is still a pop-up at work');
   console.log('promos backdrop: ok');
 } finally { await b.close(); }

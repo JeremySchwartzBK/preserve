@@ -853,6 +853,16 @@ export function markPromos() {
   }
   const SQS = !!(window.Static && window.Static.SQUARESPACE_CONTEXT) || !!document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout');
   const COOKIES = /\bcookies?\b/i, CONSENT = /accept|agree|consent|privacy|preferences|decline|reject|got it|allow|manage|akzeptier|ablehn|zustimm|einverstanden|datenschutz|refuser|aceptar|rechazar|accetta|rifiuta|weiger|akkoord|toestaan|godkänn|afvis|tillad/i;
+  // The veil of the page's own menu or cart while that stands open is no modal's: Minimad Things' "NavDrawerOverlay" was
+  // marked when pop-ups were looked for with the phone menu open, and was gone beside the copy's menu (Shopify,
+  // 2026-12-28). Named as one, and with a panel of links or a cart open in the window. Not on Squarespace.
+  const menuVeil = (e) => {
+    const named = /nav|menu|drawer|cart/i; if (window.__pvNoRoleMenu || !named.test(`${e.id} ${e.getAttribute('class') || ''}`) || e.querySelector('a,button,input,iframe')) return false;
+    return [...document.querySelectorAll('[id*="nav" i],[id*="menu" i],[id*="drawer" i],[id*="cart" i],[class*="drawer" i],[class*="menu" i]')].some((m) => {
+      if (m === e || m.contains(e) || !/fixed|absolute/.test(getComputedStyle(m).position) || m.querySelectorAll('a[href]').length < 3 || !m.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+      const b = m.getBoundingClientRect(), w = Math.min(b.right, innerWidth) - Math.max(b.left, 0), h = Math.min(b.bottom, innerHeight) - Math.max(b.top, 0); return w >= Math.min(200, innerWidth * 0.4) && h >= innerHeight * 0.4;
+    });
+  };
   for (const e of document.querySelectorAll('body *')) {
     const s = getComputedStyle(e);
     if (s.position !== 'fixed' || s.display === 'none' || e.closest('header,#header,[data-preserve-promo]') || inMenu(e)) continue;
@@ -866,7 +876,7 @@ export function markPromos() {
     // read too, or the backdrop of a theme's own pop-up was no dimmed layer to us. Not on Squarespace until a site check.
     const bgNew = !bg && !SQS ? s.backgroundColor.match(/^color\(\s*[\w-]+\s+[^/)]+(?:\/\s*([\d.]+)(%?))?\s*\)$/) : null;
     const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : bgNew ? (bgNew[1] === undefined ? 1 : +bgNew[1] * (bgNew[2] ? 0.01 : 1)) * +s.opacity : 0;
-    if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95 && !(!SQS && menuVeil(e))) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
     // A layer over the whole window that holds nothing but a consent app's boxes is that app's holder: dimmed more
     // lightly than the modal rule above asks, it stayed in the live reference pictures after the notice inside it was
     // hidden by name, and Eddie Rocket's copy read as differing over the whole first screen (consent.studio, 2026-12-15).
