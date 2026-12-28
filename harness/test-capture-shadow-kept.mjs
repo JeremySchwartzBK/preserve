@@ -78,6 +78,11 @@ document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')
   };
   assert.deepEqual(await drawer(), ['shut', 'in its box', 'shut', 'shut'], 'the drawer opens in its box, and its own close button and its dimmer shut it');
   assert.deepEqual(await drawer(null, BOXLESS), ['shut', 'in its box', 'shut', 'shut'], 'and so does one whose element has no box of its own');
+  // And one that has come up by itself before any press, so that it is put aside as a pop-up while its own button is
+  // pressed (Mackage's sign-up window again, 2026-12-28): shut in the copy, and its button opens it in its box.
+  const TIMED = BOXLESS.replace('<div part="base" style="display:none!important">', '<div part="base">').replace('id="d" class="drawer">', 'id="d" class="drawer" role="dialog" aria-modal="true"><h2>Sign up</h2><form><input type="email"></form>').replace('<nav>', '<div>').replace('</nav>', '</div>').replace('z-index:9}', 'z-index:999}');
+  assert.deepEqual(await drawer(null, TIMED), ['shut', 'in its box', 'shut', 'shut'], 'a window that also comes up by itself is shut until its button is pressed');
+  await assert.rejects(drawer('ownWindowShut', TIMED), /the press is recorded/, 'that rule off: the press is not seen'); delete process.env.PRESERVE_OFF;
   // The copy's stylesheet has nothing for the named pieces of a sealed part: the page's rules for them travel inside it
   // (Element Matcha's phone menu, 2026-12-28), variables, media rules and rules hung on [open] with them.
   const PARTS = DRAWER.replace('side-drawer::part(box){position:relative;width:300px;height:100%;background:#fff}', ':root{--w:300px}@media (min-width:100px){:where(.drawer,.modal)::part(box){position:relative;width:var(--w);height:50%;background:#fff}}.drawer[open]::part(box){height:100%}').replace('<style>', '<style data-pv-own="1">');

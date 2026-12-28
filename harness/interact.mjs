@@ -292,12 +292,46 @@ const holdLateStyles = (page) => page.evaluate(() => {
   return n;
 }).catch(() => 0);
 
+// A window that came up by itself and that a button on the page opens too (it names the window in aria-controls, or links
+// to its id) is shut as a visitor would, with Escape or its own close button, and is then a window like any other: at
+// rest it is shut, and its button is pressed. Mackage's sign-up window comes up five seconds after load and from the
+// envelope in its header; put aside as a pop-up, its opening was never seen whole, and it was saved with no box, 635 px
+// at the top of the desktop page (2026-12-28). One that does not shut stays a pop-up. Returns how many were shut.
+// Other platforms only. PRESERVE_OFF=ownWindowShut
+async function shutOwnWindows(page) {
+  // The marked windows a button in view names; how each stands, and where its close button is.
+  const ids = await page.evaluate(() => [...document.querySelectorAll('[data-preserve-promo][id]')].filter((e) => {
+    const id = CSS.escape(e.id); let by = []; try { by = [...document.querySelectorAll(`[aria-controls~="${id}"],a[href="#${id}"]`)]; } catch {}
+    return by.some((b) => { const r = b.getBoundingClientRect(); return !e.contains(b) && r.width > 4 && r.height > 4 && b.checkVisibility({ visibilityProperty: true, opacityProperty: true }); });
+  }).map((e) => e.id).slice(0, 3));
+  const look = (id) => page.evaluate((id) => {
+    const e = document.getElementById(id); if (!e) return { up: false }; const all = [];
+    const walk = (r) => { for (const x of r.children) { all.push(x); if (x.shadowRoot) walk(x.shadowRoot); walk(x); } };
+    all.push(e); if (e.shadowRoot) walk(e.shadowRoot); walk(e);
+    const shows = (x, n) => { const r = x.getBoundingClientRect(); return r.width >= n && r.height >= n && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight && x.checkVisibility({ visibilityProperty: true, opacityProperty: true }); };
+    if (!all.some((x) => shows(x, 40))) return { up: false };
+    const names = (x) => ['aria-label', 'title', 'part', 'class', 'id', 'name'].map((a) => x.getAttribute(a) || '').join(' ');
+    const c = all.find((x) => x.matches('button,[role="button"],a') && shows(x, 8) && (/^\s*(x|×|✕|✖|close)\s*$/i.test(x.textContent || '') || /close|dismiss/i.test(names(x))));
+    const r = c && c.getBoundingClientRect(); return { up: true, at: r ? [r.left + r.width / 2, r.top + r.height / 2] : null };
+  }, id);
+  let n = 0;
+  for (const id of ids) {
+    const mark = (on) => page.evaluate(([id, on]) => { const e = document.getElementById(id); if (e) on ? e.setAttribute('data-preserve-promo', '') : e.removeAttribute('data-preserve-promo'); }, [id, on]);
+    await mark(false); let s = await look(id);
+    if (s.up) { await page.keyboard.press('Escape').catch(() => {}); await sleep(700); s = await look(id); }
+    if (s.up && s.at) { await page.mouse.click(s.at[0], s.at[1]).catch(() => {}); await sleep(900); s = await look(id); await page.mouse.move(-2, 300).catch(() => {}); }
+    if (s.up) await mark(true); else n++;
+  }
+  return n;
+}
+
 // Marketing pop-ups (the copy drops them, insides and all) out of the way while presses are recorded: State of Sage's
 // newsletter pop-up had opened over the whole page by then, every press was "covered", and its popout menu button was
 // never pressed (gap row 156). A part inside one that sets its own visibility would show through, so its insides too.
 export async function recordInteractions(page, prof, opts = {}) {
   // Pop-ups we know only by what they do (a layer that takes every tap) are found now, while one may be open.
   await page.evaluate(markPromos).catch(() => 0);
+  const ownShut = otherPlatform() && !ruleOff('ownWindowShut') ? await shutOwnWindows(page).catch(() => 0) : 0;
   // What the page holds before any press, to tell later what our presses left behind (see LEFT OVER below).
   // (With the pointer off the page first: a menu that opens on hover, opened by where the steps before left the
   // pointer, was already in the page here and so counted as the page's own; Amby's Resources menu, a Framer site,
@@ -348,6 +382,7 @@ export async function recordInteractions(page, prof, opts = {}) {
     const out = await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop), cap]);
     if (restRule() && !ruleOff('numbersBack')) { const n = await within(numbersBack(page), 5000, 0); if (n) out.numbersBack = n; }
     if (restRule()) { if (prof !== 'mobile') await parkPointer(page); await sleep(700); const n = await within(backToRest(page), 5000, 0); if (n) out.atRest = n; }
+    if (ownShut) out.ownShut = ownShut;
     if (lateRule()) { const n = await within(holdLateStyles(page), 5000, 0); if (n) out.lateStyles = n; }
     return out;
   }
