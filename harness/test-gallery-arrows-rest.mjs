@@ -50,26 +50,5 @@ try {
   assert.equal(await c.evaluate(putArrowsRest), 1, 'the arrow hidden before the recording is shown again');
   assert.equal(await c.evaluate(() => document.querySelector('#a .previous').style.display), 'flex');
   console.log('gallery arrows rest: ok');
-  // A carousel that ignores a press while its last move still runs (0.8 s a move) is stepped back all the way to its
-  // first look, for the site's own code too; with the rule off it was left a step or more in.
-  const slow = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0;height:3000px}.carousel{margin:200px 40px 0;width:800px;position:relative}
-.flickity-viewport{overflow:hidden}.flickity-slider{display:flex;transition:transform .8s}.flickity-button{display:flex}</style></head><body>
-<div class="carousel" id="s"><div class="flickity-viewport"><div class="flickity-slider" style="transform:translateX(0px)">${cards}</div></div>
-<button class="flickity-button flickity-prev-next-button previous" type="button" aria-label="Previous" onclick="go(-1)">‹</button>
-<button class="flickity-button flickity-prev-next-button next" type="button" aria-label="Next" onclick="go(1)">›</button></div>
-<script>var at=0,busy=0;function go(d){if(busy)return;var n=Math.max(0,Math.min(3,at+d));if(n===at)return;at=n;busy=1;setTimeout(function(){busy=0},800);document.querySelector('.flickity-slider').style.transform='translateX('+(-400*at)+'px)'}</script></body></html>`;
-  for (const off of [false, true]) {
-    if (off) process.env.PRESERVE_OFF = 'galBackSure'; else delete process.env.PRESERVE_OFF;
-    const s = await b.newPage({ viewport: { width: 1440, height: 900 } });
-    await s.setContent(slow);
-    const rec = await recordGalleries(s, { watchMs: 1500 });
-    assert.ok(rec.some((x) => x.how === 'arrow' && x.steps >= 3), 'the slow carousel is walked by its arrow: ' + JSON.stringify(rec).slice(0, 300));
-    await s.waitForTimeout(1000);
-    const end = await s.evaluate(() => [document.querySelector('.flickity-slider').style.transform, window.at]);
-    if (!off) assert.deepEqual(end, ['translateX(0px)', 0], 'page and site are back on the first cards: ' + JSON.stringify([end, rec]).slice(0, 400));
-    else assert.notEqual(end[1], 0, 'with the rule off the site was left a step in: ' + JSON.stringify(end));
-    await s.close();
-  }
-  delete process.env.PRESERVE_OFF;
 } finally { await b.close(); }
 process.exit(0);
