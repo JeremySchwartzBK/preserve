@@ -3007,6 +3007,27 @@ function openOnFirst($) {
   });
 }
 
+// A row that does not play by itself, saved standing at the very start of its track, shows its first slide, whatever
+// slide still carries the mark. Our player opens on the marked one: Murs du Temps' category row was saved at its start
+// with the third slide marked and slid to its far end as the copy opened, although the capture had put the marks right
+// more than once (something wrote them back as the page was saved). So the saved page itself decides here. Rows that
+// loop, fade or stand centred are left: there a later slide can truly be the one on show at 0. Other platforms only.
+// PRESERVE_OFF=swiperSavedAtStart
+export function markSavedPlace($) {
+  let n = 0;
+  $('[data-pv-swiper]').each((_, sw) => {
+    let cfg = {}; try { cfg = JSON.parse($(sw).attr('data-pv-swiper') || '{}'); } catch {}
+    if (cfg.autoplay || cfg.loop || cfg.cen || $(sw).hasClass('swiper-centered') || /fade|cube|flip|creative|cards/.test(cfg.effect || '')) return;
+    const wr = $(sw).find('.swiper-wrapper, [data-pv-sw-w]').first(); if (!wr.length) return;
+    const at = /translate(?:3d|X|Y)?\(([^)]*)\)/.exec(wr.attr('style') || ''); if (!at || at[1].split(',').some((v) => Math.abs(parseFloat(v)) > 1)) return;
+    const sl = wr.children('.swiper-slide, [data-pv-sw-s]').toArray(), on = sl.findIndex((e) => $(e).hasClass('swiper-slide-active'));
+    if (on < 1) return;
+    sl.forEach((e, i) => $(e).toggleClass('swiper-slide-active', i === 0).toggleClass('swiper-slide-next', i === 1).removeClass('swiper-slide-prev'));
+    n++;
+  });
+  return n;
+}
+
 // SquareKicker's parts, each played or already settled without its code: the section carousel (SLIDER_SCRIPT), the
 // sideways section (HTRACK_SCRIPT), scroll effects (SETTINGS_FX_SCRIPT, or the sampled record), the style presets (class
 // names the saved page already carries), the top space of side-by-side first sections (in the saved styles; no home
@@ -3530,6 +3551,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('body').append(MENU_SCRIPT);
       if (!ruleOff('loopInOrder')) loopInOrder($);
       openOnFirst($);
+      if (otherPlatform() && !ruleOff('swiperSavedAtStart')) markSavedPlace($);
       if (ruleOff('swiperFan')) $('[data-pv-swiper]').attr('data-pv-nofan', '');
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
