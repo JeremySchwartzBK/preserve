@@ -902,6 +902,26 @@ async function layoutCss(base, stage, layout, report) {
           if (Object.keys(own).length) actTall[i] = own;
           for (const k in less) dd[k][''] = dd[k][''].map(([pk, pv, im]) => (lessThan([pk, pv]) !== null ? [pk, `calc(100dvh - ${less[k]}px)`, im] : [pk, pv, im]));
         }
+        // And the parts inside it that read the same property: Cranks and Coffee's header carries the open menu's height
+        // and each menu in it is cut to that ("clip-path: rect(0 100% var(--submenu-height) 0)"), so every menu opened
+        // cut at the last one's height (Shopify, 2026-12-28). Told from a part that only happens to have that number
+        // by writing another on the property and reading again. (After the menus as tall as the window, which are told by
+        // their numbers.) Other platforms. PRESERVE_OFF=actVarsInside
+        if (otherPlatform() && !ruleOff('actVarsInside')) for (const k in cv) for (const val in cv[k]) {
+          const name = cv[k][val]; if (!name) continue;
+          const has = new RegExp(`(^|[\\s,(])${val.replace(/[.\-]/g, '\\$&')}(?=$|[\\s,)])`, 'g'), cand = [];
+          for (const j in dd) if (j !== k) for (const ps in dd[j]) for (const [pk, pv] of dd[j][ps]) if (typeof pv === 'string' && cand.length < 600 && (pv.match(has) || []).length === 1) cand.push([j, ps, pk]);
+          if (!cand.length) continue;
+          const reads = await page.evaluate(([k, name, val, cand]) => {
+            const part = document.querySelector(`[data-pz="${k}"]`); if (!part) return [];
+            const still = document.createElement('style'); still.textContent = '*,*::before,*::after{transition:none!important}'; document.head.append(still);
+            const look = () => cand.map(([j, ps, pk]) => { const e = part.querySelector(`[data-pz="${j}"]`); return e ? getComputedStyle(e, ps || null).getPropertyValue(pk) : null; });
+            const was = [part.style.getPropertyValue(name), part.style.getPropertyPriority(name)], u = /[a-z%]+$/.exec(val)[0], other = `${Math.round((parseFloat(val) * 0.5 + 3) * 100) / 100}${u}`;
+            const a = look(); part.style.setProperty(name, other); const b = look(); part.style.setProperty(name, ...was); still.remove();
+            return cand.map((_, n) => a[n] !== null && a[n] !== b[n]);
+          }, [k, name, val, cand]).catch(() => []);
+          cand.forEach(([j, ps, pk], n) => { if (reads[n]) dd[j][ps] = dd[j][ps].map((x) => (x[0] === pk ? [pk, x[1].replace(has, `$1var(${name})`), x[2]] : x)); });
+        }
         if (Object.keys(ch).length) {
           const r0 = stateRules.length; if (actLog) actLog.n = i; addState(`act-${i}`, dd, ch);
           // A state our stylesheet can't draw is left out of the Preserve (the click or hover then does nothing, as
@@ -1140,7 +1160,12 @@ async function layoutCss(base, stage, layout, report) {
           await startObs();
           await page.evaluate(([pdir, way]) => [document.documentElement, document.body].forEach((e, i) => { const c = pdir[i]; if (!c) return; e.classList.remove(...c.u, ...c.d); e.classList.add(...c[way]); }), [pdir, way]);
           await sleep(60); const ch = await endObs();
-          if (Object.keys(ch).length) { const d = diffAll(from, await capture()); for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { unique.add(+i); stateRules.push(`:where(html${pre}[data-pv-pd="${way}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } } }
+          if (Object.keys(ch).length) { const d = diffAll(from, await capture());
+            // A bar that fades away whole on the way down lets presses through while it is away: the store's script says so
+            // on the part itself ("pointer-events: none"), which is no class of the root's, and the copy's unseen bar went on
+            // taking the taps meant for the page under it (Little Cup, 2026-12-28). Other platforms. PRESERVE_OFF=goneLetsThrough
+            if (otherPlatform() && !ruleOff('goneLetsThrough')) for (const i in d) { const l = d[i]['']; if (l && l.some(([k, v]) => k === 'opacity' && +v === 0) && !l.some(([k]) => k === 'pointer-events')) l.push(['pointer-events', 'none']); }
+            for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { unique.add(+i); stateRules.push(`:where(html${pre}[data-pv-pd="${way}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } } }
           await revert(ch);
         }
         await revert(base);

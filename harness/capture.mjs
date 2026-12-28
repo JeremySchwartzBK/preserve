@@ -738,10 +738,14 @@ export async function swipersToFirst() {
 // PRESERVE_OFF=swiperMarksAgree
 export function swiperMarksAtStart() {
   let n = 0;
+  // Where the row is saved standing is what its track's own style says. The row's code can think otherwise: putting our
+  // presses back wrote the track's first place on it, the code still held the far end, the third mark stayed on, and
+  // the copy opened at that end again (the same row, 2026-12-28).
+  const drawn = (w) => { const m = /translate(?:3d|X)?\(\s*(-?[\d.]+)px(?:\s*,\s*(-?[\d.]+)px)?/.exec((w.wrapperEl && w.wrapperEl.style.transform) || ''); return m ? +((w.params.direction === 'vertical' ? m[2] : m[1]) || 0) : +w.translate || 0; };
   for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) {
     const w = el.swiper, p = w && w.params; if (!p || w.destroyed || p.loop || p.centeredSlides || p.virtual?.enabled || (p.autoplay && (p.autoplay === true || p.autoplay.enabled !== false))) continue;
     const sl = w.slides && [...w.slides], on = sl ? sl.findIndex((e) => e.classList.contains('swiper-slide-active')) : -1;
-    if (on < 1 || +p.initialSlide > 0 || Math.abs(+w.translate || 0) > 1 || Math.abs((w.snapGrid && +w.snapGrid[0]) || 0) > 1 || typeof w.updateSlidesClasses !== 'function') continue;
+    if (on < 1 || +p.initialSlide > 0 || Math.abs(drawn(w)) > 1 || Math.abs((w.snapGrid && +w.snapGrid[0]) || 0) > 1 || typeof w.updateSlidesClasses !== 'function') continue;
     try { w.activeIndex = 0; w.updateSlidesClasses(); n++; } catch {}
   }
   return n;

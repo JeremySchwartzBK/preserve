@@ -54,6 +54,25 @@ for (const off of ['', 'inlineOnlyItsOwn']) {
   await ownCss(st); await p.goto('file://' + path.join(st, 'desktop.html')); await p.evaluate(() => window.__pvAct(0, 1));
   aside.push(await p.evaluate(() => { const r = document.querySelector('[data-pv-at="box"]').getBoundingClientRect(); return [r.left, r.height]; }));
 }
+// Menus inside a header that carries the open one's height, each cut to it: every menu opens to its own height; one that
+// only happens to measure the same keeps its number (Cranks and Coffee, 2026-12-28).
+const inside = [];
+for (const off of ['', 'actVarsInside']) {
+  process.env.PRESERVE_OFF = off;
+  const st = fs.mkdtempSync(path.join(os.tmpdir(), 'pvovi-')); fs.mkdirSync(path.join(st, 'a'));
+  const act = [172, 400, 202].map((h, i) => ({ k: 'h', t: ['w' + i], ch: { hd: { a: { 'aria-expanded': ['false', 'true'] }, s: { '--sub-height': ['0px', h + 'px'] } }, ['m' + i]: { a: { 'data-active': [null, ''] } } }, add: [], u: { leave: true } }));
+  const pg = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}.hd{height:40px;position:relative}.m{position:absolute;top:40px;left:0;width:600px;height:500px;visibility:hidden;clip-path:rect(0 100% var(--sub-height) 0);transition:clip-path .2s}.m[data-active]{visibility:visible}.hd::after{content:"";position:absolute;top:40px;left:0;width:100%;height:var(--sub-height);background:#eee}.same{width:50px;height:10px}.hd[aria-expanded=true] .same{height:172px}</style></head><body>
+<div class="hd" data-pv-at="hd" aria-expanded="false" style="--sub-height:0px">${[0, 1, 2].map((i) => `<a data-pv-at="w${i}">Word ${i}</a><div class="m" data-pv-at="m${i}">menu ${i}</div>`).join('')}<div class="same"></div></div>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(act)}</script>${ACT_SCRIPT}</body></html>`;
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(st, `${l}.html`), pg);
+  await ownCss(st); await p.goto('file://' + path.join(st, 'desktop.html')); await p.mouse.move(700, 700); const got = [];
+  for (let i = 0; i < 3; i++) {
+    await p.evaluate((i) => window.__pvAct(i, 1), i); await p.waitForTimeout(350);
+    got.push(await p.evaluate((i) => [getComputedStyle(document.querySelector(`[data-pv-at="m${i}"]`)).clipPath, getComputedStyle(document.querySelector('[data-pv-at="hd"]'), '::after').height, document.querySelector('[data-pv-at="hd"]').lastElementChild.offsetHeight], i));
+    await p.evaluate((i) => window.__pvAct(i, 0), i);
+  }
+  inside.push(got);
+}
 // A menu that takes the pointer only while its header is pointed at: the copy's menu does too once it is open, and lets
 // it through while shut (Sharge, 2026-12-28).
 const takes = [];
@@ -84,6 +103,8 @@ for (const off of ['', 'actsOwnMark']) {
   place.push(at);
 }
 await b.close();
+assert.deepEqual(inside[0], [172, 400, 202].map((h) => [`inset(0px 0% calc(100% - ${h}px) 0px)`, `${h}px`, 172]), 'menus inside: ' + JSON.stringify(inside[0]));
+assert.ok(inside[1].some((x, i) => !x[0].includes([172, 400, 202][i] + 'px')), 'rule off: ' + JSON.stringify(inside[1]));
 assert.deepEqual(aside, [[200, 500], [0, 500]], 'the box moves aside and takes its height; without the rule it stays: ' + JSON.stringify(aside));
 assert.deepEqual(takes, [['', 'd'], ['', '']], 'the opened menu takes the pointer, the shut one does not; without the rule neither: ' + JSON.stringify(takes));
 assert.equal(added, 260, 'a panel the hover adds opens to the height it was handed: ' + added);
