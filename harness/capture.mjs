@@ -3780,6 +3780,7 @@ export async function scrollLinked(page) {
   if (ruleOff('scrollWidthHeight')) await page.evaluate(() => { window.__pvNoScrollBoth = 1; }).catch(() => {});
   if (ruleOff('scrollClipShare')) await page.evaluate(() => { window.__pvNoClipShare = 1; }).catch(() => {});
   await page.evaluate((v) => { window.__pvClipRound = v; }, otherPlatform() && !ruleOff('scrollClipRound')).catch(() => {});
+  await page.evaluate((v) => { window.__pvClipCorners = v; }, otherPlatform() && !ruleOff('scrollClipCorners')).catch(() => {});
   // With the pointer on nothing. The step before leaves it where it last pressed or dragged, and as the page scrolls
   // under it each part it passes over counts as pointed at: pictures that fade in under the mouse were written down as
   // fading in at that place of the scroll, and the copy swapped a resting picture for one of them part-way down the
@@ -3988,7 +3989,16 @@ export async function scrollLinked(page) {
     // What a box is cut down to, when it is a plain rectangle (a picture's window that opens to the full frame as the
     // page scrolls): the four edges, in hundredths of the box's own width and height so it fits any window.
     let clip = '', rnd = 0;
-    { const m = /^inset\(([^)]*)\)$/.exec(cs.clipPath), bw = e.offsetWidth, bh = e.offsetHeight;
+    { const bw = e.offsetWidth, bh = e.offsetHeight; let m = /^inset\(([^)]*)\)$/.exec(cs.clipPath);
+      // (The same rectangle written by its four corners: My Cure Store's second full-screen picture comes up over the
+      // first as the page scrolls, "polygon(0px 419px, 100% 419px, 100% 100%, 0% 100%)" with the first two moving. Not
+      // read, it kept the sliver of its first change, and the first picture lay over both screens; Shopify working
+      // set, 2026-12-28. PRESERVE_OFF=scrollClipCorners)
+      if (!m && window.__pvClipCorners && bw > 0 && bh > 0) { const q = /^polygon\(([^)]*)\)$/.exec(cs.clipPath), pts = q && q[1].split(',').map((c) => c.trim().split(/\s+/));
+        if (pts && pts.length === 4 && pts.every((c) => c.length === 2 && c.every((v) => /^-?[\d.e-]+(px|%)?$/.test(v)))) {
+          const at = (v, whole) => v.endsWith('%') ? parseFloat(v) : parseFloat(v) / whole * 100, xs = pts.map((c) => at(c[0], bw)), ys = pts.map((c) => at(c[1], bh));
+          const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), on = (v, a, b) => Math.abs(v - a) < 0.2 || Math.abs(v - b) < 0.2;
+          if (xs.every((v) => on(v, x0, x1)) && ys.every((v) => on(v, y0, y1)) && (Math.abs(xs[0] - xs[1]) > 0.2 || Math.abs(ys[0] - ys[1]) > 0.2 || y1 - y0 < 0.2 || x1 - x0 < 0.2)) m = ['', `${y0}% ${100 - x1}% ${100 - y1}% ${x0}%`]; } }
       // (With round corners the cut ends in "round 16px". That was not read, so the whole effect was thrown away:
       // Hikeep's film, which opens from a small rounded card to the full width of the window, was full width all
       // along in the copy; Shopify working set, 2026-12-26. One size for all corners, in pixels. PRESERVE_OFF=scrollClipRound)
@@ -4005,7 +4015,11 @@ export async function scrollLinked(page) {
   // A part missing from a look reads as it last read (as plain, never seen, before it was first read), so it counts as
   // not moving while it is gone.
   const lastSeen = []; const read = async () => { const r = await read0(); r.forEach((v, i) => { if (v) lastSeen[i] = v; else r[i] = lastSeen[i] || ['none', 1, 0, -1, -1, false, '']; }); return r; };
-  const clipNear = (a, b, tol) => { if ((a || '') === (b || '')) return true; if (!a || !b) return false; const x = a.split(' ').map(Number), y = b.split(' ').map(Number); return x.every((v, i) => Math.abs(v - y[i]) < tol); };
+  // (With "past", a cut that lies beyond the box's edge counts as one at the edge: both show the whole box. My Cure
+  // Store's script leaves the cut 140 px above the box going down and 1 px inside it coming up, and the whole effect
+  // was set aside as not tied to the scroll. PRESERVE_OFF=scrollClipCorners)
+  const past = otherPlatform() && !ruleOff('scrollClipCorners');
+  const clipNear = (a, b, tol) => { if ((a || '') === (b || '')) return true; if (!a || !b) return false; const x = a.split(' ').map(Number), y = b.split(' ').map(Number); return x.every((v, i) => Math.abs(v - y[i]) < tol || (past && ((v < 0.5 && y[i] < 0.5) || (v > 99.5 && y[i] > 99.5)))); };
   // (A piece the site took out while the page was scrolled reads as missing there: Lucid Motors, Pluto, Sully and
   // Base4bio lost every scroll effect to a crash on it, custom-built sites, rounds 4 and 5. It counts as changed.)
   const same = (a, b) => !a || !b ? a === b : a[0] === b[0] && Math.abs(a[1] - b[1]) < 0.01 && Math.abs((a[2] || 0) - (b[2] || 0)) < 0.1 && Math.abs((a[3] ?? -1) - (b[3] ?? -1)) < 0.05 && Math.abs((a[4] ?? -1) - (b[4] ?? -1)) < 0.05 && clipNear(a[6], b[6], 0.05);
@@ -4013,10 +4027,17 @@ export async function scrollLinked(page) {
   { const seen = []; for (let j = 0; j < ys.length; j += 2) { await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(150); seen.push(await read()); }
     const moving = seen[0].map((v, i) => seen.some((s) => !same(s[i], v)));
     if (!moving.some(Boolean)) { await page.evaluate(() => { document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl')); scrollTo(0, 0); }); return 0; } }
+  // Back to the top a step at a time, not in one jump, and each place below reached by two scrolls, not one: a script
+  // may write a part only while its section is in the window, or one scroll late, and a visitor's scrolling gives it
+  // many. After a jump from the foot of the page to its top My Cure Store's second picture still read as uncovered
+  // there (Shopify working set, 2026-12-28). Other platforms. PRESERVE_OFF=scrollInSteps
+  const inSteps = otherPlatform() && !ruleOff('scrollInSteps');
+  if (inSteps) await page.evaluate(async (ys) => { for (const y of [...ys].reverse()) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 40)); } }, ys);
   const t0 = Date.now();
   const samples = [], timed = new Set(), goes = [], twice = otherPlatform() && !ruleOff('scrollTimedTwice');
   for (const y of ys) {
     if (Date.now() - t0 > 240000) { for (let i = 0; i < n; i++) timed.add(i); break; }  // too slow to settle: leave it
+    if (inSteps && y > 4) { await page.evaluate((y) => scrollTo(0, y), y - 4); await sleep(50); }
     await page.evaluate((y) => scrollTo(0, y), y); await sleep(250);
     // Smoothed effects ease into place over a second or so: wait for it to settle.
     let a = await read(), b = a;
@@ -4044,10 +4065,13 @@ export async function scrollLinked(page) {
     // place it is seen. Other platforms only. PRESERVE_OFF=scrollTimedTwice)
     c.forEach((v, i) => { if (!same(v, d[i]) && !close(v, d[i], 3, 0.03)) { if (!twice || (goes[i] = (goes[i] || 0) + 1) >= 2) timed.add(i); } });
     samples.push(d);
+    // (Which boxes around the pieces the window holds here, for the measure below.)
+    if (inSteps) await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-sl]')) for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (!x.__pvWasFixed && getComputedStyle(x).position === 'fixed') x.__pvWasFixed = 1; }).catch(() => {});
   }
   // Coming back up: the same look at the same place, or it isn't tied to the scroll.
   const once = new Set(); let again = 0;
   for (let j = ys.length - 1; j >= 0; j -= 3) {
+    if (inSteps && ys[j] > 4) { await page.evaluate((y) => scrollTo(0, y), ys[j] + 4); await sleep(50); }
     await page.evaluate((y) => scrollTo(0, y), ys[j]); await sleep(250);
     if (!samples[j]) continue;  // the walk down stopped before this place
     let v = await read();
@@ -4176,6 +4200,11 @@ export async function scrollLinked(page) {
     const pinOf = (e) => { let p = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (x.hasAttribute('data-preserve-sl') && pinned.has(+x.getAttribute('data-preserve-sl'))) p = x; return p; };
     const anchor = (e, i) => {
       { const pin = pinOf(e), box = pin && pin.parentElement;
+        if (box && box !== document.body) { if (!box.hasAttribute('data-pv-sa')) box.setAttribute('data-pv-sa', String(nSa++)); e.setAttribute('data-pv-scroll-a', box.getAttribute('data-pv-sa')); return box.getBoundingClientRect().top + scrollY; } }
+      // Nor a box in the page at the top and held by the window further down (My Cure Store's picture slides turn
+      // "position: fixed" as their section passes, 2026-12-28): it stops moving with the page there. The box around it is.
+      { let was = null; if (!held(e)) for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (x.__pvWasFixed) was = x;
+        const box = was && was.parentElement;
         if (box && box !== document.body) { if (!box.hasAttribute('data-pv-sa')) box.setAttribute('data-pv-sa', String(nSa++)); e.setAttribute('data-pv-scroll-a', box.getAttribute('data-pv-sa')); return box.getBoundingClientRect().top + scrollY; } }
       const inHeld = held(e), own = () => anchorEl(e).getBoundingClientRect().top + scrollY;
       // (A box held by the window itself, the frame, is tied the same way; with no section found it keeps its parent's top.)

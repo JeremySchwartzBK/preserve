@@ -814,7 +814,7 @@ async function layoutCss(base, stage, layout, report) {
     const nActs = await page.evaluate(() => (window.__pvAct ? window.__pvActN : 0));
     dropActs.clear(); for (const k in actTall) delete actTall[k];
     if (nActs) {
-      let rules = 0, shown = 0; const actCh = {};
+      let rules = 0, shown = 0, actCdp = null; const actCh = {};
       if (otherPlatform() && !ruleOff('actsOwnMark')) actLog = [];
       for (let i = 0; i < nActs; i++) {
         await startObs(); await page.evaluate((i) => window.__pvAct(i, 1), i); await sleep(60);
@@ -836,6 +836,29 @@ async function layoutCss(base, stage, layout, report) {
         for (const k of inl) if (!ch[k] && dd[k]) { if (!wrote?.[k]) { delete dd[k]; continue; }
           for (const ps in dd[k]) { dd[k][ps] = dd[k][ps].filter(([pk]) => !wrote[k].some((n) => pk === n || pk.startsWith(n + '-') || n.startsWith(pk + '-'))); if (!dd[k][ps].length) delete dd[k][ps]; }
           if (!Object.keys(dd[k]).length) delete dd[k]; }
+        // A menu that takes the pointer only while its header is pointed at ("header:hover details[open] .menu
+        // {pointer-events:auto}") is drawn here with the pointer nowhere, and was written as letting it through: Sharge's
+        // six menus opened, and nothing in them could be pointed at or pressed (Shopify, 2026-12-28). For a state a hover
+        // opens, whether its parts take the pointer is read with that part pointed at. Other platforms. PRESERVE_OFF=menuTakesPointer
+        if (otherPlatform() && !ruleOff('menuTakesPointer')) {
+          const took = () => page.evaluate((i) => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} }, out = {};
+            for (const id in d.ch) { const e = document.querySelector(`[data-pv-at="${id}"]`), k = e && e.getAttribute('data-pz'); if (k) out[k] = getComputedStyle(e).pointerEvents; } return out; }, i).catch(() => ({}));
+          const before = await took(), shut = Object.keys(before).filter((k) => before[k] === 'none');
+          const by = shut.length ? await page.evaluate((i) => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || {}; return d.k === 'h' ? (d.t || [])[0] : null; }, i) : null;
+          if (by != null) {
+            // (The part and every box around it: a forced :hover holds for the one node only.)
+            const chain = await page.evaluate((by) => { const l = []; for (let e = document.querySelector(`[data-pv-at="${by}"]`); e; e = e.parentElement) { const k = e.getAttribute('data-pz'); if (k) l.push(k); } return l; }, by);
+            actCdp ||= await ctx.newCDPSession(page); await actCdp.send('DOM.enable'); await actCdp.send('CSS.enable');
+            const { root } = await actCdp.send('DOM.getDocument', { depth: 0 }), ids = [];
+            for (const k of chain) { const { nodeId } = await actCdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `[data-pz="${k}"]` }); if (nodeId) ids.push(nodeId); }
+            if (ids.length) {
+              for (const nodeId of ids) await actCdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
+              const after = await took();
+              for (const nodeId of ids) await actCdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+              for (const k of shut) if (after[k] && after[k] !== 'none') { const l = ((dd[k] ||= {})[''] ||= []).filter(([n]) => n !== 'pointer-events'); l.push(['pointer-events', after[k]]); dd[k][''] = l; }
+            }
+          }
+        }
         // A value the plugin hands the part through a custom property it writes on it (a menu panel as tall as the
         // menu showing: "--radix-navigation-menu-viewport-height: 530px") is written as that property, not as the
         // number: three menus sharing one panel each left a rule under the same state with their own height, the

@@ -54,6 +54,21 @@ for (const off of ['', 'inlineOnlyItsOwn']) {
   await ownCss(st); await p.goto('file://' + path.join(st, 'desktop.html')); await p.evaluate(() => window.__pvAct(0, 1));
   aside.push(await p.evaluate(() => { const r = document.querySelector('[data-pv-at="box"]').getBoundingClientRect(); return [r.left, r.height]; }));
 }
+// A menu that takes the pointer only while its header is pointed at: the copy's menu does too once it is open, and lets
+// it through while shut (Sharge, 2026-12-28).
+const takes = [];
+for (const off of ['', 'menuTakesPointer']) {
+  process.env.PRESERVE_OFF = off;
+  const st = fs.mkdtempSync(path.join(os.tmpdir(), 'pvoap-')); fs.mkdirSync(path.join(st, 'a'));
+  const act = [{ k: 'h', t: ['li'], ch: { d: { a: { 'data-open': [null, ''] } } }, add: [], u: { leave: true } }];
+  const pg = `<!doctype html><html><head><style>body{margin:0}header{height:60px}.li{width:100px;height:60px}.d{position:absolute;top:60px;left:0;width:400px;height:200px;background:#cde;opacity:0;pointer-events:none}.d[data-open]{opacity:1}header:hover .d[data-open]{pointer-events:auto}</style></head><body><header><div class="li" data-pv-at="li">Menu<div class="d" data-pv-at="d"><a href="#">Inside</a></div></div></header>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(act)}</script>${ACT_SCRIPT}</body></html>`;
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(st, `${l}.html`), pg);
+  await ownCss(st); await p.mouse.move(700, 500); await p.goto('file://' + path.join(st, 'desktop.html')); await p.waitForTimeout(200);
+  const hit = () => p.evaluate(() => document.elementFromPoint(300, 200)?.getAttribute('data-pv-at') || '');
+  const shut = await hit(); await p.mouse.move(40, 30, { steps: 4 }); await p.waitForTimeout(500); takes.push([shut, await hit()]);
+  await p.mouse.move(700, 500);
+}
 // One panel serving two states that share their nearest mark (both hide the box beside it) and differ by a class on
 // the holder: each opens in its own place (Tenn Travel's menu opened where its search bar does, 2026-12-27).
 const place = [];
@@ -70,6 +85,7 @@ for (const off of ['', 'actsOwnMark']) {
 }
 await b.close();
 assert.deepEqual(aside, [[200, 500], [0, 500]], 'the box moves aside and takes its height; without the rule it stays: ' + JSON.stringify(aside));
+assert.deepEqual(takes, [['', 'd'], ['', '']], 'the opened menu takes the pointer, the shut one does not; without the rule neither: ' + JSON.stringify(takes));
 assert.equal(added, 260, 'a panel the hover adds opens to the height it was handed: ' + added);
 assert.deepEqual(tall, [300, 500, 200, 0], 'each menu opens the panel to its own height, and it closes: ' + JSON.stringify(tall));
 assert.deepEqual(place[0], ['200,32,200', '300,0,300'], 'each state puts the panel in its own place: ' + JSON.stringify(place));
