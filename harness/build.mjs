@@ -2173,6 +2173,7 @@ for(var id in d.ch){var e=at(id),c=d.ch[id];if(!e)continue;
 if(c.c){var did=d.did||(d.did={}),m=did[id];if(v){m=m||(did[id]={a:[],r:[]});c.c[0].forEach(function(x){if(!e.classList.contains(x)){e.classList.add(x);m.a.push(x)}});c.c[1].forEach(function(x){if(e.classList.contains(x)){e.classList.remove(x);m.r.push(x)}})}
 else if(m){m.a.forEach(function(x){e.classList.remove(x)});m.r.forEach(function(x){e.classList.add(x)});delete did[id]}}
 if(c.s)for(var k in c.s){var w=c.s[k][v?1:0];if(w==null)e.style.removeProperty(k);else{var im=/!\\s*important\\s*$/i.test(w);e.style.setProperty(k,w.replace(/!\\s*important\\s*$/i,'').trim(),im?'important':'')}}
+if(c.w){var q=c.w[v?1:0];if(q!=null&&e.textContent!==q&&!e.childElementCount)e.textContent=q}
 if(c.m&&first)glide(e,c.m[v?1:0]);
 if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(n==='open'&&e.showModal&&e.hasAttribute('data-pv-modal')){modal(e,y!=null);continue}if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}
 if(c.x)try{e.scrollTo({left:c.x[v?2:0],top:c.x[v?3:1],behavior:first&&!calm&&!window.__pvStill?'smooth':'instant'})}catch(x){}}

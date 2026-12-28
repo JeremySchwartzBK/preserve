@@ -823,7 +823,7 @@ export function markPromos() {
     }
     // (Not the veil of the page's own menu or cart, open at that moment: LeTAO's "NavDrawerOverlay" went with a sign-up
     // sheet, and the page beside the copy's open phone menu was not veiled, 2026-12-27.)
-    if (dialogs && !drop.closest('[data-preserve-promo]') && (window.__pvNoRoleMenu || !/nav|menu|drawer|cart/i.test(`${drop.id} ${drop.getAttribute('class') || ''}`))) { drop.setAttribute('data-preserve-promo', ''); n++; }
+    if (dialogs && !drop.closest('[data-preserve-promo]') && (window.__pvNoRoleMenu || !(/nav|menu|drawer|cart/i.test(`${drop.id} ${drop.getAttribute('class') || ''}`) || menuVeil(drop)))) { drop.setAttribute('data-preserve-promo', ''); n++; }
   }
   // A notice bar across the very top of the page that visitors can close (Lantern's "It's official" bar with its "Close
   // Notification" button, 2026-12-09, gap 158: kept in the Preserve, page pushed down by its height). Squarespace's own
@@ -856,13 +856,20 @@ export function markPromos() {
   // The veil of the page's own menu or cart while that stands open is no modal's: Minimad Things' "NavDrawerOverlay" was
   // marked when pop-ups were looked for with the phone menu open, and was gone beside the copy's menu (Shopify,
   // 2026-12-28). Named as one, and with a panel of links or a cart open in the window. Not on Squarespace.
-  const menuVeil = (e) => {
-    const named = /nav|menu|drawer|cart/i; if (window.__pvNoRoleMenu || !named.test(`${e.id} ${e.getAttribute('class') || ''}`) || e.querySelector('a,button,input,iframe')) return false;
+  function menuVeil(e) {
+    const named = /nav|menu|drawer|cart/i; if (window.__pvNoRoleMenu || e.querySelector('a,button,input,iframe')) return false;
+    // One that is not named so (Yellowbox's "page-shade") is the menu's when the panel stands clear above it: a pop-up's
+    // dimmer lies over the menu too.
+    const own = named.test(`${e.id} ${e.getAttribute('class') || ''}`); if (!own && window.__pvNoShadeBeside) return false;
     return [...document.querySelectorAll('[id*="nav" i],[id*="menu" i],[id*="drawer" i],[id*="cart" i],[class*="drawer" i],[class*="menu" i]')].some((m) => {
       if (m === e || m.contains(e) || !/fixed|absolute/.test(getComputedStyle(m).position) || m.querySelectorAll('a[href]').length < 3 || !m.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
-      const b = m.getBoundingClientRect(), w = Math.min(b.right, innerWidth) - Math.max(b.left, 0), h = Math.min(b.bottom, innerHeight) - Math.max(b.top, 0); return w >= Math.min(200, innerWidth * 0.4) && h >= innerHeight * 0.4;
+      const b = m.getBoundingClientRect(), w = Math.min(b.right, innerWidth) - Math.max(b.left, 0), h = Math.min(b.bottom, innerHeight) - Math.max(b.top, 0); if (!(w >= Math.min(200, innerWidth * 0.4) && h >= innerHeight * 0.4)) return false;
+      if (own) return true;
+      // (Something else may cover part of the panel, a loyalty app's prompt say; the dimmer itself may not.)
+      const pts = [0.25, 0.5, 0.75].map((f) => document.elementFromPoint(Math.max(b.left, 0) + w / 2, Math.max(b.top, 0) + h * f));
+      return pts.some((x) => m.contains(x)) && !pts.includes(e);
     });
-  };
+  }
   for (const e of document.querySelectorAll('body *')) {
     const s = getComputedStyle(e);
     if (s.position !== 'fixed' || s.display === 'none' || e.closest('header,#header,[data-preserve-promo]') || inMenu(e)) continue;

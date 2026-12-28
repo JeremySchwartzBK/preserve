@@ -57,5 +57,14 @@ go(2);if(${auto})t=setInterval(function(){go(i+1)},1000)</script></body></html>`
   assert.notEqual((await ringRec(true, 'timerRing'))?.on[0], 0, 'with that rule off it opens where the recorder found it');
   assert.equal((await ringRec(false))?.on.length, 4, 'one that only its arrows move, by a press and not a click, is recorded');
   assert.ok(!((await ringRec(false, 'arrowsTapped'))?.on.length >= 4), 'with that rule off it is not');
+  // Every slide rests as long as live's, the one the recording began on too (Yellowbox's photo strip, 2026-12-28):
+  // begun at three places within a rest, the rounds all keep the same even pace.
+  delete process.env.PRESERVE_OFF;
+  const paces = await Promise.all([0, 700, 1500].map(async (late) => {
+    const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.setContent(html.replace('},1000)', '},2200)')); await p.evaluate(SELF_ROWS_ARM); await p.waitForTimeout(late);
+    await recordGalleries(p, { watchMs: 6000, maxSteps: 10, maxMs: 40000 });
+    const o = await p.evaluate(() => { const g = document.querySelector('[data-pv-gal]'); return g && JSON.parse(g.getAttribute('data-pv-gal')).dt; }); await p.close(); return o; }));
+  for (const d of paces) assert.ok(d && d.length === 5 && Math.min(...d) > 1700 && Math.max(...d) < 2900, 'an even pace: ' + JSON.stringify(paces));
   console.log('gallery timer order: ok');
 } finally { delete process.env.PRESERVE_OFF; await b.close(); }

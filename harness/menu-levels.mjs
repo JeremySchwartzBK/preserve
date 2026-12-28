@@ -66,7 +66,11 @@ export const LEVELS_INIT = () => {
     // Before a row is pressed: the page as it is, and the part of it the row belongs to (the press can take the row away).
     mind(k) { L.follow(); const row = L.els.get(k); L.a = L.snap(); L.sc = L.scope(row); L.over = new Set(); for (let p = row; p; p = p.parentElement) L.over.add(p); },
     ref(e) { for (const [k, x] of L.els) if (x === e) return k; L.els.set(++L.n, e); return L.n; },
-    snap() { const m = new Map(); for (const e of document.querySelectorAll('*')) { m.set(e, attrs(e)); e.__pvPar = e.parentElement; } return m; },
+    // The words of a part with nothing but words in it count too: Yellowbox has one heading over all its levels and writes
+    // the row's name in it at each press, so every level in the copy stood under the last one's, "Sale" (2026-12-28).
+    // PRESERVE_OFF=levelWords
+    snap() { const m = new Map(); for (const e of document.querySelectorAll('*')) { const o = attrs(e); if (!window.__pvNoLvWords && !e.childElementCount && !/^(script|style|link|meta|title|textarea|option|noscript|template|iframe)$/.test(e.localName) && e.textContent.length <= 80) o['::words'] = e.textContent; m.set(e, o); e.__pvPar = e.parentElement; } return m; },
+    worded: new Set(),
     // The part of the page a row belongs to: the highest box around it that does not hold the page's own content.
     scope(e) { let s = e; for (let p = e.parentElement; p && p !== document.body && !p.querySelector('main,#main,#MainContent,[role=main]'); p = p.parentElement) s = p; return s; },
     diff(a, b) {
@@ -75,7 +79,10 @@ export const LEVELS_INIT = () => {
         const was = a.get(e); if (!was || !(s.contains(e) || L.over.has(e))) continue;
         const d = {}; for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (was[k] !== now[k]) d[k] = [was[k] ?? null, now[k] ?? null];
         if (Object.keys(d).length) out.push([L.ref(e), d, e.localName]);
+        if (d['::words']) L.worded.add(e);
       }
+      // (Words that happened to stand there already, from the same row before, are this level's all the same.)
+      if (out.length) for (const e of L.worded) { const w = b.get(e)?.['::words']; if (w !== undefined && !out.some(([k]) => L.els.get(k) === e)) out.push([L.ref(e), { '::words': [w, w] }, e.localName]); }
       // What the press took out of the page (the list a drawn level stands in for) is hidden while the level is open.
       for (const [e, was] of a) if (!b.has(e) && b.has(e.__pvPar) && s.contains(e.__pvPar) && (e.textContent || '').trim() && !/^(script|style|link)$/.test(e.localName)) out.push([L.ref(e), { style: [was.style ?? null, `${was.style ? was.style.replace(/;?\s*$/, ';') : ''}display:none !important`] }, e.localName]);
       return out;
@@ -154,6 +161,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   // PRESERVE_OFF=levelsPopups
   const popups = !ruleOff('levelsPopups'), again = !ruleOff('levelsAgain');
   if (!again) await page.evaluate(() => { window.__pvNoLvAgain = 1; });
+  if (ruleOff('levelWords')) await page.evaluate(() => { window.__pvNoLvWords = 1; });
   if (popups) await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-levels-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
   const clear = async () => { const n = popups ? await page.evaluate(markPromos).catch(() => 0) : 0; if (n) { out.popups = (out.popups || 0) + n; await sleep(200); } return n; };
   await clear();
@@ -258,7 +266,9 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     for (const f of found) {
       const up = f.path.length ? byRow[`${f.i}|${f.path[f.path.length - 1]}`] : D[f.i]; if (!up || !(Object.keys(f.changes).length || (L.kept.get(f.row) || []).length)) continue;
       const t = id(f.row); if (t === null) continue;
-      const ch = {}; for (const k in f.changes) { const x = id(+k); if (x !== null) ch[x] = f.changes[k]; }
+      const ch = {}; for (const k in f.changes) { const x = id(+k); if (x === null) continue; ch[x] = f.changes[k];
+        // Words on the row itself ("more", "less") go back when it shuts; a heading keeps them while the level slides away, as live.
+        if (ch[x].w && !L.els.get(f.row)?.contains(L.els.get(+k))) ch[x] = { ...ch[x], w: [null, ch[x].w[1]] }; }
       const add = L.place(f.row).map(mark);
       const u = f.u.by ? { by: f.u.by.map(id).filter((x) => x !== null) } : f.u;
       const s = { k: 'n', id: `n${n}`, in: (up.id ||= `p${f.i}`), t: [t], ch, add, u }; D.push(s); byRow[`${f.i}|${f.row}`] = s; n++;
@@ -267,6 +277,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   }, [found.map((f) => {
     const changes = {};
     for (const [k, d, tag] of f.ch) for (const [attr, [ov, nv]] of Object.entries(d)) {
+      if (attr === '::words') { if (ov !== null && nv !== null) (changes[k] ||= {}).w = [ov, nv]; continue; }
       if (LAZY_ATTR.test(attr) && /^(img|source|video|picture)$/.test(tag)) continue;
       if (/https?:|url\(/i.test(nv || '') || /https?:|url\(/i.test(ov || '')) continue;
       const x = splitChange(attr, ov, nv); if (!x) continue;

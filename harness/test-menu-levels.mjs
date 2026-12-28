@@ -27,6 +27,8 @@ $('#fold').onclick=()=>{const o=$('#list').classList.toggle('out');$('#fold').se
 // A level the site draws as its row is pressed, and takes away on the way back (Aruwant, 2026-12-28).
 $('#drawn').onclick=()=>{setTimeout(()=>{$('#own').style.display='none';const n=document.createElement('div');n.className='new';n.innerHTML='<a href="#" class="up">戻る</a><a href="/b1">Acme</a><a href="/b2">Bolt</a>';
 n.querySelector('.up').onclick=(e)=>{e.preventDefault();n.remove();$('#own').style.display=''};$('#own').after(n)},100)};
+// One heading over all the levels, written anew at each press (Yellowbox, 2026-12-28).
+addEventListener('click',(e)=>{const t=e.target.closest('[data-to],#drawn');if(t)$('#title').textContent=t.textContent},true);
 </script>`;
 const page = (own) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 body{margin:0;font:16px sans-serif}header{height:60px}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}
@@ -37,7 +39,7 @@ body .new{background:#dfd;padding-top:20px}label{display:block;height:44px;curso
 <div id="drawer" data-pv-at="2"><div id="own"><button id="w" data-to="#women" aria-expanded="false">Women</button><button id="fold" aria-expanded="false">Help</button>
 <div id="list"><a href="/faq">Questions</a><a href="/ship">Delivery</a></div><a href="/about">About</a><button id="go" onclick="location.href='/elsewhere'">Stores</button><button id="drawn">Brands</button><label id="tag" for="tick">Info</label><li id="line" class="icon-fallback" aria-controls="deep"><a href="/care">Care</a><i class="arrow"><svg width="20" height="20"></svg></i><ul id="deep"><li><a href="/c1">Face</a></li><li><a href="/c2">Eyes</a></li></ul></li></div>
 <input type="radio" name="lv" id="tick"><div class="ticked"><label><svg width="20" height="20"></svg><input type="radio" name="lv" class="none"></label><a href="/i1">Terms</a><a href="/i2">Payment</a></div>
-<div class="panel" id="women"><button class="return">Back</button><a href="/w1">Coats</a><button id="s" data-to="#shoes" aria-expanded="false">Shoes</button><div class="panel" id="shoes"><button class="return">Back</button><a href="/w2">Boots</a></div></div></div>
+<div class="panel" id="women"><button class="return">Back</button><a href="/w1">Coats</a><button id="s" data-to="#shoes" aria-expanded="false">Shoes</button><div class="panel" id="shoes"><button class="return">Back</button><a href="/w2">Boots</a></div></div><span id="title" style="position:absolute;right:0;bottom:0"></span></div>
 <main style="height:2000px"><a href="/x">Shop</a></main>
 <script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(acts)}</script>${own}</body></html>`;
 
@@ -66,8 +68,9 @@ try {
   const main = await tap('='); assert.equal(main, 'Women Help About Stores Brands Info Care');
   assert.equal(await tap('Help'), 'Women Help Questions Delivery About Stores Brands Info Care', 'the list folds out under its row');
   assert.equal(await tap('Help'), main, 'and in again');
-  assert.equal(await tap('Women'), 'Back Coats Shoes', 'the panel covers the menu');
-  assert.equal(await tap('Shoes'), 'Back Boots', 'a level inside the level');
+  const title = () => q.evaluate(() => document.getElementById('title').textContent);
+  assert.equal(await tap('Women'), 'Back Coats Shoes', 'the panel covers the menu'); assert.equal(await title(), 'Women', 'the shared heading says this row');
+  assert.equal(await tap('Shoes'), 'Back Boots', 'a level inside the level'); assert.equal(await title(), 'Shoes');
   assert.equal(await tap('Back', 1), 'Back Coats Shoes');
   assert.equal(await tap('Back'), main);
   assert.equal(await tap('Brands'), '戻る Acme Bolt', 'the level that was drawn on the press');
