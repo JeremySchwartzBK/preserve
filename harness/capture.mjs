@@ -4269,7 +4269,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back, downSeen]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -4350,6 +4350,11 @@ export async function scrollDirection(page) {
       const up2 = await during(() => go(D - 100, D - 400));
       const dn2 = await during(() => go(D - 400, D - 100));
       els.forEach((e, i) => { if (up[i].length === 1 && up2[i].length > 1 && key(up2[i]) !== Ld[i] && key(dn2[i]) === Ld[i] && dn2[i].length > 1) { up[i] = up2[i]; dn[i] = dn2[i]; upLong = true; } });
+      // The same three steps down may be what a part that came back on the first step up was waiting for (see "Three
+      // steps further down" below): it is away by the time that pass looks, which then sees nothing change. Glacier's
+      // top bar wants 200 px before it leaves, and other parts there had asked for this pass (Shopify, 2026-12-28).
+      // Other platforms. PRESERVE_OFF=dirDownSeen
+      if (downSeen) els.forEach((e, i) => { if (up[i].length > 1 && key(up[i]) !== Ld[i] && key(dn[i]) !== Ld[i] && key(dn2[i]) === Ld[i] && dn2[i].length > 1) dn[i] = dn2[i]; });
       // The longer way ends a step short of where it began; the passes below take the page to stand where the first
       // pass left it. From a step short their step up moved nothing, their step down hid the bar that the way back had
       // just hidden, and every part read as unchanged both ways: Tote Label's phone top bar, which the first pass had
@@ -4432,7 +4437,7 @@ export async function scrollDirection(page) {
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept, ...(walkTop ? { walkTop: true } : {}) };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth')]);
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth'), otherPlatform() && !ruleOff('dirDownSeen')]);
   return r;
 }
 

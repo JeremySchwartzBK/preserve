@@ -829,7 +829,17 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   const alive = () => page.evaluate(() => window.__pvRec === 1).catch(() => false);
 
   // Attribute changes and added elements under the whole page, from start() to stop().
-  const start = () => page.evaluate(([scr, trimmed]) => {
+  const start = () => page.evaluate(([scr, trimmed, texts]) => {
+    // A line of text written anew whole ("<small>From</small> $12.99" on a press of a colour): what it held before, so
+    // that it can be put back whole. Elements alone went back, after the new text: 40 of Glacier's 48 prices read
+    // "$12.99 From" in the copy, and a press added a second "From" (Shopify, 2026-12-28). Other platforms only.
+    // PRESERVE_OFF=textsBack
+    window.__pvTx = texts ? new Map() : null;
+    window.__pvTxNote = (m) => {
+      const X = window.__pvTx; if (!X || X.has(m.target) || m.previousSibling || m.nextSibling || !m.removedNodes.length || !m.addedNodes.length || m.removedNodes.length > 12) return;
+      if ([...m.removedNodes].some((n) => n.nodeType === 3 && n.data.trim())) X.set(m.target, [...m.removedNodes]);
+    };
+    const bare = (n) => n.outerHTML.replace(/ data-(?:pv|preserve)-[\w-]+="[^"]*"/g, '');
     window.__pvM = { at: new Map(), added: [], removed: [], first: new Map() };
     // Where every box that can be scrolled inside itself stands (found once, read at each start): pointing at a part
     // can move such a box along, which no attribute records (see "sc" in stop). Not on Squarespace until a site check.
@@ -851,6 +861,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       const born = (t) => { const M = window.__pvM; for (let a = t; a && a !== document.body; a = a.parentElement) if (M.first.get(a) === 'a') return true; return false; };
       const rem = removed.filter(([n, t]) => {
         if (trimmed && !n.isConnected && t && t.isConnected && born(t)) return false;
+        // (The same word in a line written anew is no change.)
+        if (window.__pvTx && !n.isConnected && window.__pvTx.has(t)) { const y = added.find((x) => !tw.has(x) && x.isConnected && x.parentElement === t && bare(x) === bare(n)); if (y) { tw.add(y); return false; } }
         if (n.isConnected || n.firstElementChild || (n.textContent || '').trim()) return true;
         const x = added.find((x) => !tw.has(x) && x.isConnected && x.parentElement === t && x.tagName === n.tagName && x.className === n.className && !x.firstElementChild && !(x.textContent || '').trim());
         if (!x) return true; tw.add(x); return false;
@@ -868,14 +880,14 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
           // something else (a colour swatch that rebuilds a product card's pictures) can be undone in full: Spence's
           // phone copy kept the new pictures hidden and had lost the old ones, leaving its product cards empty
           // (first Shopify round, 2026-12-09). "first" tells an element that was there before from one that came and went.
-          const M = window.__pvM;
+          const M = window.__pvM; window.__pvTxNote(m);
           for (const n of m.removedNodes) if (n.nodeType === 1 && (!/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName) || (window.__pvFilm && window.__pvFilm(n)))) { if (!M.first.has(n)) M.first.set(n, 'r'); if (M.first.get(n) === 'r') M.removed.push([n, m.target, m.nextSibling, m]); }
           for (const n of m.addedNodes) if (n.nodeType === 1 && (!/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName) || (window.__pvFilm && window.__pvFilm(n)))) { if (!M.first.has(n)) M.first.set(n, 'a'); M.added.push(n); }
         }
       }
     });
     window.__pvMo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
-  }, [SHOP && !ruleOff('hoverScrolls'), SHOP && !ruleOff('pressOwnPartsTrimmed')]);
+  }, [SHOP && !ruleOff('hoverScrolls'), SHOP && !ruleOff('pressOwnPartsTrimmed'), SHOP && !ruleOff('textsBack')]);
   // What changed (and is still changed), as { el, attr: [old, new] } on live elements; held in window.__pvLast.
   const stop = (noise) => page.evaluate(([noise, other, icons, shared]) => {
     window.__pvShared = shared;
@@ -956,6 +968,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         if (m.type === 'attributes') { const a = m.attributeName; if (/^data-(preserve|pv)-/.test(a)) continue; const o = U.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; U.at.set(m.target, o); }
         else if (m.target.closest && m.target.closest('[data-preserve-busy]')) continue;
         else {
+          window.__pvTxNote(m);
           for (const n of m.removedNodes) if (n.nodeType === 1 && (!/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName) || (window.__pvFilm && window.__pvFilm(n)))) { if (!U.first.has(n)) U.first.set(n, 'r'); if (U.first.get(n) === 'r') U.removed.push([n, m.target, m.nextSibling, m]); }
           for (const n of m.addedNodes) if (n.nodeType === 1 && (!/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName) || (window.__pvFilm && window.__pvFilm(n)))) { if (!U.first.has(n)) U.first.set(n, 'a'); U.added.push(n); }
         }
@@ -1029,6 +1042,12 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // that the next hover taking it out is not "replacing part of the page".
     for (const n of L.added) if (n.isConnected) { if ((selfClosed && !n.checkVisibility({ visibilityProperty: true, opacityProperty: true })) || owned(n)) n.__pvKept = 1; else n.remove(); }
     back(L.removed || []);
+    for (const [p, kids] of window.__pvTx || []) {
+      if (!p.isConnected || owned(p) || kids.some(owned) || p.textContent === kids.map((k) => k.textContent).join('')) continue;
+      const same = (a, b) => a === b || (a.nodeType === 1 && b.nodeType === 1 && a.tagName === b.tagName && a.className === b.className);
+      if ([...p.children].every((c) => kids.some((k) => same(c, k)))) p.replaceChildren(...kids);
+    }
+    window.__pvTx = null;
   }, [selfClosed, otherPlatform() && !ruleOff('redrawnSameSlot'), otherPlatform() && !ruleOff('undoOnce')]);
   const settle = () => within(page.evaluate(async () => {
     const t = performance.now();
