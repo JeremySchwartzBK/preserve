@@ -347,7 +347,10 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           // here is something new at the window's middle that sits in a pinned layer. PRESERVE_OFF=buyOpensWindow
           const mid = (set) => page.evaluate((set) => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); if (set) { window.__pvMid = e; return false; }
             const was = window.__pvMid; if (!e || e === was) return false;
-            for (let x = e; x && x !== document.documentElement; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'fixed' || x.tagName === 'DIALOG') return !(was && x.contains(was)); }
+            // (Through a sealed part's own tree too: Mackage's window is an element with no box, whose pinned layer is sealed
+            // inside it, and its six buttons that open it read as answering nothing; Shopify, 2026-12-28.)
+            const first = (e.shadowRoot && e.shadowRoot.elementFromPoint(innerWidth / 2, innerHeight / 2)) || e;
+            for (let x = first; x && x !== document.documentElement; x = x.assignedSlot || x.parentElement || x.getRootNode().host) { const p = getComputedStyle(x).position; if (p === 'fixed' || x.tagName === 'DIALOG') return !(was && x.contains(was)); }
             return false; }, set).catch(() => false);
           for (let t = 0; t < 2 && !note; t++) {
             if (!ruleOff('buyOpensWindow')) await mid(true);
@@ -534,6 +537,9 @@ export function compareControls(live, copy, prof) {
         lost['control-does-nothing'].push({ at, detail: `${prof}: pressing "${l.label}" changes the page on the live site (${Math.round(l.reacted * 100)}% of the window), not in the copy (${Math.round(c.reacted * 100)}%)` });
       continue;
     }
+    // An arrow no visitor can see on either page, on a phone, where nothing brings it out (Mackage's journal row shows its
+    // arrows under a mouse only): how it moves the row is nobody's concern (Shopify, 2026-12-28). PRESERVE_OFF=arrowsUnseen
+    if (prof === 'mobile' && otherPlatform() && !ruleOff('arrowsUnseen') && l.style?.opacity < 0.05 && c.style?.opacity < 0.05) continue;
     // Out of sight in the copy when it was pressed, and another of the same kind in the same part answers there: the
     // press reached nothing, which says nothing about the control (see "away" above).
     const part = (key) => key.split('|').slice(0, 3).join('|');

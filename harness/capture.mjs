@@ -6334,7 +6334,7 @@ function afterCanvasStills() {
 export async function shadowStills(page, outDir, prof, info) {
   const keep = otherPlatform() && !ruleOff('shadowKept');
   await page.evaluate(slottedHelper);
-  const [n, kept] = await page.evaluate(async ([keep, marker, slots, outer, partsLive]) => {
+  const [n, kept] = await page.evaluate(async ([keep, marker, slots, outer, partsLive, partsWhole]) => {
     let i = 0; const kept = [];
     let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch {}
     // The page's own rules for the named pieces of a sealed part (".drawer::part(content) {…}"): the copy's stylesheet
@@ -6361,13 +6361,22 @@ export async function shadowStills(page, outDir, prof, info) {
       // rest it was the whole window tall and its foot hung below the screen (Shopify, 2026-12-28). PRESERVE_OFF=shadowPartsLive
       const live = new Set(), held = []; if (partsLive) for (const d of acts) for (const id in d.ch || {}) { const n = Object.keys(d.ch[id].s || {}).filter((x) => x.startsWith('--')); if (n.length && document.querySelector(`[data-pv-at="${id}"]`)?.contains(el)) n.forEach((x) => live.add(x)); }
       const cs = getComputedStyle(el), val = (t) => { for (let k = 0; k < 6 && t.includes('var('); k++) t = t.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)/g, (m, name, other) => { const v = cs.getPropertyValue(name).trim(); if (live.has(name) && !held.some((h) => h[0] === name)) { held.push([name, `@@${held.length}@@`]); } const h = held.find((x) => x[0] === name); if (h) { h[2] = v || (other !== undefined ? other : ''); return h[1]; } return v || (other !== undefined ? other : m); }); for (const h of held) t = t.split(h[1]).join(h[2] ? `var(${h[0]}, ${h[2]})` : `var(${h[0]})`); return t; };
+      // A shorthand that names a variable, with one of its longhands set again after it ("background: rgb(var(--background));
+      // background-image: var(--gradient)"), reads back from the browser with every other longhand empty: those are
+      // written as the piece has them. Mackage's product window opened with no background, the page showing through
+      // its words (Shopify, 2026-12-28). PRESERVE_OFF=shadowPartsWhole
+      const whole = (q) => {
+        if (!partsWhole || !/: ;/.test(q.css)) return q.css;
+        const piece = el.shadowRoot && el.shadowRoot.querySelector(q.part.map((x) => `[part~="${x}"]`).join('')), ps = piece && getComputedStyle(piece, /^::?(before|after)$/.test(q.rest) ? q.rest : null);
+        return q.css.replace(/([\w-]+): ;/g, (m, n) => { const v = ps && ps.getPropertyValue(n); return v ? `${n}: ${v};` : ''; });
+      };
       let out = '';
       for (const q of partRules) {
         const on = (q.host.match(STATE) || []).join(''), bare = q.host.replace(STATE, '').replace(/([\s>+~])$/, '$1*').trim() || '*';
         let hit = false; try { hit = el.matches(bare); } catch {} if (!hit) continue;
         // Heavier page rules still win over lighter ones: the piece is named as many times over as the rule had classes.
         const w = Math.min(6, (q.host.replace(/:where\((?:[^()]|\([^()]*\))*\)/g, '').match(/[.#[]|:(?!:)/g) || []).length);
-        const line = `${on ? `:host(${on}) ` : ''}${q.part.map((x) => `[part~="${x}"]`).join('')}${`[part]`.repeat(w + 1)}${q.rest}{${val(q.css)}}`;
+        const line = `${on ? `:host(${on}) ` : ''}${q.part.map((x) => `[part~="${x}"]`).join('')}${`[part]`.repeat(w + 1)}${q.rest}{${val(whole(q))}}`;
         out += q.wraps.reduceRight((t, x) => `${x}{${t}}`, line);
       }
       return out;
@@ -6439,7 +6448,7 @@ export async function shadowStills(page, outDir, prof, info) {
       el.setAttribute('data-preserve-still', `${i++}`);
     }
     return [i, kept];
-  }, [keep, otherPlatform() && !ruleOff('stillNotMarker'), !ruleOff('shadowSlotted'), !ruleOff('shadowParts'), !ruleOff('shadowPartsLive')]);
+  }, [keep, otherPlatform() && !ruleOff('stillNotMarker'), !ruleOff('shadowSlotted'), !ruleOff('shadowParts'), !ruleOff('shadowPartsLive'), !ruleOff('shadowPartsWhole')]);
   if (kept.length) (info.shadowKept ||= {})[prof] = kept;
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });

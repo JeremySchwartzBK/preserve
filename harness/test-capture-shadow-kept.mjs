@@ -84,6 +84,11 @@ document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')
   const bare = async (off) => drawer(off, PARTS, (h) => h.replace(/<style data-pv-own="1">.*?<\/style>/s, '<style>side-drawer:not([open]){display:none}</style>'));
   assert.deepEqual(await bare(), ['shut', 'in its box', 'shut', 'shut'], 'the page\'s rules for its pieces are kept with it');
   assert.deepEqual(await bare('shadowParts'), ['shut', 'no box'], 'that rule off: no box');
+  // A shorthand with a variable and one of its longhands set again: the rest of it is kept too (Mackage's product
+  // window had no background, 2026-12-28).
+  const bg = async (off) => { if (off) process.env.PRESERVE_OFF = off; const p = await b.newPage(); await p.setContent(DRAWER.replace('height:100%;background:#fff}', 'height:100%;background:rgb(var(--bg));background-image:var(--none)}').replace('<style>', '<style>:root{--bg:1 2 3;--none:none}')); await p.waitForTimeout(200); await p.evaluate(() => { const d = document.getElementById('d'); d.open(); d.style.cssText = 'display:block;height:60px'; });
+    await shadowStills(p, out, 'desktop', {}); delete process.env.PRESERVE_OFF; const t = await p.evaluate(() => { const k = document.getElementById('d').getAttribute('data-pv-shadow'); return k ? atob(k) : ''; }); await p.close(); return /background-color: rgb\(1,? 2,? 3\)/.test(t); };
+  assert.equal(await bg(), true, 'the background colour is kept'); assert.equal(await bg('shadowPartsWhole'), false, 'that rule off: lost');
   // A piece measured by a value the press writes on the element ("100% less --top") follows it (Mackage's phone menu,
   // 2026-12-28): at rest the value is not there, and the piece was saved the whole window tall.
   const LESS = PARTS.replace('.drawer[open]::part(box){height:100%}', '.drawer[open]::part(box){height:calc(200% - var(--top, 0px))}').replace("this.style.display='contents'", "this.style.display='contents';this.style.setProperty('--top','600px')");
