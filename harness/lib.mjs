@@ -920,6 +920,17 @@ export function markPromos() {
     // was still dropped whole by this rule; Shopify working set, 2026-12-23.)
     const siteHeader = () => !SQS && holdsSiteWays(e);
     if (!SQS && s.visibility !== 'hidden' && text && text.length < 600 && e.querySelector('input[type="email"],input[name*="email" i]') && closeBtn() && !siteHeader()) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    // The question a store asks by where the visitor sits, "you seem to be in the United States, go to our US site?":
+    // pinned, a line or two, a link to the same name under another ending and a button that says no. It speaks to the
+    // capture's own whereabouts, not to the page, and covered the header all the way down (Premiata, premiata.eu to
+    // premiata.us, 2026-12-28). Any language: the addresses decide, not the words.
+    if (!SQS && !window.__pvNoSisterStore && s.visibility !== 'hidden' && text && text.length < 300 && !siteHeader()) {
+      const label = (h) => String(h || '').replace(/^www\d?\./, '').split('.')[0], here = location.hostname.replace(/^www\d?\./, '');
+      const acts = [...e.querySelectorAll('a[href],button,[role="button"]')].filter((b) => b.getBoundingClientRect().width);
+      const away = acts.filter((b) => b.tagName === 'A' && /^http/.test(b.protocol) && b.hostname.replace(/^www\d?\./, '') !== here && label(b.hostname) === label(here));
+      const home = acts.some((b) => b.tagName === 'A' && b.hostname.replace(/^www\d?\./, '') === here && !/^#/.test(b.getAttribute('href') || ''));   // the site's own links: a header
+      if (label(here).length > 2 && away.length && !home && acts.length <= 4 && acts.some((b) => b.tagName !== 'A')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    }
     if (area > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
     if (!closeBtn()) continue;
     // A pinned box that holds the site's way around (its logo linked to the home page, a search field, a menu) is the

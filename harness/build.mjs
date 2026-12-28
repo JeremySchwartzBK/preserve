@@ -1994,7 +1994,10 @@ export function dropOverlays($, selectors, more = []) {
     // The styles that travel inside a dropped part are the whole page's: Rawls' theme links announcement-bar.css from
     // inside its announcement bar, and that file also sets the phone header's side margins (20 px became 40 in the
     // copy; Shopify held-back run 2, 2026-12-27). They stay, where the part stood.
-    if (styles) e.find('link[rel~="stylesheet"],style').each((_, st) => { if (!$(st).closest('noscript,template,svg').length) $(st).insertBefore(e); });
+    if (styles) e.find('link[rel~="stylesheet"],style').each((_, st) => { if ($(st).closest('noscript,template,svg').length) return;
+      // Never drawn: standing where the part stood, one can answer a rule meant for the part ("everything directly in this
+      // box is a block"), and then its text is printed on the page (Premiata, 2026-12-28).
+      const was = String($(st).attr('style') || '').replace(/;?\s*$/, ''); $(st).attr('style', (was ? was + ';' : '') + 'display:none!important').insertBefore(e); });
     const own = [...String(e.attr('class') || '').split(/\s+/).filter(Boolean).map((c) => '.' + c), ...(e.attr('id') ? ['#' + e.attr('id')] : [])];
     if (own.some((n) => names.has(n)) && !e.parents(selectors).length) { e.empty(); for (const a of Object.keys(el.attribs || {})) if (a !== 'class' && a !== 'id') e.removeAttr(a); e.attr('hidden', ''); e.attr('style', 'display:none!important'); e.attr('data-pv-gone', ''); shells++; } else e.remove();
   });
