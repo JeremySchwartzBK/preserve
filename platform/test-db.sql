@@ -528,6 +528,7 @@ select secret as pa_secret from portfolio_audit where id = (select id from pc) \
 set role anon;
 select t.is(portfolio_audit_report(:'pa_secret')->'projects'->0->>'client', 'A', 'audit: report page by its secret');
 select t.is(portfolio_audit_report('nope'), null::jsonb, 'audit: unknown secret shows nothing');
+select t.is(portfolio_audit_report(:'pa_secret')->>'inBeta', 'false', 'audit: report says whether the designer is in the beta');
 select t.fails($$select request_portfolio_audit('q@studio.co', 'https://q.com/', null)$$, 'permission denied');
 reset role;
 update audit_settings set per_day = 100;

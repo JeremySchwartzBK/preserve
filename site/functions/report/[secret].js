@@ -6,6 +6,10 @@ const SUPABASE_URL = 'https://uzgprpbhhrctklzumikn.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_jTU8T_Yd-vjaiZ9ysU94ww_2pJzFvCL';   // the public key, as in app/config.js
 const VIEW = 'https://view.preserve.studio';
 const APP = 'https://app.preserve.studio';
+// Who gets a working "Start a Preserve" button beside each site we can preserve today: 'everyone', 'beta' (only
+// people in the private beta, studio.beta_at set by accepting the audit Preserve) or 'off'. Everyone else sees the
+// waitlist line. Jeremy is deciding (2026-12-28); 'beta' follows the 12-26 rule.
+export const START_BUTTONS = 'beta';
 
 export const GROUPS = [
   ['intact', 'Still as you built it', 'These still look like the screenshots of your work. Preserve one now and it stays exactly like this, whatever happens to the live site.'],
@@ -20,7 +24,7 @@ const NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight
 const num = (n) => (n < 10 ? NUM[n] : String(n));
 const headers = { 'content-type': 'text/html; charset=utf-8', 'x-robots-tag': 'noindex, nofollow, noarchive', 'cache-control': 'private, max-age=300', 'referrer-policy': 'no-referrer' };
 
-export function page(r) {
+export function page(r, { start = START_BUTTONS } = {}) {
   const projects = r.projects || [];
   const files = r.files;
   const pic = (f, alt) => (f ? `<img loading="lazy" src="${VIEW}/_p/audit/${esc(files)}/${esc(f)}" alt="${esc(alt)}">` : '<div class="nopic">No picture</div>');
@@ -33,8 +37,9 @@ export function page(r) {
   <p class="addr">${p.liveUrl ? `<a href="${esc(p.liveUrl)}" rel="noopener nofollow">${esc(host(p.finalUrl || p.liveUrl))}</a>` : ''}</p>
   <p>${esc(p.reason)}</p>
   ${p.launch || p.live ? `<div class="pair"><figure>${pic(p.launch?.file, 'At launch')}<figcaption>${p.launch?.source === 'archive' ? `At launch (Internet Archive, ${esc(p.launch.at || '')})` : 'In your portfolio'}</figcaption></figure><figure>${pic(p.live, 'Today')}<figcaption>Live today</figcaption></figure></div>` : ''}
-  ${ours ? '<p><strong>We’ve already made a Preserve of this one for you.</strong> The link is in your email.</p>' : ''}
-  ${canPreserve ? (r.preserveSite != null
+  ${ours ? `<p><strong>We’ve already made a Preserve of this one for you.</strong></p><p><a class="btn" href="${APP}/">Review your Preserve</a></p>` : ''}
+  ${canPreserve && (start === 'everyone' || (start === 'beta' && r.inBeta)) ? `<p><a class="btn" href="${APP}/?start=${esc(encodeURIComponent(p.liveUrl))}">Start a Preserve</a></p>`
+    : canPreserve ? (r.preserveSite != null
     ? '<p class="fine">Accept the Preserve we made for you and you can preserve this one too.</p>'
     : '<p class="fine">Preserve is in private beta. We’ll email you when you can preserve this one.</p>') : ''}
   ${notYet ? `<p class="fine">Built on ${esc(p.platform)}. We’ll let you know when Preserve supports it.</p>` : ''}

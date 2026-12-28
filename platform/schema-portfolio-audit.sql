@@ -145,11 +145,13 @@ revoke execute on function claim_portfolio_audit(text, int) from public, anon, a
 
 -- The report page, by its secret: the portfolio, when it was checked, and each project's result. Nothing about who
 -- asked. A report not yet sent, or past its 90 days, is not shown.
+alter table studio add column if not exists beta_at timestamptz;   -- set when the audit Preserve is accepted (below)
 create or replace function portfolio_audit_report(s text) returns jsonb language sql stable security definer set search_path = public as $$
   select case when a.id is null then null else jsonb_build_object(
     'portfolio', a.portfolio, 'checked', coalesce(o.finished_at, a.finished_at), 'counts', a.counts, 'projects', a.result -> 'projects',
-    'files', coalesce(a.reuse_of, a.id), 'preserveSite', case when a.review_outcome is distinct from 'no_preserve' and pc.status in ('review', 'ready', 'paused', 'archived') and (pc.status <> 'review' or pc.manual_review_at is null) then a.preserve_site end) end
-  from portfolio_audit a left join portfolio_audit o on o.id = a.reuse_of left join copy pc on pc.id = a.preserve_copy
+    'files', coalesce(a.reuse_of, a.id), 'preserveSite', case when a.review_outcome is distinct from 'no_preserve' and pc.status in ('review', 'ready', 'paused', 'archived') and (pc.status <> 'review' or pc.manual_review_at is null) then a.preserve_site end,
+    'inBeta', st.beta_at is not null) end
+  from portfolio_audit a left join portfolio_audit o on o.id = a.reuse_of left join copy pc on pc.id = a.preserve_copy left join studio st on st.id = pc.studio_id
   where a.secret = s and a.state = 'sent' and a.expires_at > now()
 $$;
 grant execute on function portfolio_audit_report(text) to anon, authenticated;
