@@ -48,7 +48,27 @@ export const LEVELS_INIT = () => {
       }
       return out;
     },
-    fresh(a, row) { const s = L.scope(row); let n = 0; for (const e of s.querySelectorAll('*')) if (!a.has(e) && a.has(e.parentElement) && (e.innerText || '').trim()) n++; return n; },
+    fresh(a, row) { return [...L.scope(row).querySelectorAll('*')].filter((e) => !a.has(e) && a.has(e.parentElement) && !/^(script|style|link)$/.test(e.localName) && (e.innerText || '').trim()); },
+    // A level the site's code draws as the row is pressed and takes away again on the way back (Aruwant: a new block
+    // beside the menu's own, 2026-12-28) is copied while it stands, with where it stood; `twin` says which part of the
+    // copy stands for which part of the page.
+    twin: new Map(), kept: new Map(),
+    keep(k) {
+      L.kept.set(k, L.fresh(L.a, L.els.get(k)).map((e) => {
+        const c = e.cloneNode(true), from = [e, ...e.querySelectorAll('*')], to = [c, ...c.querySelectorAll('*')];
+        from.forEach((x, i) => { L.twin.set(x, to[i]); for (const a of [...to[i].attributes]) if (/^data-pv-/.test(a.name)) to[i].removeAttribute(a.name); });
+        for (const x of c.querySelectorAll('script')) x.remove();
+        return { e, c, par: e.parentElement, next: e.nextSibling };
+      }));
+    },
+    // Into the page at the end, hidden as interact.mjs hides what a press adds. -> the parts
+    place(k) {
+      return (L.kept.get(k) || []).filter((x) => x.par.isConnected).map((x) => {
+        const n = x.e.isConnected ? x.e : x.c; if (n === x.c) x.par.insertBefore(n, x.next && x.next.parentNode === x.par ? x.next : null);
+        if (!n.hasAttribute('data-pv-hide')) n.setAttribute('data-pv-hide', n.style.getPropertyValue('display') + (n.style.getPropertyPriority('display') ? '!' : ''));
+        n.style.setProperty('display', 'none', 'important'); return n;
+      });
+    },
     // Controls showing now, those further down a menu that scrolls too.
     now(root) { return [...(root || document).querySelectorAll(CTRL)].filter(shows).map((e) => [L.ref(e), text(e)]); },
     menuOf(trigger, before) {
@@ -121,19 +141,22 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         await page.evaluate(() => { window.__pvLv.a = window.__pvLv.snap(); });
         out.rows++;
         if (!(await press(q.row))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!(menu = await open())) break; continue; }
-        const r = await page.evaluate((k) => { const L = window.__pvLv, b = L.snap(), row = L.els.get(k); L.b = b; return { ch: L.diff(L.a, b, row), fresh: L.fresh(L.a, row) }; }, q.row);
+        const r = await page.evaluate((k) => { const L = window.__pvLv, b = L.snap(), row = L.els.get(k); L.b = b; return { ch: L.diff(L.a, b, row), fresh: L.fresh(L.a, row).length }; }, q.row);
+        const keep = () => page.evaluate((k) => window.__pvLv.keep(k), q.row);
         const at1 = await showing(), more = at1.filter((x) => !at0.includes(x));
         const deeper = q.path.length ? [] : await page.evaluate(([l, row]) => { // (Of the menu, that is: a strip of quotes moving behind it brings its own buttons in. Tote Label, 2026-12-28.)
-          const L = window.__pvLv, s = L.scope(L.els.get(row)); return L.rows(l).filter((k) => s.contains(L.els.get(k))); }, [more, q.row]);
+          const L = window.__pvLv, s = L.scope(L.els.get(row)), drawn = L.fresh(L.a, L.els.get(row)); // (Nor of a level drawn as the row is pressed: the next time it is another block.)
+          return L.rows(l).filter((k) => s.contains(L.els.get(k)) && !drawn.some((e) => e.contains(L.els.get(k)))); }, [more, q.row]);
         let u = null;
-        if (!more.length || !r.ch.length) skip('nothing opened'); else if (r.fresh > 2) skip('drawn anew');
+        if (!more.length || !(r.ch.length || r.fresh)) skip('nothing opened'); else if (r.fresh > 4) skip('drawn anew');
         else {
+          await keep();
           // The way back: the same row again, else the first of what the new level shows that leads back.
           if (await press(q.row) && wentBack(await showing(), at0, more)) u = { again: true };
           else {
-            if (!same(await showing(), at1)) { await shut(); menu = await open(); if (!menu || !(await reach()) || !(await press(q.row))) { found.push({ ...q, i, ch: r.ch, u: {} }); break; } }
+            if (!same(await showing(), at1)) { await shut(); menu = await open(); if (!menu || !(await reach()) || !(await press(q.row))) { found.push({ ...q, i, ch: r.ch, u: {} }); break; } await keep(); }
             const [says, back] = await page.evaluate((more) => { const L = window.__pvLv, l = more.map((k) => [k, L.els.get(k)]).filter(([, e]) => e.localName !== 'a' || !e.getAttribute('href') || /^#/.test(e.getAttribute('href')));
-              const says = l.filter(([, e]) => /back|return|previous|prev\b|‹|←|zurück|retour|tilbage|terug|indietro/i.test([e.innerText, e.getAttribute('aria-label'), e.getAttribute('class')].join(' ')));
+              const says = l.filter(([, e]) => /back|return|previous|prev\b|‹|←|zurück|retour|tilbage|terug|indietro|volver|voltar|戻|返回|뒤로|назад/i.test([e.innerText, e.getAttribute('aria-label'), e.getAttribute('class')].join(' ')));
               return [says.map((x) => x[0]), [...says, ...l.filter((x) => !says.includes(x)).sort((x, y) => x[1].getBoundingClientRect().top - y[1].getBoundingClientRect().top)].slice(0, 3).map((x) => x[0])]; }, more);
             for (const b of back) if (await press(b)) { { const at2 = await showing(); if (wentBack(at2, at0, more)) { u = { by: [b] }; break; } if (!same(at2, at1)) break; } }
             if (!u && says.length) u = { by: says.slice(0, 1) }; // it says it leads back
@@ -153,14 +176,16 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     const L = window.__pvLv, el = document.getElementById('preserve-acts-data'); if (location.href.split('#')[0] !== url0.split('#')[0] || !L) return 0;
     const D = JSON.parse(el.textContent); let n = 0, top = 0; for (const e of document.querySelectorAll('[data-pv-at]')) top = Math.max(top, +e.getAttribute('data-pv-at') || 0);
     const S = window.__pvActs; if (S) S.n = Math.max(S.n, top + 1);
-    const id = (k) => { const e = L.els.get(k); if (!e || !e.isConnected) return null; if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S ? S.n++ : ++top)); return e.getAttribute('data-pv-at'); };
+    const mark = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S ? S.n++ : ++top)); return e.getAttribute('data-pv-at'); };
+    const id = (k) => { let e = L.els.get(k); if (e && !e.isConnected) e = L.twin.get(e); return e && e.isConnected ? mark(e) : null; };
     const byRow = {};
     for (const f of found) {
-      const up = f.path.length ? byRow[`${f.i}|${f.path[f.path.length - 1]}`] : D[f.i]; if (!up || !Object.keys(f.changes).length) continue;
+      const up = f.path.length ? byRow[`${f.i}|${f.path[f.path.length - 1]}`] : D[f.i]; if (!up || !(Object.keys(f.changes).length || (L.kept.get(f.row) || []).length)) continue;
       const t = id(f.row); if (t === null) continue;
       const ch = {}; for (const k in f.changes) { const x = id(+k); if (x !== null) ch[x] = f.changes[k]; }
+      const add = L.place(f.row).map(mark);
       const u = f.u.by ? { by: f.u.by.map(id).filter((x) => x !== null) } : f.u;
-      const s = { k: 'n', id: `n${n}`, in: (up.id ||= `p${f.i}`), t: [t], ch, add: [], u }; D.push(s); byRow[`${f.i}|${f.row}`] = s; n++;
+      const s = { k: 'n', id: `n${n}`, in: (up.id ||= `p${f.i}`), t: [t], ch, add, u }; D.push(s); byRow[`${f.i}|${f.row}`] = s; n++;
     }
     el.textContent = JSON.stringify(D); return n;
   }, [found.map((f) => {

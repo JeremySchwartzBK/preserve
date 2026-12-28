@@ -20,15 +20,18 @@ $('#burger').onclick=()=>{const o=$('#drawer').classList.toggle('open');$('#burg
 document.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>{$(b.dataset.to).classList.add('in');b.setAttribute('aria-expanded','true')});
 document.querySelectorAll('.return').forEach(b=>b.onclick=()=>{const p=b.closest('.panel');p.classList.remove('in');$('[data-to="#'+p.id+'"]').setAttribute('aria-expanded','false')});
 $('#fold').onclick=()=>{const o=$('#list').classList.toggle('out');$('#fold').setAttribute('aria-expanded',o)};
+// A level the site draws as its row is pressed, and takes away on the way back (Aruwant, 2026-12-28).
+$('#drawn').onclick=()=>{setTimeout(()=>{$('#own').style.display='none';const n=document.createElement('div');n.className='new';n.innerHTML='<a href="#" class="up">戻る</a><a href="/b1">Acme</a><a href="/b2">Bolt</a>';
+n.querySelector('.up').onclick=(e)=>{e.preventDefault();n.remove();$('#own').style.display=''};$('#own').after(n)},100)};
 </script>`;
-const page = (own) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+const page = (own) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 body{margin:0;font:16px sans-serif}header{height:60px}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}
 #drawer{position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff;overflow:hidden;visibility:hidden}#drawer.open{visibility:visible}
 .panel{position:absolute;inset:0;background:#fde;transform:translateX(100%);visibility:hidden}.open .panel.in{transform:none;visibility:visible}
-#list{height:0;overflow:hidden;background:#def}#list.out{height:88px;background:#fed}</style></head><body>
+body .new{background:#dfd;padding-top:20px}#list{height:0;overflow:hidden;background:#def}#list.out{height:88px;background:#fed}</style></head><body>
 <header><button id="burger" data-pv-at="1" aria-expanded="false" aria-label="Menu">=</button></header>
-<div id="drawer" data-pv-at="2"><button id="w" data-to="#women" aria-expanded="false">Women</button><button id="fold" aria-expanded="false">Help</button>
-<div id="list"><a href="/faq">Questions</a><a href="/ship">Delivery</a></div><a href="/about">About</a><button id="go" onclick="location.href='/elsewhere'">Stores</button>
+<div id="drawer" data-pv-at="2"><div id="own"><button id="w" data-to="#women" aria-expanded="false">Women</button><button id="fold" aria-expanded="false">Help</button>
+<div id="list"><a href="/faq">Questions</a><a href="/ship">Delivery</a></div><a href="/about">About</a><button id="go" onclick="location.href='/elsewhere'">Stores</button><button id="drawn">Brands</button></div>
 <div class="panel" id="women"><button class="return">Back</button><a href="/w1">Coats</a><button id="s" data-to="#shoes" aria-expanded="false">Shoes</button><div class="panel" id="shoes"><button class="return">Back</button><a href="/w2">Boots</a></div></div></div>
 <main style="height:2000px"><a href="/x">Shop</a></main>
 <script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(acts)}</script>${own}</body></html>`;
@@ -38,11 +41,11 @@ try {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')), f = path.join(dir, 'live.html');
   fs.mkdirSync(path.join(dir, 'a')); fs.writeFileSync(f, page(code));
   const c = await b.newContext({ ...PROFILES.mobile.context }), p = await c.newPage(); await c.route('http://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/') ? page(code) : 'elsewhere' })); await p.goto('http://shop.test/');
-  const look = () => p.evaluate(() => [...document.querySelectorAll('#drawer,#drawer *,#burger')].map((e) => [e.className, e.getAttribute('aria-expanded')].join()).join('|'));
+  const look = () => p.evaluate(() => [...document.querySelectorAll('#drawer,#drawer *,#burger')].filter((e) => !e.closest('[data-pv-hide]')).map((e) => [e.className, e.getAttribute('aria-expanded')].join()).join('|'));
   const rest = await look(), out = await recordMenuLevels(p);
-  assert.ok(!out.error, out.error); assert.equal(out.kept, 3, JSON.stringify(out)); assert.equal(await look(), rest, 'the page is left as it was at rest');
+  assert.ok(!out.error, out.error); assert.equal(out.kept, 4, JSON.stringify(out)); assert.equal(await look(), rest, 'the page is left as it was at rest');
   const D = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1).map((d) => [d.k, document.querySelector(`[data-pv-at="${d.t[0]}"]`).id, d.in, !!d.u.again, !!d.u.by]));
-  assert.deepEqual(D, [['n', 'w', 'p0', false, true], ['n', 'fold', 'p0', true, false], ['n', 's', 'n0', false, true]]);
+  assert.deepEqual(D, [['n', 'w', 'p0', false, true], ['n', 'fold', 'p0', true, false], ['n', 'drawn', 'p0', false, true], ['n', 's', 'n0', false, true]]);
 
   // The copy: the page without its code, with our player and our stylesheet.
   await p.evaluate(() => document.querySelectorAll('script:not([type])').forEach((s) => s.remove()));
@@ -54,13 +57,16 @@ try {
   const seen = () => q.evaluate(() => [...document.querySelectorAll('#drawer a,#drawer button')].filter((e) => { const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + 9, r.top + 9); return r.width > 4 && h === e; }).map((e) => e.innerText).join(' '));
   const tap = async (t, n = 0) => { await q.getByText(t, { exact: true }).nth(n).tap(); await q.waitForTimeout(150); return seen(); };
   assert.equal(await seen(), '');
-  const main = await tap('='); assert.equal(main, 'Women Help About Stores');
-  assert.equal(await tap('Help'), 'Women Help Questions Delivery About Stores', 'the list folds out under its row');
+  const main = await tap('='); assert.equal(main, 'Women Help About Stores Brands');
+  assert.equal(await tap('Help'), 'Women Help Questions Delivery About Stores Brands', 'the list folds out under its row');
   assert.equal(await tap('Help'), main, 'and in again');
   assert.equal(await tap('Women'), 'Back Coats Shoes', 'the panel covers the menu');
   assert.equal(await tap('Shoes'), 'Back Boots', 'a level inside the level');
   assert.equal(await tap('Back', 1), 'Back Coats Shoes');
   assert.equal(await tap('Back'), main);
+  assert.equal(await tap('Brands'), '戻る Acme Bolt', 'the level that was drawn on the press');
+  assert.equal(await q.evaluate(() => getComputedStyle(document.querySelector('.new')).backgroundColor + getComputedStyle(document.querySelector('.new')).paddingTop), 'rgb(221, 255, 221)20px', 'with its look');
+  assert.equal(await tap('戻る'), main);
   await tap('Women'); assert.equal(await tap('='), '', 'the menu shuts');
   assert.equal(await tap('='), main, 'and opens again on its first level');
   // The check: rows that open more on the live page and nothing in a copy without the levels.
