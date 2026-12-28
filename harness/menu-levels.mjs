@@ -76,14 +76,14 @@ export const LEVELS_INIT = () => {
 export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   const out = { menus: 0, rows: 0, kept: 0, skipped: {} }, t0 = Date.now(), late = () => Date.now() - t0 > budget;
   const skip = (w) => { out.skipped[w] = (out.skipped[w] || 0) + 1; };
-  const url0 = page.url(), y0 = await page.evaluate(() => scrollY);
+  const at = (u) => u.split('#')[0], url0 = page.url(), y0 = await page.evaluate(() => scrollY);
   const acts = await page.evaluate(() => { try { return JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch { return []; } });
   if (!acts.some((d) => d.k === 'c')) return out;
   await page.evaluate(LEVELS_INIT);
   await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await sleep(300);
   await page.evaluate(() => { window.__pvLv.rest = window.__pvLv.snap(); });
   const settle = async () => { await sleep(700); let last = null; for (let i = 0; i < 8; i++) { const s = await page.evaluate(() => { const l = window.__pvLv.now(); return l.length + '|' + l.map((x) => x[0]).join(','); }); if (s === last) break; last = s; await sleep(250); } };
-  const press = async (k) => { const p = await page.evaluate((k) => window.__pvLv.bring(k), k); if (!p) return false; await page.mouse.click(p[0], p[1]); await settle(); return page.url() === url0; };
+  const press = async (k) => { const p = await page.evaluate((k) => window.__pvLv.bring(k), k); if (!p) return false; await page.mouse.click(p[0], p[1]); await settle(); return at(page.url()) === at(url0); };
   const showing = () => page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
   // The same controls showing, but for a few: a slideshow turning beside the menu brings its own in and out.
   const same = (a, b) => { const s = new Set(a), n = b.filter((x) => s.has(x)).length, most = Math.max(a.length, b.length); return most - n <= Math.max(2, most * 0.08); };
@@ -95,7 +95,10 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     for (const [e, was] of L.rest) { if (!e.isConnected) continue; for (const a of [...e.attributes]) if (!/^(data-pv-|data-preserve)/.test(a.name) && !(a.name in was) && !(LAZY.test(a.name) && /^(img|source)$/.test(e.localName))) e.removeAttribute(a.name);
       for (const a in was) if (e.getAttribute(a) !== was[a] && !(LAZY.test(a) && /^(img|source)$/.test(e.localName))) e.setAttribute(a, was[a]); }
   }, [LAZY_ATTR.source, LAZY_ATTR.flags]);
+  // A press the site answers by going to another page is held back at the request, and the page stays.
+  const stay = (r) => { const q = r.request(); let main = q.isNavigationRequest(); if (main) try { main = q.frame() === page.mainFrame(); } catch {} return main ? r.abort('aborted') : r.fallback(); };
   const found = [];
+  await page.route('**/*', stay).catch(() => {});
   try {
     for (let i = 0; i < acts.length && out.menus < MAX_MENUS && !late(); i++) {
       const d = acts[i]; if (d.k !== 'c' || (d.add || []).length) continue;
@@ -117,9 +120,11 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         const at0 = await showing();
         await page.evaluate(() => { window.__pvLv.a = window.__pvLv.snap(); });
         out.rows++;
-        if (!(await press(q.row))) { skip('covered or left the page'); if (page.url() !== url0) throw new Error('left the page'); await shut(); if (!(menu = await open())) break; continue; }
+        if (!(await press(q.row))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!(menu = await open())) break; continue; }
         const r = await page.evaluate((k) => { const L = window.__pvLv, b = L.snap(), row = L.els.get(k); L.b = b; return { ch: L.diff(L.a, b, row), fresh: L.fresh(L.a, row) }; }, q.row);
         const at1 = await showing(), more = at1.filter((x) => !at0.includes(x));
+        const deeper = q.path.length ? [] : await page.evaluate(([l, row]) => { // (Of the menu, that is: a strip of quotes moving behind it brings its own buttons in. Tote Label, 2026-12-28.)
+          const L = window.__pvLv, s = L.scope(L.els.get(row)); return L.rows(l).filter((k) => s.contains(L.els.get(k))); }, [more, q.row]);
         let u = null;
         if (!more.length || !r.ch.length) skip('nothing opened'); else if (r.fresh > 2) skip('drawn anew');
         else {
@@ -134,7 +139,6 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
             if (!u && says.length) u = { by: says.slice(0, 1) }; // it says it leads back
           }
           found.push({ ...q, i, ch: r.ch, u: u || {} });
-          const deeper = q.path.length ? [] : await page.evaluate((l) => l.length ? l.filter((k) => { const e = window.__pvLv.els.get(k); return e && e.isConnected && e.matches('summary,button,[aria-expanded],[aria-controls],[aria-haspopup]'); }) : [], more);
           for (const k of deeper) if (!seen.has(k) && !(u?.by || []).includes(k)) { seen.add(k); queue.push({ row: k, path: [q.row], deep: true }); }
         }
         // Back to the menu as it opened, for the next row.
@@ -143,9 +147,10 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       await shut();
     }
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
+  await page.unroute('**/*', stay).catch(() => {});
   // Into the page's list of states, each hanging from the one it opens inside.
   out.kept = await page.evaluate(async ([found, url0]) => {
-    const L = window.__pvLv, el = document.getElementById('preserve-acts-data'); if (location.href !== url0 || !L) return 0;
+    const L = window.__pvLv, el = document.getElementById('preserve-acts-data'); if (location.href.split('#')[0] !== url0.split('#')[0] || !L) return 0;
     const D = JSON.parse(el.textContent); let n = 0, top = 0; for (const e of document.querySelectorAll('[data-pv-at]')) top = Math.max(top, +e.getAttribute('data-pv-at') || 0);
     const S = window.__pvActs; if (S) S.n = Math.max(S.n, top + 1);
     const id = (k) => { const e = L.els.get(k); if (!e || !e.isConnected) return null; if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S ? S.n++ : ++top)); return e.getAttribute('data-pv-at'); };

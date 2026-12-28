@@ -28,7 +28,7 @@ body{margin:0;font:16px sans-serif}header{height:60px}button,a{display:block;hei
 #list{height:0;overflow:hidden;background:#def}#list.out{height:88px;background:#fed}</style></head><body>
 <header><button id="burger" data-pv-at="1" aria-expanded="false" aria-label="Menu">=</button></header>
 <div id="drawer" data-pv-at="2"><button id="w" data-to="#women" aria-expanded="false">Women</button><button id="fold" aria-expanded="false">Help</button>
-<div id="list"><a href="/faq">Questions</a><a href="/ship">Delivery</a></div><a href="/about">About</a>
+<div id="list"><a href="/faq">Questions</a><a href="/ship">Delivery</a></div><a href="/about">About</a><button id="go" onclick="location.href='/elsewhere'">Stores</button>
 <div class="panel" id="women"><button class="return">Back</button><a href="/w1">Coats</a><button id="s" data-to="#shoes" aria-expanded="false">Shoes</button><div class="panel" id="shoes"><button class="return">Back</button><a href="/w2">Boots</a></div></div></div>
 <main style="height:2000px"><a href="/x">Shop</a></main>
 <script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(acts)}</script>${own}</body></html>`;
@@ -37,7 +37,7 @@ const b = await launch();
 try {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')), f = path.join(dir, 'live.html');
   fs.mkdirSync(path.join(dir, 'a')); fs.writeFileSync(f, page(code));
-  const c = await b.newContext({ ...PROFILES.mobile.context }), p = await c.newPage(); await p.goto('file://' + f);
+  const c = await b.newContext({ ...PROFILES.mobile.context }), p = await c.newPage(); await c.route('http://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/') ? page(code) : 'elsewhere' })); await p.goto('http://shop.test/');
   const look = () => p.evaluate(() => [...document.querySelectorAll('#drawer,#drawer *,#burger')].map((e) => [e.className, e.getAttribute('aria-expanded')].join()).join('|'));
   const rest = await look(), out = await recordMenuLevels(p);
   assert.ok(!out.error, out.error); assert.equal(out.kept, 3, JSON.stringify(out)); assert.equal(await look(), rest, 'the page is left as it was at rest');
@@ -54,8 +54,8 @@ try {
   const seen = () => q.evaluate(() => [...document.querySelectorAll('#drawer a,#drawer button')].filter((e) => { const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + 9, r.top + 9); return r.width > 4 && h === e; }).map((e) => e.innerText).join(' '));
   const tap = async (t, n = 0) => { await q.getByText(t, { exact: true }).nth(n).tap(); await q.waitForTimeout(150); return seen(); };
   assert.equal(await seen(), '');
-  const main = await tap('='); assert.equal(main, 'Women Help About');
-  assert.equal(await tap('Help'), 'Women Help Questions Delivery About', 'the list folds out under its row');
+  const main = await tap('='); assert.equal(main, 'Women Help About Stores');
+  assert.equal(await tap('Help'), 'Women Help Questions Delivery About Stores', 'the list folds out under its row');
   assert.equal(await tap('Help'), main, 'and in again');
   assert.equal(await tap('Women'), 'Back Coats Shoes', 'the panel covers the menu');
   assert.equal(await tap('Shoes'), 'Back Boots', 'a level inside the level');
