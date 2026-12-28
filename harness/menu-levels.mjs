@@ -329,6 +329,20 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     return { i: f.i, row: f.row, path: f.path, u: f.u, changes };
   }), url0, out.jumps || []]).catch((e) => { out.error = String(e.message).split('\n')[0]; return 0; });
   await putBack().catch(() => {});
+  // The menu opened again for its rows can draw its lists anew and keep them: SoccerMaxx's submenus put a fresh list in
+  // place of the old each time the menu opens and shuts. The press recorder had hidden the one left beside the list its
+  // state holds (its LEFTOVERS), but the opening here swapped that one for another, unhidden, and each submenu showed
+  // its rows twice in the copy (Shopify, 2026-12-28). Such a twin of a state's part, in a holder that is out of sight,
+  // is hidden the same way; one that a state speaks of stays. PRESERVE_OFF=levelsTwins
+  if (!ruleOff('levelsTwins')) out.twins = await page.evaluate(() => {
+    let n = 0; const kind = (e) => e.tagName + '|' + e.id + '|' + [...e.classList].join(' ');
+    for (const e of document.querySelectorAll('[data-pv-hide][data-pv-at]:not([data-pv-left])')) {
+      const p = e.parentElement; if (!p || p === document.body || p.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      for (const c of p.children) { if (c === e || c.hasAttribute('data-pv-hide') || c.hasAttribute('data-pv-at') || c.querySelector('[data-pv-at]') || kind(c) !== kind(e)) continue;
+        c.setAttribute('data-pv-hide', c.style.getPropertyValue('display')); c.setAttribute('data-pv-left', ''); c.style.setProperty('display', 'none', 'important'); n++; }
+    }
+    return n;
+  }).catch(() => 0);
   await page.evaluate((y) => { document.getElementById('pv-levels-pass')?.remove(); const L = window.__pvLv; if (L) { removeEventListener('click', L.stay); removeEventListener('submit', L.noSend, true); delete window.__pvLv; } document.activeElement?.blur?.(); scrollTo({ top: y, behavior: 'instant' }); }, y0).catch(() => {});
   await page.mouse.move(-2, 300).catch(() => {});
   out.ms = Date.now() - t0;

@@ -119,6 +119,19 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
     assert.equal(await p.evaluate(() => document.querySelector('[data-pv-at="3"]').style.cssText), 'display: none !important;', 'and is hidden again afterwards');
     delete process.env.PRESERVE_OFF; await p.context().close();
   }
+  // A theme that puts a fresh list in place of the old each time its menu opens: the one left beside the list the state
+  // holds is hidden again when this step is done (SoccerMaxx's submenus showed their rows twice; levelsTwins).
+  for (const off of ['', 'levelsTwins']) {
+    const src = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button,a,summary{display:block;height:44px;font:16px sans-serif}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><details><summary>Shop</summary><div id="hold"><ul class="sub" id="s1" data-pv-at="3" data-pv-hide="" style="display:none !important"><li><a href="/a">Alpha</a></li><li><a href="/b">Beta</a></li></ul><ul class="sub" id="s1" data-pv-hide="" data-pv-left="" style="display:none !important"><li><a href="/a">Alpha</a></li><li><a href="/b">Beta</a></li></ul></div></details><a href="/g">Gifts</a></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: ['3'], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>{document.querySelector('#box').classList.toggle('open');const o=document.querySelector('#hold').lastElementChild,n=document.createElement('ul');n.className='sub';n.id='s1';n.innerHTML=o.innerHTML;o.replaceWith(n)}</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://twin.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://twin.test/');
+    const out = await recordMenuLevels(p);
+    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('.sub')].map((e) => [e.getAttribute('data-pv-at'), e.hasAttribute('data-pv-hide'), e.hasAttribute('data-pv-left')])), [['3', true, false], [null, !off, !off]], off + JSON.stringify(out));
+    delete process.env.PRESERVE_OFF; await p.context().close();
+  }
   // A theme whose first press on a row, right after its menu opened again, is taken back at once (the last level's shutting
   // ends only then): pressed twice, each row and the list inside it are kept. The menu's own box says it is open too.
   {
