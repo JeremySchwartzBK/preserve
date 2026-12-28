@@ -82,11 +82,12 @@ assert.notDeepEqual(place[1], place[0], 'the rule off: they mix, as before');
   const { actsWindowTall } = await import('./build.mjs'); const cheerio = await import('cheerio');
   const st = fs.mkdtempSync(path.join(os.tmpdir(), 'pvoat-')); fs.mkdirSync(path.join(st, 'a'));
   const H = { desktop: 900, mobile: 844 };
+  // (And one whose script writes the number itself on the menu, "max-height: 706px", beside it: Grundig, the same day.)
   for (const l of ['desktop', 'mobile']) {
-    const D = [{ k: 'c', t: ['b'], ch: { b: { a: { 'aria-expanded': ['false', 'true'] } }, r: { s: { '--viewport-height': [null, `${H[l]}px`], '--head': [null, '138px'], '--other-height': [null, '300px'] } } }, add: [], u: {} }];
-    const $ = cheerio.load(`<!doctype html><html data-pv-at="r"><head><style>body{margin:0}header{height:100px;position:relative;background:#036}header button{width:44px;height:44px}
-.dr{position:absolute;top:100%;left:0;width:100%;height:0;overflow:hidden;background:#fff}button[aria-expanded=true]~.dr{height:calc(var(--viewport-height,100dvh) - var(--head))}main{height:3000px;background:#ccc}</style></head><body>
-<header><button data-pv-at="b" aria-expanded="false">=</button><div class="dr"><p>menu</p></div></header><main>page</main><script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(D)}</script></body></html>`);
+    const D = [{ k: 'c', t: ['b'], ch: { b: { a: { 'aria-expanded': ['false', 'true'] } }, r: { s: { '--viewport-height': [null, `${H[l]}px`], '--head': [null, '138px'], '--other-height': [null, '300px'] } } }, add: [], u: {} }, { k: 'c', t: ['b2'], ch: { m2: { c: [['open'], []], s: { 'max-height': [null, `${H[l] - 138}px`] } }, m3: { c: [['open'], []], s: { 'max-height': [null, `${H[l] - 138}px`] } } }, add: [], u: {} }];
+    const $ = cheerio.load(`<!doctype html><html data-pv-at="r"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:100px;position:relative;background:#036}header button{width:44px;height:44px}
+.dr{position:absolute;top:100%;left:0;width:100%;height:0;overflow:hidden;background:#fff}button[aria-expanded=true]~.dr{height:calc(var(--viewport-height,100dvh) - var(--head))}main{height:3000px;background:#ccc}.mm{position:fixed;top:100px;left:0;width:100%;height:100vh;background:#fff;visibility:hidden}.mm.short{height:200px}.mm.open{visibility:visible}</style></head><body>
+<header><button data-pv-at="b" aria-expanded="false">=</button><div class="dr"><p>menu</p></div></header><button data-pv-at="b2">2</button><div class="mm" id="m2" data-pv-at="m2">menu two</div><div class="mm short" id="m3" data-pv-at="m3">menu three</div><main>page</main><script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(D)}</script></body></html>`);
     assert.equal(actsWindowTall($, H[l]), 1, 'the one setting that is the window');
     const s = JSON.parse($('#preserve-acts-data').html())[0].ch.r.s; assert.equal(s['--viewport-height'][1], '100dvh'); assert.equal(s['--other-height'][1], '300px');
     $('body').append(ACT_SCRIPT); fs.writeFileSync(path.join(st, `${l}.html`), $.html());
@@ -94,7 +95,10 @@ assert.notDeepEqual(place[1], place[0], 'the rule off: they mix, as before');
   const r2 = await ownCss(st); for (const [l, x] of Object.entries(r2.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
   const b2 = await launch(), feet = [];
   for (const h of [700, 844, 1000]) { const q = await b2.newPage({ viewport: { width: 390, height: h } }); await q.goto('file://' + path.join(st, 'mobile.html')); await q.evaluate(() => window.__pvAct(0, 1)); await q.waitForTimeout(400); feet.push(await q.evaluate(() => Math.round(document.querySelector('header button ~ div').getBoundingClientRect().bottom))); }
+  const two = [];
+  for (const h of [700, 1000]) { const q = await b2.newPage({ viewport: { width: 390, height: h } }); await q.goto('file://' + path.join(st, 'mobile.html')); await q.evaluate(() => window.__pvAct(1, 1)); await q.waitForTimeout(400); two.push(await q.evaluate(() => [...document.querySelectorAll('[data-pv-at="m2"],[data-pv-at="m3"]')].map((e) => Math.round(e.getBoundingClientRect().bottom)).join())); }
   await b2.close(); delete process.env.PRESERVE_PLATFORM;
+  assert.deepEqual(two, ['700,300', '1000,300'], 'a menu held back by the number alone reaches the foot, one that is short stays short');
   assert.deepEqual(feet, [700, 844, 1000], 'the opened menu reaches the foot of every window');
 }
 console.log('own-css act var: ok');

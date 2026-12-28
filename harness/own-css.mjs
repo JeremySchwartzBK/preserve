@@ -565,7 +565,7 @@ async function layoutCss(base, stage, layout, report) {
     }));
     const T = new Map(tree.map((t) => [t.i, t]));
     const unique = new Set();
-    const stateRules = [], dropActs = new Set();
+    const stateRules = [], dropActs = new Set(), actTall = {};
     const startObs = () => page.evaluate((ign) => {
       window.__mut = new Map();
       window.__mo = new MutationObserver((ms) => { for (const m of ms) { const e = m.target; if (!e.hasAttribute || !e.hasAttribute('data-pz') || ign.includes(m.attributeName.toLowerCase())) continue; const k = e.getAttribute('data-pz'); const o = window.__mut.get(k) || {}; if (!(m.attributeName in o)) o[m.attributeName] = m.oldValue; window.__mut.set(k, o); } });
@@ -812,7 +812,7 @@ async function layoutCss(base, stage, layout, report) {
     // Clicks and hovers plugins drive (build.mjs ACT_SCRIPT replays the class names and attributes the plugin changed):
     // each state shown once and its look written as rules keyed on what the plugin changed, as for the phone menu.
     const nActs = await page.evaluate(() => (window.__pvAct ? window.__pvActN : 0));
-    dropActs.clear();
+    dropActs.clear(); for (const k in actTall) delete actTall[k];
     if (nActs) {
       let rules = 0, shown = 0; const actCh = {};
       if (otherPlatform() && !ruleOff('actsOwnMark')) actLog = [];
@@ -858,6 +858,21 @@ async function layoutCss(base, stage, layout, report) {
             for (const [k, was] of cand) { const e = document.querySelector(`[data-pz="${k}"]`); if (!e) continue; const top = e.getBoundingClientRect().top + scrollY, gap = was - top;
               if (gap > 1 && gap <= 160 && px.some((x) => Math.abs(x - was) <= 2)) out[k] = Math.round(100 * top) / 100; }
             return out; }, [i, cand]).catch(() => ({})) : {};
+          // The same written straight onto the menu as a number ("max-height: 743px", the window less the header's foot):
+          // the script puts it back as it was on the phone recorded. Where that number is all that keeps a wide pinned
+          // part from the window's foot, or it ends exactly there, it is written as the window less the part's own top
+          // (Grundig's phone menu, 2026-12-28).
+          const own = await page.evaluate((i) => {
+            const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} }, out = {}, H = innerHeight;
+            for (const id in d.ch) for (const n of ['max-height', 'height']) {
+              const v = d.ch[id].s?.[n], e = v && document.querySelector(`[data-pv-at="${id}"]`), m = /^([\d.]+)px$/.exec(String(v?.[1] || '').trim()); if (!e || !m || +m[1] < H * 0.6) continue;
+              let held = false; for (let a = e; a && a !== document.body; a = a.parentElement) if (/fixed|sticky/.test(getComputedStyle(a).position)) held = true;
+              const b = e.getBoundingClientRect(), gap = H - b.top - +m[1]; if (!held || b.width < innerWidth * 0.8 || b.top < -1 || gap < -1 || gap > 160) continue;
+              if (gap > 1) { if (n === 'height') continue; const was = e.style.maxHeight; e.style.setProperty('max-height', 'none', 'important'); const free = e.getBoundingClientRect().height; e.style.setProperty('max-height', was); if (free < H - b.top - 1) continue; }
+              (out[id] ||= {})[n] = b.top > 0.5 ? `calc(100dvh - ${Math.round(100 * b.top) / 100}px)` : '100dvh';
+            }
+            return out; }, i).catch(() => ({}));
+          if (Object.keys(own).length) actTall[i] = own;
           for (const k in less) dd[k][''] = dd[k][''].map(([pk, pv, im]) => (pk === 'height' && TALL.test(pv) ? [pk, `calc(100dvh - ${less[k]}px)`, im] : [pk, pv, im]));
         }
         if (Object.keys(ch).length) {
@@ -1457,6 +1472,7 @@ async function layoutCss(base, stage, layout, report) {
     $('[data-pv-hscroll]').each((_, el) => { try { $(el).attr('data-pv-hscroll', JSON.stringify(JSON.parse($(el).attr('data-pv-hscroll')).map(([c, y]) => [c[0] === '@' || c[0] === '~' ? c : c[0] === '!' ? '!' + rename(c.slice(1)) : rename(c), y]))); } catch {} });
     // Comments ("This is Squarespace." and the like) carry nothing the copy needs.
     $('*').contents().add($.root().contents()).filter((_, n) => n.type === 'comment').remove();
+    if (Object.keys(actTall).length) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); for (const i in actTall) for (const id in actTall[i]) for (const n in actTall[i][id]) if (d[i]?.ch?.[id]?.s?.[n]) d[i].ch[id].s[n][1] = actTall[i][id][n]; $(el).text(JSON.stringify(d)); });
     if (dropActs.size) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); $(el).text(JSON.stringify(d.filter((_, i) => !dropActs.has(i)))); });
     $('head').append(`<style id="pv-css">${css}</style>`);
     let out = $.html();
