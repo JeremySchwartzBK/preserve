@@ -14,7 +14,7 @@ import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck, widthNoise } from './resize.mjs';
 import { probeBehavior, compareBehavior } from './behavior.mjs';
 import { currentReplica } from '../platform/worker/src/index.js';
-import { probeControls, compareControls, liveGapsOver } from './controls.mjs';
+import { probeControls, compareControls, liveGapsOver, roundTrips } from './controls.mjs';
 import { inventory } from './inventory.mjs';
 import { probeLayout, compareLayout, LAYOUT_WIDTHS } from './layout.mjs';
 import { policyHeaders } from './policy.mjs';
@@ -635,6 +635,13 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           found = { ...found, 'control-moves-differently': compareControls(liveGapsOver(second.live, first.live), first.copy, prof)['control-moves-differently'] };
           // The same finding on the second look; a press is judged by the same control, so its words match.
           found = Object.fromEntries(Object.entries(found).map(([code, l]) => [code, l.filter((x) => (again[code] || []).some((y) => key(y) === key(x) || (y.at?.blockId && y.at.blockId === x.at?.blockId)))]));
+        }
+        // (And each slideshow all the way round, on the copy: controls.mjs roundTrips. Found twice before it holds.)
+        if (otherPlatform() && !ruleOff('roundTrips')) {
+          const round = () => withBrowser((b) => roundTrips(b, `${base}/${id}/${prof}`, prof)).catch(() => []);
+          const r1 = await round(), r2 = r1.length ? await round() : [];
+          const bare = r1.filter((x) => r2.some((y) => y.at.blockId === x.at.blockId));
+          if (bare.length) found = { ...found, 'control-moves-differently': [...(found['control-moves-differently'] || []), ...bare] };
         }
         for (const [code, list] of Object.entries(found)) {
           if (!list.length) continue;

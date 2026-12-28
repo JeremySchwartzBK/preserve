@@ -679,6 +679,10 @@ var E='.65s cubic-bezier(.215,.61,.355,1)',ends=[],OF='opacity '+E;steps.some(fu
 // and stands after already tells the whole move. Flickity's row and its slides are both parts: going back from the
 // first slide the row was slid one slide the wrong side of nothing and Primitive Skate's hero stood blank for most of
 // a second, then jumped. window.__pvNoKidsCarry switches it off.)
+// (Going round from the last slide to the first, the slide that was showing has its new place on the far side, near
+// enough to be slid in there: it was taken away at once and Grundig's hero ran its first slide in beside a blank, on
+// both layouts, 2026-12-28. A slide in view before and not after goes out the way the others go, then takes its place.
+// window.__pvNoWrapOut switches it off.)
 // (A slide whose look at the step it goes to carries the site's own glide, though its look now does not, is the
 // site's to move too. Webflow's slider leaves its slides without a glide until the first move and writes "transform
 // 500ms" on them from then on: the first press from the page as saved was played our way, and "previous" on the
@@ -703,6 +707,7 @@ var sg=dir||(ds.length?(ds.filter(function(d){return d<0}).length>=ds.length/2?1
 ds.sort(function(a,b){return Math.abs(a)-Math.abs(b)});var D=ds.length?ds[ds.length>>1]:-sg*W;var kc=(cfg.sf||cfg.kc)&&!window.__pvNoKidsCarry;
 els.forEach(function(e,j){if(!e||own[j])return;if(kc&&els.some(function(o,k){return o&&k!==j&&e.contains(o)}))return;if(!window.__pvNoOwnTo&&els.some(function(o,k){return o&&k!==j&&own[k]&&ownTo(i,k)&&o.contains(e)}))return;var a=af[j],b=b4[j],d=a-b,from=0,to=0,park=false;if(Math.abs(d)<1)return;
 if(near(a,j)&&near(b,j)&&(d<0)===(D<0)&&Math.abs(d)<1.5*W){from=-d}
+else if(kc&&!window.__pvNoWrapOut&&near(b,j)&&b<W-1&&b+wd[j]>1&&(a>W-1||a+wd[j]<1)){from=-d;to=-d+D;park=true}
 else if(near(a,j)){from=-D}
 else if(near(b,j)){from=-d;to=-d+D;park=true}
 else return;
