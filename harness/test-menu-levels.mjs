@@ -21,6 +21,8 @@ $('#burger').onclick=()=>{const o=$('#drawer').classList.toggle('open');o?$('#dr
 const lock=(v)=>v?$('#drawer').setAttribute('data-lock','1'):$('#drawer').removeAttribute('data-lock');
 document.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>{lock(0);$(b.dataset.to).classList.add('in');b.setAttribute('aria-expanded','true')});
 document.querySelectorAll('.return').forEach(b=>b.onclick=()=>{const p=b.closest('.panel');p.classList.remove('in');lock(1);$('[data-to="#'+p.id+'"]').setAttribute('aria-expanded','false')});
+// (Only the arrow opens it, not the line round it: My Cure Store.)
+$('#line .arrow').onclick=()=>$('#line').classList.toggle('show');
 $('#fold').onclick=()=>{const o=$('#list').classList.toggle('out');$('#fold').setAttribute('aria-expanded',o)};
 // A level the site draws as its row is pressed, and takes away on the way back (Aruwant, 2026-12-28).
 $('#drawn').onclick=()=>{setTimeout(()=>{$('#own').style.display='none';const n=document.createElement('div');n.className='new';n.innerHTML='<a href="#" class="up">戻る</a><a href="/b1">Acme</a><a href="/b2">Bolt</a>';
@@ -30,10 +32,11 @@ const page = (own) => `<!doctype html><html><head><meta charset="utf-8"><meta na
 body{margin:0;font:16px sans-serif}header{height:60px}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}
 #drawer{position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff;overflow:hidden;display:none}#drawer.open{display:block}
 .panel{position:absolute;inset:0;background:#fde;transform:translateX(100%);visibility:hidden}.open .panel.in{transform:none;visibility:visible}
-body .new{background:#dfd;padding-top:20px}#list{height:0;overflow:hidden;background:#def}#list.out{height:88px;background:#fed}</style></head><body>
+body .new{background:#dfd;padding-top:20px}label{display:block;height:44px;cursor:pointer}#tick,.none{position:absolute;opacity:0;pointer-events:none}.ticked{position:absolute;inset:0;background:#ddf;visibility:hidden}#tick:checked~.ticked{visibility:visible}#line{list-style:none;position:relative}#line .arrow{position:absolute;right:20px;top:10px}#line ul{display:none;margin:0;padding:0;list-style:none}#line.show ul{display:block}#list{height:0;overflow:hidden;background:#def}#list.out{height:88px;background:#fed}</style></head><body>
 <header><button id="burger" data-pv-at="1" aria-expanded="false" aria-label="Menu">=</button></header>
 <div id="drawer" data-pv-at="2"><div id="own"><button id="w" data-to="#women" aria-expanded="false">Women</button><button id="fold" aria-expanded="false">Help</button>
-<div id="list"><a href="/faq">Questions</a><a href="/ship">Delivery</a></div><a href="/about">About</a><button id="go" onclick="location.href='/elsewhere'">Stores</button><button id="drawn">Brands</button></div>
+<div id="list"><a href="/faq">Questions</a><a href="/ship">Delivery</a></div><a href="/about">About</a><button id="go" onclick="location.href='/elsewhere'">Stores</button><button id="drawn">Brands</button><label id="tag" for="tick">Info</label><li id="line" class="icon-fallback" aria-controls="deep"><a href="/care">Care</a><i class="arrow"><svg width="20" height="20"></svg></i><ul id="deep"><li><a href="/c1">Face</a></li><li><a href="/c2">Eyes</a></li></ul></li></div>
+<input type="radio" name="lv" id="tick"><div class="ticked"><label><svg width="20" height="20"></svg><input type="radio" name="lv" class="none"></label><a href="/i1">Terms</a><a href="/i2">Payment</a></div>
 <div class="panel" id="women"><button class="return">Back</button><a href="/w1">Coats</a><button id="s" data-to="#shoes" aria-expanded="false">Shoes</button><div class="panel" id="shoes"><button class="return">Back</button><a href="/w2">Boots</a></div></div></div>
 <main style="height:2000px"><a href="/x">Shop</a></main>
 <script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(acts)}</script>${own}</body></html>`;
@@ -45,9 +48,10 @@ try {
   const c = await b.newContext({ ...PROFILES.mobile.context }), p = await c.newPage(); await c.route('http://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/') ? page(code) : 'elsewhere' })); await p.goto('http://shop.test/');
   const look = () => p.evaluate(() => [...document.querySelectorAll('#drawer,#drawer *,#burger')].filter((e) => !e.closest('[data-pv-hide]')).map((e) => [e.className, e.getAttribute('aria-expanded')].join()).join('|'));
   const rest = await look(), out = await recordMenuLevels(p);
-  assert.ok(!out.error, out.error); assert.equal(out.kept, 4, JSON.stringify(out)); assert.equal(await look(), rest, 'the page is left as it was at rest');
+  assert.ok(!out.error, out.error); assert.equal(out.kept, 6, JSON.stringify(out)); assert.equal(await look(), rest, 'the page is left as it was at rest');
   const D = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1).map((d) => [d.k, document.querySelector(`[data-pv-at="${d.t[0]}"]`).id, d.in, !!d.u.again, !!d.u.by]));
-  assert.deepEqual(D, [['n', 'w', 'p0', false, true], ['n', 'fold', 'p0', true, false], ['n', 'drawn', 'p0', false, true], ['n', 's', 'n0', false, true]]);
+  const line = D.findIndex((d) => !d[1]); assert.ok(line >= 0 && D[line][3], 'the arrow of a line opens it and shuts it'); D.splice(line, 1);
+  assert.deepEqual(D.map(String).sort(), [['n', 'w', 'p0', false, true], ['n', 'fold', 'p0', true, false], ['n', 'drawn', 'p0', false, true], ['n', 'tag', 'p0', false, true], ['n', 's', D.find((d) => d[1] === 's')[2], false, true]].map(String).sort());
 
   // The copy: the page without its code, with our player and our stylesheet.
   await p.evaluate(() => document.querySelectorAll('script:not([type])').forEach((s) => s.remove()));
@@ -56,11 +60,11 @@ try {
   fs.unlinkSync(f);
   const r = await ownCss(dir); for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
   const q = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await q.goto('file://' + path.join(dir, 'mobile.html'));
-  const seen = () => q.evaluate(() => [...document.querySelectorAll('#drawer a,#drawer button')].filter((e) => { const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + 9, r.top + 9); return r.width > 4 && h === e; }).map((e) => e.innerText).join(' '));
+  const seen = () => q.evaluate(() => [...document.querySelectorAll('#drawer a,#drawer button,#drawer label')].filter((e) => { const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + 9, r.top + 9); return r.width > 4 && h === e; }).map((e) => e.innerText).join(' '));
   const tap = async (t, n = 0) => { await q.getByText(t, { exact: true }).nth(n).tap(); await q.waitForTimeout(150); return seen(); };
   assert.equal(await seen(), '');
-  const main = await tap('='); assert.equal(main, 'Women Help About Stores Brands');
-  assert.equal(await tap('Help'), 'Women Help Questions Delivery About Stores Brands', 'the list folds out under its row');
+  const main = await tap('='); assert.equal(main, 'Women Help About Stores Brands Info Care');
+  assert.equal(await tap('Help'), 'Women Help Questions Delivery About Stores Brands Info Care', 'the list folds out under its row');
   assert.equal(await tap('Help'), main, 'and in again');
   assert.equal(await tap('Women'), 'Back Coats Shoes', 'the panel covers the menu');
   assert.equal(await tap('Shoes'), 'Back Boots', 'a level inside the level');
@@ -69,6 +73,7 @@ try {
   assert.equal(await tap('Brands'), '戻る Acme Bolt', 'the level that was drawn on the press');
   assert.equal(await q.evaluate(() => getComputedStyle(document.querySelector('.new')).backgroundColor + getComputedStyle(document.querySelector('.new')).paddingTop), 'rgb(221, 255, 221)20px', 'with its look');
   assert.equal(await tap('戻る'), main);
+  assert.equal(await tap('Info'), 'Terms Payment', 'a level that hangs from a tick box'); await q.locator('.ticked label').tap(); await q.waitForTimeout(150); assert.equal(await seen(), main);
   await tap('Women'); assert.equal(await tap('='), '', 'the menu shuts');
   assert.equal(await tap('='), main, 'and opens again on its first level');
   // A menu drawn from nothing each time it opens, whose levels take the place of its list (Primitive Skate, 2026-12-28):
@@ -98,8 +103,8 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
   // The check: rows that open more on the live page and nothing in a copy without the levels.
   const side = async (file, row) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + file); return pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, row); };
   fs.writeFileSync(f, page(code)); fs.writeFileSync(path.join(dir, 'without.html'), page(ACT_SCRIPT));
-  const live = [await side(f, 0), await side(f, 1)]; assert.deepEqual(live.map((r) => [r.name, r.opened >= 2]), [['women', true], ['help', true]]);
-  assert.deepEqual(deadRows(live, [await side(path.join(dir, 'mobile.html'), 'women'), await side(path.join(dir, 'mobile.html'), 'help')]), []);
-  assert.deepEqual(deadRows(live, [await side(path.join(dir, 'without.html'), 'women'), await side(path.join(dir, 'without.html'), 'help')]), ['women', 'help']);
+  const live = [await side(f, 0), await side(f, 1), await side(f, 2)]; assert.deepEqual(live.map((r) => [r.name, r.opened >= 2]), [['care', true], ['women', true], ['help', true]]);
+  assert.deepEqual(deadRows(live, [await side(path.join(dir, 'mobile.html'), 'care'), await side(path.join(dir, 'mobile.html'), 'women'), await side(path.join(dir, 'mobile.html'), 'help')]), []);
+  assert.deepEqual(deadRows(live, [await side(path.join(dir, 'without.html'), 'care'), await side(path.join(dir, 'without.html'), 'women'), await side(path.join(dir, 'without.html'), 'help')]), ['care', 'women', 'help']);
   console.log('ok');
 } finally { await b.close(); }

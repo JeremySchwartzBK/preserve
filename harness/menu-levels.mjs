@@ -19,8 +19,11 @@ export const LEVELS_INIT = () => {
   const OURS = /^(data-pv-|data-preserve)/, CTRL = 'a,button,summary,[role=button],[aria-expanded],[aria-controls]';
   // An element of the site's own making that is a control in all but name: it takes the focus, shows the hand and holds
   // no other control (Little Big Bikes' <drawer-menu-page-link tabindex="0">; its Back is a bare arrow with tabindex -1, 2026-12-28).
-  const homemade = (e) => !e.matches(CTRL) && !e.querySelector(CTRL) && (e.localName.includes('-') ? e.hasAttribute('tabindex') : e.getAttribute('tabindex') === '0' && getComputedStyle(e).cursor === 'pointer') && (text(e).length > 0 || !!e.querySelector('svg,img'));
-  const attrs = (e) => { const o = {}; for (const a of e.attributes) if (!OURS.test(a.name)) o[a.name] = a.value; return o; };
+  const homemade = (e) => !e.matches(CTRL) && (e.localName === 'label' && e.control && tick(e.control) ? !shows(e.control) && !e.closest('form') : true) && !e.querySelector(CTRL) && (e.localName === 'label' ? !!e.control && tick(e.control) : e.localName.includes('-') ? e.hasAttribute('tabindex') : e.getAttribute('tabindex') === '0' && getComputedStyle(e).cursor === 'pointer') && (text(e).length > 0 || !!e.querySelector('svg,img'));
+  // (A menu can hang from hidden tick boxes, its rows their labels and its looks from :checked, with no script at all:
+  // DLG International, 2026-12-28. A tick is written as the mark it is.)
+  const tick = (e) => e.localName === 'input' && /^(checkbox|radio)$/.test(e.type);
+  const attrs = (e) => { const o = {}; for (const a of e.attributes) if (!OURS.test(a.name)) o[a.name] = a.value; if (tick(e)) { if (e.checked) o.checked = ''; else delete o.checked; } return o; };
   const text = (e) => ((e.innerText || '').trim() || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').slice(0, 60);
   const shows = (e) => {
     const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4 || r.right < 4 || r.left > innerWidth - 4) return false;
@@ -99,20 +102,32 @@ export const LEVELS_INIT = () => {
       });
     },
     // Controls showing now, those further down a menu that scrolls too.
-    now(root) { L.follow(); return [...(root || document).querySelectorAll(CTRL + ',[tabindex]')].filter((e) => (e.matches(CTRL) || homemade(e)) && shows(e)).map((e) => [L.ref(e), text(e)]); },
+    now(root) { L.follow(); return [...(root || document).querySelectorAll(CTRL + ',[tabindex],label')].filter((e) => (e.matches(CTRL) || homemade(e)) && shows(e)).map((e) => [L.ref(e), text(e)]); },
     menuOf(trigger, before) {
       const had = new Set(before), l = L.now().map(([k]) => L.els.get(k)).filter((e) => !had.has(L.ref(e)) && !trigger.contains(e) && !e.closest('main,#main,#MainContent,[role=main]'));
       return l.length >= 3 ? l : null;
     },
+    // The arrow on a line whose list is folded away: often the arrow alone opens it, while the words lead to a page
+    // (My Cure Store: an <li aria-controls> round a link with an arrow in it, 2026-12-28).
+    arrow(e) {
+      const li = e.closest('li') || e; if (!li.querySelector('ul,ol')) return null;
+      const own = [...li.querySelectorAll('svg,img,[class*=icon],[class*=arrow],[class*=chevron],[class*=caret],[class*=toggle]')].filter((x) => shows(x) && x.closest('li') === li && !(x.closest('ul,ol') && li.contains(x.closest('ul,ol'))) && x.getBoundingClientRect().width < 60 && !(x.innerText || '').trim());
+      if (!own.length || own.some((x) => x.closest('button,summary,[role=button]'))) return null; // (a button of its own is a row already)
+      const x = own[0].closest('svg') || own[0]; return x.parentElement !== li && x.parentElement.getBoundingClientRect().width < 60 && !(x.parentElement.innerText || '').trim() ? x.parentElement : x;
+    },
     rows(ids) {
-      return ids.filter((k) => { const e = L.els.get(k); if (!e || !e.isConnected || !shows(e)) return false;
+      const arrows = ids.map((k) => { const e = L.els.get(k); return e && e.isConnected && shows(e) && (e.localName === 'li' || e.localName === 'a') ? L.arrow(e) : null; }).filter(Boolean).map((e) => L.ref(e));
+      const plain = ids.filter((k) => { const e = L.els.get(k); if (!e || !e.isConnected || !shows(e) || (e.localName === 'li' && L.arrow(e))) return false;
         const n = [text(e), e.getAttribute('aria-label'), e.id, e.getAttribute('class'), e.getAttribute('aria-controls')].join(' ');
-        if (/close|cart|search|\bbag\b|log ?in|account|country|currency|language|locali[sz]|subscribe|sign ?up|wishlist|back/i.test(n)) return false;
+        if (/close|cart|search|\bbag\b|log ?in|account|country|currency|language|locali[sz]|subscribe|sign ?up|wishlist|(?<![a-z])back/i.test(n)) return false;
         // Every row that says it holds more, a bare button, a link to nowhere, or a link whose list item holds a list.
         if (e.matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]') || (homemade(e) && text(e))) return true;
         if (e.localName === 'button' || e.getAttribute('role') === 'button') return !e.closest('form');
         const h = e.getAttribute('href'); return e.localName === 'a' && (h === null || /^(#|javascript:)/.test(h.trim()));
       });
+      // Those that say they hold more come first.
+      const says = (k) => (arrows.includes(k) || L.els.get(k).matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]') || L.els.get(k).closest('li')?.querySelector('ul,ol') ? 0 : 1);
+      return [...new Set([...arrows, ...plain])].sort((a, b) => says(a) - says(b));
     },
     bring(k) { L.follow(); const e = L.els.get(k); if (!e || !e.isConnected || !shows(e)) return null; const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) e.scrollIntoView({ block: 'center', behavior: 'instant' }); return hit(e) ? point(e) : null; },
   };
@@ -144,7 +159,8 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     window.__pvLv.mend();
     const L = window.__pvLv, LAZY = new RegExp(src, fl);
     for (const [e, was] of L.rest) { if (!e.isConnected) continue; for (const a of [...e.attributes]) if (!/^(data-pv-|data-preserve)/.test(a.name) && !(a.name in was) && !(LAZY.test(a.name) && /^(img|source)$/.test(e.localName))) e.removeAttribute(a.name);
-      for (const a in was) if (e.getAttribute(a) !== was[a] && !(LAZY.test(a) && /^(img|source)$/.test(e.localName))) e.setAttribute(a, was[a]); }
+      for (const a in was) if (e.getAttribute(a) !== was[a] && !(LAZY.test(a) && /^(img|source)$/.test(e.localName))) e.setAttribute(a, was[a]);
+      if (e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && e.checked !== ('checked' in was)) e.checked = 'checked' in was; }
   }, [LAZY_ATTR.source, LAZY_ATTR.flags]);
   // A press the site answers by going to another page is held back at the request, and the page stays.
   const stay = (r) => { const q = r.request(); let main = q.isNavigationRequest(); if (main) try { main = q.frame() === page.mainFrame(); } catch {} return main ? r.abort('aborted') : r.fallback(); };
@@ -175,7 +191,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         if (!(await press(q.row))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!(menu = await open())) break; continue; }
         const r = await page.evaluate(() => { const L = window.__pvLv, b = L.snap(); return { ch: L.diff(L.a, b), fresh: L.fresh(L.a).length }; });
         const keep = () => page.evaluate((k) => window.__pvLv.keep(k), q.row);
-        const at1 = await showing(), more = at1.filter((x) => !at0.includes(x));
+        const at1 = await showing(), more = await page.evaluate((l) => l.filter((k) => window.__pvLv.sc.contains(window.__pvLv.els.get(k))), at1.filter((x) => !at0.includes(x))); // (A slideshow beside the menu brings its own.)
         const deeper = q.path.length ? [] : await page.evaluate(([l, off]) => { // (Of the menu, that is: a strip of quotes moving behind it brings its own buttons in. Tote Label, 2026-12-28.)
           const L = window.__pvLv, s = L.sc, drawn = off ? L.fresh(L.a) : [];
           return L.rows(l).filter((k) => s.contains(L.els.get(k)) && !drawn.some((e) => e.contains(L.els.get(k)))); }, [more, ruleOff('menuDrawn')]);
@@ -251,7 +267,7 @@ export async function pressMenuRow(page, openMenu, row = 0) {
     // A row's name: its own words, else those of the line it stands on (a bare arrow beside "Women").
     const name = (k) => { let e = L.els.get(k), t = ''; for (let i = 0; e && i < 4 && !t; i++, e = e.parentElement) t = (e.innerText || '').trim().split('\n')[0]; return t.replace(/\s+/g, ' ').slice(0, 40).toLowerCase(); };
     // (A line with a link and an arrow of the same name is one row: its button, not its link.)
-    const btn = (k) => (L.els.get(k).matches('button,summary,[role=button]') ? 1 : 0), all = L.rows(open).map((k) => [k, name(k)]).filter((x) => x[1]);
+    const btn = (k) => (L.els.get(k).matches('a,li') ? 0 : 1), all = L.rows(open).map((k) => [k, name(k)]).filter((x) => x[1]);
     const rows = [...new Set(all.map((x) => x[1]))].map((n) => all.filter((x) => x[1] === n).sort((a, b) => btn(b[0]) - btn(a[0]))[0]), hit = typeof row === 'number' ? rows[row] : rows.find((x) => x[1] === row);
     if (!hit) return { rows: rows.length }; const p = L.bring(hit[0]); return { rows: rows.length, name: hit[1], p, id: hit[0], was: L.now().map((x) => x[0]) };
   }, [before, row]);
