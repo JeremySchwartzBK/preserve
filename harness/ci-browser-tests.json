@@ -503,6 +503,7 @@
   {"name": "What a header does on scroll is recorded with the pointer off the page", "file": "test-scroll-spy-pointer-off.mjs", "secs": 30},
   {"name": "A part the header carries is not taken for a section of the page", "file": "test-scroll-spy-carried-target.mjs", "secs": 30},
   {"name": "A header that sticks by place and tucks by direction is recorded for its place", "file": "test-scroll-spy-direction-names.mjs", "secs": 60},
+  {"name": "Class names the page carries only while it scrolls up come back in the copy, with what hangs on them", "file": "test-page-direction.mjs", "secs": 45},
   {"name": "A name a theme writes on the page only at the very top is not saved on it for good", "file": "test-scroll-spy-top-only-name.mjs", "secs": 165},
   {"name": "A link with data-action never leaves the copy", "file": "test-replica-action-link.mjs", "secs": 15},
   {"name": "A link to a saved page showing one category opens it with the same items showing", "file": "test-page-views.mjs", "secs": 8},

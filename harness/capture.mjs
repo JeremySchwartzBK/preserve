@@ -4487,6 +4487,32 @@ export async function scrollDirection(page) {
   return r;
 }
 
+// Class names the page's root or body carries only while the page is moving up, or only while it is moving down
+// ("scroll-up", "scroll-down"), which the page's own rules hang a look on: Little Cup's menu words turn dark and its
+// header closes the gap the announcement strip left only under body.scroll-up, so the copy's header came back white on
+// cream and 72 px too low (Shopify, 2026-12-28). The scroll recorder (scrollSpy) leaves such names out, since no depth
+// of the page says which is on. Read twice each way, well down the page; a name counts when it was there both times
+// one way and neither time the other. data-pv-pdir on the element: {u: on going up, d: on going down}; the stand-in is
+// build.mjs PDIR_SCRIPT, and own-css.mjs writes both looks. Not Squarespace until a site check. PRESERVE_OFF=pageDirection
+export async function pageDirection(page) {
+  return page.evaluate(async () => {
+    const H = document.documentElement.scrollHeight - innerHeight; if (H < innerHeight * 1.5) return { kept: 0 };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), els = [document.documentElement, document.body];
+    const go = async (to) => { const st = to > scrollY ? 100 : -100; for (let k = 0; k < 200 && (st > 0 ? scrollY < to - 1 : scrollY > to + 1); k++) { const y = scrollY; scrollTo({ top: st > 0 ? Math.min(to, y + st) : Math.max(to, y + st), behavior: 'instant' }); await wait(30); if (scrollY === y) break; } await wait(500); return els.map((e) => new Set(e.classList)); };
+    const D = Math.min(H - 50, Math.round(innerHeight * 1.5) + 400), up = D - 300;
+    await go(D - 100); const d1 = await go(D), u1 = await go(up), d2 = await go(D), u2 = await go(up);
+    let kept = 0; const names = [];
+    els.forEach((e, i) => {
+      const u = [...u1[i]].filter((c) => u2[i].has(c) && !d1[i].has(c) && !d2[i].has(c)), d = [...d1[i]].filter((c) => d2[i].has(c) && !u1[i].has(c) && !u2[i].has(c));
+      let spy = []; try { spy = JSON.parse(e.getAttribute('data-pv-spy')).v || []; } catch {}
+      const c = { u: u.filter((x) => !spy.includes(x)), d: d.filter((x) => !spy.includes(x)) }; if (!c.u.length && !c.d.length) return;
+      e.setAttribute('data-pv-pdir', JSON.stringify(c)); names.push(...c.u.map((x) => '+' + x), ...c.d.map((x) => '-' + x)); kept++;
+    });
+    await go(0); await wait(300);
+    return { kept, names };
+  });
+}
+
 // A header whose look switches once the page scrolls a little way, by a class name some code puts on it (Jon Keen,
 // Dec 7 audit: code the owner pasted into the page's head adds "scrollNav" past 100 px, and the header turns navy and
 // shows its links). Squarespace's own fixed header is HEADER_SCRIPT's; this is any other. Watch, never the code:
@@ -7984,6 +8010,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('settingsScroll')) (info.settingsScroll ||= {})[prof] = await page.evaluate(markSettingsScroll).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('headerScroll')) (info.headerScroll ||= {})[prof] = await headerScroll(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (otherPlatform() && !ruleOff('pageDirection')) (info.pageDirection ||= {})[prof] = await pageDirection(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('timedMotion')) (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (ruleOff('cycleUnit')) await page.evaluate(() => { window.__pvNoCycleUnit = 1; }).catch(() => {});
     if (!ruleOff('steppingSets')) (info.steppingSets ||= {})[prof] = await steppingSets(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));

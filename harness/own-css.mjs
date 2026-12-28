@@ -1067,6 +1067,31 @@ async function layoutCss(base, stage, layout, report) {
       report.states.scrollSpy = { elements: spy.length, states: seen.size, shown, rules };
     }
 
+    // Class names the root carries only while the page moves one way (capture.mjs pageDirection, data-pv-pdir): both looks,
+    // at rest and at each point of the scroll above, against the same point without them, as rules keyed on the way
+    // (data-pv-pd) and the point together: such a look often asks for both ("body.scroll-up.beyond-100vh").
+    const pdir = await page.evaluate(() => [document.documentElement, document.body].map((e) => { try { return JSON.parse(e.getAttribute('data-pv-pdir')); } catch { return null; } }));
+    if (pdir.some(Boolean)) {
+      const at = (c, y) => { let s = c.s0; for (const b of c.b) if (b[3] <= y) s = b[2]; return s; };
+      const points = [-1, ...new Set(spy.flatMap(([, c]) => c.b.map((b) => b[3])))].sort((a, b) => a - b), seen = new Set(); let rules = 0;
+      for (const y of points) {
+        const st = spy.map(([, c]) => at(c, y)), id = JSON.stringify(st); if (seen.has(id)) continue; seen.add(id);
+        await startObs();
+        await page.evaluate(([spy, st]) => spy.forEach(([E, c], j) => { const e = E != null && document.querySelector(`[data-pz="${E}"]`); if (e) for (const on of [false, true]) for (const x of c.v) { if (st[j].includes(x) !== on) continue; const m = /^\[([\w-]+)=([\w-]*)\]$/.exec(x); if (!m) e.classList.toggle(x, on); else if (on) e.setAttribute(m[1], m[2]); else if (e.getAttribute(m[1]) === m[2]) e.removeAttribute(m[1]); } }), [spy, st]);
+        await sleep(60); const base = await endObs(), from = await capture();
+        const key = st.map((x) => x.map(rename).join(' ')).join('|').replace(/["\\]/g, '\\$&'), pre = spy.length ? `[data-pv-spys="${key}"]` : '';
+        for (const way of ['u', 'd']) {
+          await startObs();
+          await page.evaluate(([pdir, way]) => [document.documentElement, document.body].forEach((e, i) => { const c = pdir[i]; if (!c) return; e.classList.remove(...c.u, ...c.d); e.classList.add(...c[way]); }), [pdir, way]);
+          await sleep(60); const ch = await endObs();
+          if (Object.keys(ch).length) { const d = diffAll(from, await capture()); for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { unique.add(+i); stateRules.push(`:where(html${pre}[data-pv-pd="${way}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } } }
+          await revert(ch);
+        }
+        await revert(base);
+      }
+      report.states.pageDirection = { points: seen.size, rules };
+    }
+
     // A class on the root that the site switched on a timer (capture.mjs classCycles, data-pv-tcyc; build.mjs
     // TCYC_SCRIPT switches it again and names the stop on the root, data-pv-tcs): the page at each stop other than
     // the one it was saved on, its look written as rules keyed on that stop.
@@ -1413,6 +1438,7 @@ async function layoutCss(base, stage, layout, report) {
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
     // Carousels the real Swiper runs: the looks of their marks are rules now, so our stand-in must not swap look names.
     $('[data-pv-swiper]').each((_, el) => { if (realSwipers.includes($(el).attr('data-pv-swiper'))) $(el).attr('data-pv-states', '1'); });
+    $('[data-pv-pdir]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-pdir')); $(el).attr('data-pv-pdir', JSON.stringify({ u: c.u.map(rename), d: c.d.map(rename) })); } catch {} });
     $('[data-pv-dir]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-dir')); if (!c.hold) return; for (const k of ['on', 'off']) if (c.hold[k]) c.hold[k] = c.hold[k].map(rename); $(el).attr('data-pv-dir', JSON.stringify(c)); } catch {} });
     $('[data-pv-hscroll]').each((_, el) => { try { $(el).attr('data-pv-hscroll', JSON.stringify(JSON.parse($(el).attr('data-pv-hscroll')).map(([c, y]) => [c[0] === '@' || c[0] === '~' ? c : c[0] === '!' ? '!' + rename(c.slice(1)) : rename(c), y]))); } catch {} });
     // Comments ("This is Squarespace." and the like) carry nothing the copy needs.

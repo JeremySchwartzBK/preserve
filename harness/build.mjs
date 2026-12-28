@@ -2370,6 +2370,17 @@ if(y<=0)hold(o,0)})}
 var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});
 })();</script>`;
 
+// Class names the page's root carries only while the page moves one way (capture.mjs pageDirection, data-pv-pdir): put on
+// and taken off as the visitor scrolls, and the way named on the root (data-pv-pd: u or d) for our own stylesheet's
+// rules. At the page's very top it is as saved.
+export const PDIR_SCRIPT = `<script id="preserve-pdir">(function(){
+if(window.__pvStill)return;var E=[],y0=scrollY,w='';[].forEach.call(document.querySelectorAll('html[data-pv-pdir],body[data-pv-pdir]'),function(e){try{var c=JSON.parse(e.getAttribute('data-pv-pdir'));E.push([e,c,c.u.concat(c.d).filter(function(x){return e.classList.contains(x)})])}catch(x){}});
+if(!E.length)return;
+function set(n){if(n===w)return;w=n;E.forEach(function(p){var on=n==='u'?p[1].u:n==='d'?p[1].d:p[2];p[1].u.concat(p[1].d).forEach(function(x){p[0].classList.toggle(x,on.indexOf(x)>=0)})});
+if(n)document.documentElement.setAttribute('data-pv-pd',n);else document.documentElement.removeAttribute('data-pv-pd')}
+var q=0;addEventListener('scroll',function(){if(q)return;q=requestAnimationFrame(function(){q=0;var y=scrollY,d=y-y0;y0=y;if(y<=0)set('');else if(d)set(d<0?'u':'d')})},{passive:true});
+})();</script>`;
+
 // Links within the page glide to their place, as they did on the live page (capture.mjs scrollSpy notes it on the root,
 // data-pv-glide). Not for visitors who ask for less motion; a click another script already handled is left alone.
 const GLIDE_SCRIPT = `<script id="preserve-glide">(function(){
@@ -3421,6 +3432,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
       { const css = wbandCss($('[data-pv-wband]').map((_, e) => $(e).attr('data-pv-wband')).get()); if (css) $('head').append(`<style id="preserve-wbands">${css}</style>`); }
       if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
+      if ($('html[data-pv-pdir],body[data-pv-pdir]').length) $('body').append(PDIR_SCRIPT);
       if ($('video[data-pv-vio]').length) $('body').append(VIO_SCRIPT);
       if ($('[data-pv-hs]').length) $('body').append(HOVER_SCRUB_SCRIPT);
       if ($('[data-pv-cmp]').length) $('body').append(COMPARE_DRAG_SCRIPT);
