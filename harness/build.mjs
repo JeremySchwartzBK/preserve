@@ -2875,6 +2875,19 @@ export const CV_CSS = '<style id="preserve-cv">[data-pv-cv="visible"]{content-vi
 // box of its own that never scrolls, and a bar that sticks to the top would stick to that box and leave with the
 // page. Little Big Bikes, Primitive Skate and Aruwant lost their phone top bars that way, 2026-12-23.)
 export const CLIP_CSS = '<style id="preserve-clip">html:not([data-pv-bodyflow]),body{overflow-x:clip}</style>';
+// A theme holds the page still behind its open phone menu with "overflow: hidden" on <body>, which the browser hands to
+// the window only while the root sets nothing. With the clip on the root it stayed on <body>: the page scrolled behind
+// the open menu, and a bar that sticks to the top stuck to <body> and left with it (Murs du Temps' logo row,
+// 2026-12-28; most Shopify themes lock this way). While <body> is locked and was not at rest, the root's clip steps
+// aside: the window is then locked both ways, as live. Other platforms only. PRESERVE_OFF=bodyLock
+export const BODY_LOCK_SCRIPT = `<script id="preserve-body-lock">(function(){
+var R=document.documentElement,B=document.body,on=false;
+function held(e){return getComputedStyle(e).overflowY==='hidden'}
+if(!B||held(B)||held(R))return;
+function set(){var h=held(B)&&(on||(!held(R)&&!R.style.overflow));
+if(h===on)return;on=h;if(h)R.style.setProperty('overflow','visible','important');else R.style.removeProperty('overflow')}
+var o=new MutationObserver(set),w={attributes:true,attributeFilter:['class','style']};o.observe(B,w);o.observe(R,w);
+})();</script>`;
 
 const OVERLAY_CSS = `<style id="preserve-overlays">${OVERLAY_SELECTORS.join(',')}{display:none!important}</style>`;
 
@@ -3323,6 +3336,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     playingState($);
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
+    if (outName === 'mobile.html' && otherPlatform() && !ruleOff('bodyLock')) $('body').append(BODY_LOCK_SCRIPT);
     // A page a smooth-scrolling library held in place, let go in the capture (lib.mjs unholdPage): let go here too.
     if ($('html[data-pv-unheld]').length && $('[data-pv-held]').length) $('head').append(`<style id="pv-unhold">${UNHOLD_CSS}</style>`);
     arrowsAtOpen($);

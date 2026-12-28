@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
 const { launch, sleep } = await import('./lib.mjs');
 const { noteBodyFlow, marksBodyFlow } = await import('./capture.mjs');
-const { CLIP_CSS } = await import('./build.mjs');
+const { CLIP_CSS, BODY_LOCK_SCRIPT } = await import('./build.mjs');
 
 const page = (body, clip, mark) => `<!doctype html><html${mark ? ' data-pv-bodyflow=""' : ''}><head><style>body{margin:0;${body}}
 header{position:sticky;top:0;height:60px;background:#fc0}main{height:3000px;background:#eee}.wide{width:520px;height:40px;background:#c00}</style>${clip}</head>
@@ -32,6 +32,15 @@ try {
   assert.equal(await p.evaluate(noteBodyFlow), false, 'an ordinary page is not marked');
   await p.setContent(page('', CLIP_CSS, false));
   assert.equal(await p.evaluate(() => getComputedStyle(document.documentElement).overflowX), 'clip', 'and keeps the clip on its root');
+  // A theme that holds the page still behind its open menu ("overflow: hidden" on the body, set by a class): the wheel
+  // moves nothing and the bar stays, as on the site; shut again, the page scrolls and the clip is back.
+  const menu = async (html) => { await p.setContent(html); await p.evaluate(() => scrollTo(0, 0)); await p.addStyleTag({ content: '.lock{overflow:hidden}' }); await p.mouse.move(200, 400); const look = () => p.evaluate(() => [scrollY, Math.round(document.querySelector('header').getBoundingClientRect().top)]), wheel = async () => { await p.mouse.wheel(0, 300); await sleep(250); return look(); };
+    await wheel(); await p.evaluate(() => document.body.classList.add('lock')); await sleep(50); const open = await wheel(); await p.evaluate(() => scrollBy(0, 100)); await sleep(100); const moved = await look();
+    await p.evaluate(() => document.body.classList.remove('lock')); await sleep(50); return [open, moved, await wheel(), await p.evaluate(() => getComputedStyle(document.documentElement).overflowX)]; };
+  const locked = (clip, script = '') => page('', clip, false).replace('</body>', script + '</body>');
+  assert.deepEqual((await menu(locked(''))).slice(0, 3), [[300, 0], [400, 0], [700, 0]], 'the site itself: held behind the menu');
+  assert.deepEqual(await menu(locked(CLIP_CSS, BODY_LOCK_SCRIPT)), [[300, 0], [400, 0], [700, 0], 'clip'], 'the copy: the same');
+  assert.notDeepEqual((await menu(locked(CLIP_CSS)))[1], [400, 0], 'without the script the bar leaves with the page');
   // An animation that plays with the scroll (animation-timeline: view()) follows the window on the site and in the
   // marked copy; unmarked, it follows the body, which never scrolls, and stands at one point whatever the scroll.
   const anim = (clip, mark) => `<!doctype html><html${mark ? ' data-pv-bodyflow=""' : ''}><head><style>body{margin:0;overflow-x:hidden;overflow-y:auto}
