@@ -6,23 +6,25 @@
 // The expand button and "Open larger" are plain links to the Preserve: /lightbox.js (loaded by the home page) opens
 // them in a lightbox, and without it they open the Preserve itself.
 const { id, name } = Astro.props;
+// Viewers never see the real site's address (Jeremy, 2026-12-28): the frame and the lightbox show a placeholder.
+const shown = 'www.ThisIsAPreserve.com';
 const view = `https://view.preserve.studio/c/${id}/`;
 ---
 <div class="browser">
   <div class="browser-bar">
     <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-    <span class="addr">{name}</span>
-    <a class="pop" href={view} data-preserve-title={name} aria-label={`Open the ${name} Preserve larger`} title="Open larger">
+    <span class="addr">{shown}</span>
+    <a class="pop" href={view} data-preserve-title={shown} aria-label="Open this Preserve larger" title="Open larger">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>
     </a>
   </div>
-  <div class="demo" data-view={view} data-name={name}>
-    <div class="still">A live Preserve of {name} loads here.</div>
+  <div class="demo" data-view={view} data-name="this site">
+    <div class="still">A live Preserve loads here.</div>
   </div>
 </div>
 <div class="demo-bar">
-  <span>This is a live Preserve of {name}. Scroll and click around inside it.</span>
-  <a href={view} data-preserve-title={name}>Open larger</a>
+  <span>This is a live Preserve. Scroll and click around inside it.</span>
+  <a href={view} data-preserve-title={shown}>Open larger</a>
 </div>
 <script>
   document.querySelectorAll<HTMLElement>('.demo').forEach((box) => {
