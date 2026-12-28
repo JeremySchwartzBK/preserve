@@ -1,4 +1,5 @@
 [
+  {"name": "Tour overview lists stops without page names; a stop on another page still goes there", "file": "test-tour-overview-pages.mjs", "secs": 10},
   {"name": "Brand and Tour CTA are review steps until the studio applies them, between Tour and Team", "file": "test-app-review-steps.mjs", "secs": 45},
   {"name": "Paying at Accept: the price on the button and its card, Live with Unaccept for a day, and Unaccept", "file": "test-app-pay.mjs", "secs": 20},
   {"name": "Every arrow, dot and buy button pressed on both pages; add-ons named from the code", "file": "test-controls.mjs", "secs": 90},
