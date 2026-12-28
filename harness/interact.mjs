@@ -320,7 +320,7 @@ async function shutOwnWindows(page) {
     await mark(false); let s = await look(id);
     if (s.up) { await page.keyboard.press('Escape').catch(() => {}); await sleep(700); s = await look(id); }
     if (s.up && s.at) { await page.mouse.click(s.at[0], s.at[1]).catch(() => {}); await sleep(900); s = await look(id); await page.mouse.move(-2, 300).catch(() => {}); }
-    if (s.up) await mark(true); else n++;
+    if (s.up) await mark(true); else { n++; await page.evaluate((id) => document.getElementById(id)?.setAttribute('data-pv-ownshut', ''), id).catch(() => {}); }
   }
   return n;
 }

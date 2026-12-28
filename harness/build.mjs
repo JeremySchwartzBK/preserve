@@ -2889,6 +2889,26 @@ if(h===on)return;on=h;if(h)R.style.setProperty('overflow','visible','important')
 var o=new MutationObserver(set),w={attributes:true,attributeFilter:['class','style']};o.observe(B,w);o.observe(R,w);
 })();</script>`;
 
+// A window that came up by itself on the live site and was shut there before the page was saved (interact.mjs
+// shutOwnWindows marks it) opens in the copy from its own button only. A small script of the owner's that the copy
+// keeps may be the very one that brought it up: Mackage's sets its sign-up window's style five seconds after load, and
+// the shut window stood open over the whole desktop page (2026-12-28). While the window is as it was saved, a change to
+// it that no press on its button (or key) came just before is put back. Other platforms only. PRESERVE_OFF=ownShutHeld
+export const OWN_SHUT_SCRIPT = `<script id="preserve-own-shut">(function(){
+[].forEach.call(document.querySelectorAll('[data-pv-ownshut][id]'),function(w){
+var N=['style','class','open','hidden','aria-hidden','inert'],at=-1e9,shut=true,id=CSS.escape(w.id);
+function look(){return N.map(function(n){return w.getAttribute(n)})}
+var rest=look();
+function press(e){var t=e.target;if(e.type==='keydown'||(t&&t.closest&&(w.contains(t)||t.closest('[aria-controls~="'+id+'"],a[href="#'+id+'"]'))))at=performance.now()}
+addEventListener('click',press,true);addEventListener('keydown',press,true);
+new MutationObserver(function(){var now=look(),same=now.every(function(v,i){return v===rest[i]});
+if(same){shut=true;return}
+if(!shut||window.__pvStill)return;
+if(performance.now()-at<1500){shut=false;return}
+N.forEach(function(n,i){if(now[i]!==rest[i]){if(rest[i]===null)w.removeAttribute(n);else w.setAttribute(n,rest[i])}});
+}).observe(w,{attributes:true,attributeFilter:N});
+})})();</script>`;
+
 const OVERLAY_CSS = `<style id="preserve-overlays">${OVERLAY_SELECTORS.join(',')}{display:none!important}</style>`;
 
 // The site owner's own code (code blocks, footer injection): small inline scripts in the page body that only move
@@ -3337,6 +3357,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
     $('head').prepend(OVERLAY_CSS);
     if (outName === 'mobile.html') $('head').append(CLIP_CSS);
     if (outName === 'mobile.html' && otherPlatform() && !ruleOff('bodyLock')) $('body').append(BODY_LOCK_SCRIPT);
+    if (otherPlatform() && !ruleOff('ownShutHeld') && $('[data-pv-ownshut][id]').length) $('body').append(OWN_SHUT_SCRIPT);
     // A page a smooth-scrolling library held in place, let go in the capture (lib.mjs unholdPage): let go here too.
     if ($('html[data-pv-unheld]').length && $('[data-pv-held]').length) $('head').append(`<style id="pv-unhold">${UNHOLD_CSS}</style>`);
     arrowsAtOpen($);

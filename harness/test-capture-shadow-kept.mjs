@@ -83,6 +83,14 @@ document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')
   const TIMED = BOXLESS.replace('<div part="base" style="display:none!important">', '<div part="base">').replace('id="d" class="drawer">', 'id="d" class="drawer" role="dialog" aria-modal="true"><h2>Sign up</h2><form><input type="email"></form>').replace('<nav>', '<div>').replace('</nav>', '</div>').replace('z-index:9}', 'z-index:999}');
   assert.deepEqual(await drawer(null, TIMED), ['shut', 'in its box', 'shut', 'shut'], 'a window that also comes up by itself is shut until its button is pressed');
   await assert.rejects(drawer('ownWindowShut', TIMED), /the press is recorded/, 'that rule off: the press is not seen'); delete process.env.PRESERVE_OFF;
+  // A small script of the owner's that the copy keeps may be what brings it up: it stays shut until its button is pressed.
+  { const { OWN_SHUT_SCRIPT } = await import('./build.mjs');
+    const run2 = async (guard) => { const c = await b.newPage({ viewport: { width: 800, height: 600 } });
+      await c.setContent(`<body><button id="o" aria-controls="w">sign up</button><div id="w" data-pv-ownshut style="display: none;">window</div>${guard}<script>const w=document.getElementById('w');setTimeout(()=>{w.style.display='contents';w.setAttribute('open','')},150);document.getElementById('o').onclick=()=>{setTimeout(()=>w.style.display='block',50)};addEventListener('keydown',()=>w.style.display='none')</script></body>`);
+      const st = () => c.evaluate(() => w.style.display + (w.hasAttribute('open') ? ' open' : '')); await c.waitForTimeout(400); const got = [await st()];
+      await c.click('#o'); await c.waitForTimeout(200); got.push(await st()); await c.keyboard.press('Escape'); await c.waitForTimeout(100); got.push(await st()); await c.close(); return got; };
+    assert.deepEqual(await run2(OWN_SHUT_SCRIPT), ['none', 'block', 'none'], 'the owner\'s timer does not open it; its button does');
+    assert.equal((await run2(''))[0], 'contents open', 'without the script it comes up by itself'); }
   // The copy's stylesheet has nothing for the named pieces of a sealed part: the page's rules for them travel inside it
   // (Element Matcha's phone menu, 2026-12-28), variables, media rules and rules hung on [open] with them.
   const PARTS = DRAWER.replace('side-drawer::part(box){position:relative;width:300px;height:100%;background:#fff}', ':root{--w:300px}@media (min-width:100px){:where(.drawer,.modal)::part(box){position:relative;width:var(--w);height:50%;background:#fff}}.drawer[open]::part(box){height:100%}').replace('<style>', '<style data-pv-own="1">');
