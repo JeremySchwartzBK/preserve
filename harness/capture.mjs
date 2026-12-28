@@ -732,6 +732,42 @@ export async function swipersToFirst() {
   }
   return n;
 }
+// A picture that has loaded and still says it is loading. Themes keep such a mark on a picture until its file is in
+// (class "is-loading", on it and on the frame around it, which draws a grey stand-in over it) and take it off when the
+// browser says "loaded". Pictures first shown by a press load while the press stands, and undoing the press wrote the
+// mark back: the four photos in Girlfriend's phone menu were saved as grey boxes (Shopify working set, 2026-12-28).
+// The picture says "loaded" once more, and the site's own code takes its marks off. PRESERVE_OFF=loadMarksAgain
+export function loadMarksAgain() {
+  let n = 0;
+  for (const i of document.images) {
+    if (!i.complete || i.naturalWidth < 3 || ![...i.classList].some((c) => /(^|[-_])loading$/i.test(c))) continue;
+    try { i.dispatchEvent(new Event('load')); } catch {}
+    if (![...i.classList].some((c) => /(^|[-_])loading$/i.test(c))) n++;
+  }
+  return n;
+}
+// One mark in a row of dots is saved lit, the recorded one. A dot that never lit while the slideshow was recorded is no
+// part of the recording; where the site's own timer lit it afterwards, it was saved lit for good beside the one our
+// player lights (Little Big Bikes' quotes on the phone, Shopify, 2026-12-28). Such a mark is taken off a recorded
+// dot's unrecorded neighbours when never more than one of the recorded ones carried it. PRESERVE_OFF=galleryOneMark
+export function galleryOneMark() {
+  let n = 0;
+  for (const g of document.querySelectorAll('[data-pv-gal]')) {
+    let c; try { c = JSON.parse(g.getAttribute('data-pv-gal')); } catch { continue; }
+    if (!Array.isArray(c.steps) || c.steps.length < 2 || !c.steps.every(Array.isArray)) continue;
+    const rows = new Map();
+    for (const e of g.querySelectorAll('[data-pv-gi]')) if (e.closest('[data-pv-gal]') === g) rows.set(e.parentElement, [...(rows.get(e.parentElement) || []), e]);
+    for (const [box, dots] of rows) {
+      if (dots.length < 2) continue;
+      const names = (step, e) => String((step[+e.getAttribute('data-pv-gi')] || [''])[0]).split(/\s+/).filter(Boolean);
+      for (const m of new Set(c.steps.flatMap((step) => dots.flatMap((e) => names(step, e))))) {
+        if (c.steps.some((step) => dots.filter((e) => names(step, e).includes(m)).length > 1)) continue;
+        for (const e of box.children) if (!e.hasAttribute('data-pv-gi') && e.tagName === dots[0].tagName && e.classList.contains(m)) { e.classList.remove(m); n++; }
+      }
+    }
+  }
+  return n;
+}
 // The same once more in the instant the page is saved: putting pressed parts back home comes after the step above and
 // can bring the old marks back. Murs du Temps' row stood on its first item, drawn at its start, and was saved with the
 // third still marked as the one showing, twice (Shopify working set, 2026-12-27). A row at the very start of its track,
@@ -8393,7 +8429,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     if (info.rowPlaces?.[prof]) info.rowPlaces[prof].kept = await markRowPlaces(page);
     if (otherPlatform() && !ruleOff('hoverMarksOff')) { const hm = await hoverMarksOff(page).catch(() => 0); if (hm) (info.hoverMarksOff ||= {})[prof] = hm; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('loadMarksAgain') ? `try { (${loadMarksAgain})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('galleryOneMark') ? `try { (${galleryOneMark})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);

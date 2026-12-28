@@ -5,7 +5,7 @@
 // Made-up page with a stand-in Swiper. Usage: node test-capture-swiper-first-slide.mjs
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { swipersToFirst, swiperMarksAtStart } from './capture.mjs';
+import { swipersToFirst, swiperMarksAtStart, galleryOneMark } from './capture.mjs';
 const html = (auto) => `<!doctype html><body style="margin:0"><div class="swiper swiper-initialized" id="a"><div class="swiper-wrapper">${[0, 1, 2, 3].map((j) => `<div class="swiper-slide">${j}</div>`).join('')}</div></div>
 <script>var el = document.getElementById('a'); el.swiper = { params: { effect: 'slide', speed: 500, loop: true, slidesPerView: 1, spaceBetween: 0, autoplay: ${auto ? '{ enabled: true, delay: 5000 }' : 'false'} }, realIndex: 2, calls: [],
   slideToLoop: function (i, ms) { this.calls.push(['loop', i, ms]); this.realIndex = i; }, slideTo: function (i, ms) { this.calls.push(['to', i, ms]); this.realIndex = i; }, update: function () {} };</script></body>`;
@@ -40,5 +40,13 @@ try {
   assert.equal(await atSave({ at: 0, drawn: 0, anew: true }), '1000', 'its slides written anew, its code still lists the old ones: the first one in the page is marked');
   assert.equal(await atSave({ at: 0, drawn: 0, bare: true }), '1000', 'the whole row written anew, with only our note of it left: the same');
   assert.equal(await atSave({ at: 0, loop: true }), '0010', 'a looping row: left alone');
+  // A recorded slideshow's dots: one the recording never lit, lit by the site's timer afterwards, is saved unlit.
+  const lit = async (steps, extra) => { const page = await browser.newPage();
+    await page.setContent('<div id="g"><div>' + ['dot on', 'dot', 'dot'].map((c, i) => `<i class="${c}" data-pv-gi="${i}"></i>`).join('') + `<i class="${extra}"></i></div></div>`);
+    await page.evaluate((c) => document.getElementById('g').setAttribute('data-pv-gal', JSON.stringify(c)), { steps });
+    await page.evaluate(galleryOneMark); const o = await page.evaluate(() => [...document.querySelectorAll('i')].map((e) => e.className).join()); await page.close(); return o; };
+  const step = (...on) => [0, 1, 2].map((i) => [on.includes(i) ? 'dot on' : 'dot', '', '', i]);
+  assert.equal(await lit([step(0), step(1), step(2)], 'dot on'), 'dot on,dot,dot,dot', 'the fourth dot is not saved lit');
+  assert.equal(await lit([step(0), step(0, 1), step(0, 1, 2)], 'dot on'), 'dot on,dot,dot,dot on', 'marks that add up along the row are left alone');
   console.log('capture swiper first slide: ok');
 } finally { await browser.close(); }

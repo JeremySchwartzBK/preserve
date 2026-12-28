@@ -80,15 +80,17 @@ ${'<p>More of the page.</p>'.repeat(60)}<script src="https://theme.test/menu.js"
   PAGES.once = [MENU(`<nav>${['m1', 'm2'].map((id) => `<div class="it" id="${id}"><a href="/shop/${id}">Menu ${id}</a></div>`).join('')}</nav>${['m1', 'm2'].map((id) => `<div class="sub" id="p${id}" data-open="0" style="z-index:2">Things in ${id}</div>`).join('')}`)
     .replace('</header>', '</header><style>.sub[data-open="1"]{display:block}#hero{position:relative;height:600px}.slide{position:absolute;inset:0;visibility:hidden}.slide.on{visibility:visible}</style><div id="hero"><div class="slide on" style="background:#a33">One</div><div class="slide" style="background:#36c">Two</div></div>'),
     `var h = document.querySelectorAll('.slide'), T = 0, moved = 0; ['m1', 'm2'].forEach(function (id) { var m = document.getElementById(id), p = document.getElementById('p' + id);
-      m.addEventListener('mouseenter', function () { p.setAttribute('data-open', '1'); clearTimeout(T); T = setTimeout(function () { if (moved++) return; h[0].classList.remove('on'); h[1].classList.add('on'); }, 250); });
-      m.addEventListener('mouseleave', function () { clearTimeout(T); p.setAttribute('data-open', '0'); }); });`, 'hoverTwice'];
+      m.addEventListener('mouseenter', function () { p.setAttribute('data-open', '1'); p.style.left = '240px'; clearTimeout(T); T = setTimeout(function () { if (moved++) return; h[0].classList.remove('on'); h[1].classList.add('on'); }, 250); });
+      m.addEventListener('mouseleave', function () { clearTimeout(T); p.setAttribute('data-open', '0'); });
+      // (The site writes the menu's place again whenever it is taken away: Little Big Bikes.)
+      new MutationObserver(function () { if (p.style.left !== '240px') p.style.left = '240px'; }).observe(p, { attributes: true, attributeFilter: ['style'] }); });`, 'hoverTwice'];
   // Two menus in one panel: the header puts the hovered one's list in the place of the last (Primitive Skate).
   PAGES.shared = [MENU(`<nav>${[1, 2].map((i) => `<div class="it" id="m${i}"><a href="/shop/${i}">Menu ${i}</a></div>`).join('')}</nav><div id="hold"><div id="panel" class="sub"><div id="in"></div></div></div>`),
     `var P = document.getElementById('panel'), I = document.getElementById('in'), H = document.getElementById('hold');
       ['m1', 'm2'].forEach(function (id) { var m = document.getElementById(id);
         m.addEventListener('mouseenter', function () { if (I.getAttribute('data-of') !== id) { var d = document.createElement('div'); d.className = 'sub list'; d.style.cssText = 'position:static;width:880px;height:240px'; d.textContent = 'A long enough list of the many things that are to be found in ' + id; I.appendChild(d); if (d.previousElementSibling) d.previousElementSibling.remove(); H.appendChild(P); I.setAttribute('data-of', id); } d = I.firstElementChild; d.style.display = 'block'; P.style.display = 'block'; });
         m.addEventListener('mouseleave', function () { P.style.display = 'none'; }); });`, 'sharedMenuPanel'];
-  const menus = async ([html, js, off], old) => {
+  const menus = async ([html, js, off], old, where) => {
     if (old) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
     await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: html }));
@@ -100,6 +102,7 @@ ${'<p>More of the page.</p>'.repeat(60)}<script src="https://theme.test/menu.js"
     const copy = await ctx.newPage(); await ctx.route('https://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: out }));
     await copy.goto('https://copy.test/'); await sleep(300);
     const open = () => copy.evaluate(() => (document.getElementById('in') ? (document.elementFromPoint(300, 150)?.textContent.match(/found in (m\d)$/) || [0, '-'])[1] : [...document.querySelectorAll('.sub')].map((e) => +(getComputedStyle(e).display !== 'none')).join('')));
+    if (where) { const q = await copy.evaluate(() => { document.querySelectorAll('.sub').forEach((e) => e.removeAttribute('style')); const r = document.querySelector('#m1>a').getBoundingClientRect(); return [r.x + 20, r.y + 20]; }); await copy.mouse.move(...q, { steps: 3 }); await sleep(500); const x = await copy.evaluate(() => Math.round(document.getElementById('pm1').getBoundingClientRect().left)); await ctx.close(); return x; }
     const got = [];
     for (const id of ['m1', 'm2']) { const q = await copy.evaluate((id) => { const r = document.querySelector('#' + id + '>a')?.getBoundingClientRect(); return r ? [r.x + r.width / 2, r.y + 20] : null; }, id); if (!q) continue; await copy.mouse.move(...q, { steps: 3 }); await sleep(500); got.push(await open()); await copy.mouse.move(600, 700); await sleep(500); got.push(await open()); }
     await ctx.close(); return got.join(' ');
@@ -117,6 +120,8 @@ ${'<p>More of the page.</p>'.repeat(60)}<script src="https://theme.test/menu.js"
   assert.notEqual(await menus(PAGES.busy, true), '1 0', 'switched off, it does not');
   assert.equal(await menus(PAGES.once), '10 00 01 00', 'a menu whose background moved on while it stood open is tried again');
   assert.notEqual(await menus(PAGES.once, true), '10 00 01 00', 'switched off, it opens nothing');
+  assert.equal(await menus(PAGES.once, false, true), 240, 'and opens where the site had put it');
+  assert.equal(await menus([PAGES.once[0], PAGES.once[1], 'twiceKeepsPlace'], true, true), 0, 'switched off, in the corner');
   assert.equal(s1, 'm1 - m2 -', 'two menus that share one panel each show their own list');
   assert.notEqual(s0, 'm1 - m2 -', 'switched off, the second is lost');
   console.log('acts hover inner own: ok');

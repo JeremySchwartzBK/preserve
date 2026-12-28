@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { chromium } from 'playwright';
-import { loadLazyImages } from './capture.mjs';
+import { loadLazyImages, loadMarksAgain } from './capture.mjs';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const asked = [];
@@ -25,5 +25,13 @@ const res = await loadLazyImages(p);
 assert.equal(res.asked, 30 - before); assert.equal(res.loaded, res.asked);
 assert.equal(asked.filter((u) => /\/p\d+\.png/.test(u)).length, 30, 'every picture in the row is fetched');
 assert.equal(await p.evaluate(() => [...document.querySelectorAll('.row img')].every((i) => i.getAttribute('loading') === 'lazy' && i.naturalWidth > 0)), true, 'and the page still says lazy');
+// A loaded picture whose "is-loading" mark was written back by an undone press says "loaded" once more, and the site's
+// own code takes the mark off it and its frame (Girlfriend's phone menu); one that never loaded keeps it.
+const marks = await p.evaluate(`(() => {
+  document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG' && e.target.classList.contains('is-loading')) { e.target.classList.remove('is-loading'); e.target.parentElement.classList.remove('is-loading'); } }, true);
+  const a = document.querySelector('.row img'), b = document.getElementById('none'); Object.defineProperty(a, 'naturalWidth', { value: 40 });
+  a.className = b.className = 'is-loading'; a.parentElement.className = 'is-loading';
+  return [(${loadMarksAgain})(), a.className, a.parentElement.className, b.className]; })()`);
+assert.deepEqual(marks, [1, '', '', 'is-loading']);
 await browser.close(); srv.close();
 console.log('capture-lazy-images: ok');

@@ -1790,7 +1790,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
           // neither the picture nor the marks match again, though the menu shut. Little Big Bikes' first header menu
           // opened nothing in the copy and its next two did (Shopify, 2026-12-27). PRESERVE_OFF=hoverTwice
           keep = false;
-          if (SHOP && c.top && !c.twice && !ruleOff('hoverTwice')) { c.twice = 1; order.splice(order.indexOf(c) + 1, 0, c); }
+          if (SHOP && c.top && !c.twice && !ruleOff('hoverTwice')) {
+            c.twice = 1; order.splice(order.indexOf(c) + 1, 0, c);
+            await page.evaluate(() => { window.__pvOnce = new Map((window.__pvLast?.ch || []).map(([e, d]) => [e, { ...d }])); }).catch(() => {});
+          }
           else skip('hover that does not undo');
         }
         // A hover's doing is undone when the pointer leaves. What a rotating set of tabs or a sliding strip elsewhere
@@ -1801,18 +1804,20 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         // state, still put back with the rest; a hover with nothing left is not kept. Other platforms only.
         // (The panel around a list the hover brought in is the hover's too, wherever it stands: see sharedMenuPanel.)
         else if (SHOP) {
-          const rep = await page.evaluate(([i, shared]) => {
+          const rep = await page.evaluate(([i, shared, place]) => {
             const L = window.__pvLast, t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!L || !t) return null;
             const home = t.closest('.shopify-section[id],section,header,footer,nav,[data-section-id],[id^="block-"],.sqs-block,[data-block-id]'); if (!home) return null;
             const root = (e) => e === document.body || e === document.documentElement;
-            const undone = ([e, d]) => Object.keys(d).every((a) => e.getAttribute(a) === d[a][0]);
+            // (Where a menu was put can stay written on it once it has shut: its other marks going back is enough.)
+            const back = ([e, d], a) => e.getAttribute(a) === d[a][0];
+            const undone = (x) => { const k = Object.keys(x[1]), n = k.filter((a) => back(x, a)); return n.length === k.length || (place && n.length === k.length - 1 && n.length > 0 && !n.includes('style') && k.includes('style')); };
             const good = L.ch.filter((x) => root(x[0]) || x[0].contains(t) || home.contains(x[0]) || undone(x) || (shared && L.fresh.some((n) => x[0].contains(n))));
             const holders = [...good.map((x) => x[0]).filter((e) => !root(e) && !e.contains(t)), ...L.fresh];
             const rest = L.ch.filter((x) => !good.includes(x) && !holders.some((h) => h.contains(x[0])));
             if (!rest.length) return { lost: 0 };
             L.ch = L.ch.filter((x) => !rest.includes(x)); L.rest = rest;
             return { left: L.ch.length, lost: rest.length, added: L.fresh.length };
-          }, [c.i, !ruleOff('sharedMenuPanel')]).catch(() => null);
+          }, [c.i, !ruleOff('sharedMenuPanel'), !ruleOff('twiceKeepsPlace')]).catch(() => null);
           if (rep && rep.lost) { out.notUndone = (out.notUndone || 0) + rep.lost; if (!rep.left && !rep.added) { skip('hover changes elsewhere that do not undo'); keep = false; } }
         }
         // The pointer resting on a large part rests on whatever lies inside it there too. Where that is a part with
@@ -1839,6 +1844,14 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
           }, c.i).catch(() => null);
           if (inn && inn.lost && !inn.left) { skip('hover belongs to a part inside'); keep = false; }
         }
+        // What the first of two tries wrote on the menu and the site has left there or written again since (where the
+        // menu stands) is no change the second time round: it is taken from the first. Little Big Bikes' menu was kept
+        // without its place and opened in the corner of the page, not under its link (Shopify, 2026-12-28).
+        // PRESERVE_OFF=twiceKeepsPlace
+        if (keep && c.twice && !ruleOff('twiceKeepsPlace')) await page.evaluate(() => {
+          const L = window.__pvLast, was = window.__pvOnce; if (!L || !was) return;
+          for (const [e, d] of L.ch) { const o = was.get(e); if (o) for (const a in o) if (!(a in d) && e.getAttribute(a) === o[a][1] && o[a][1] !== null) d[a] = o[a]; }
+        }).catch(() => {});
       }
       else {
         // Pick one of several (tabs): a press on one control of a set is undone by a press on another, the one whose
