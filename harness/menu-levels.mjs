@@ -236,6 +236,15 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         if (!(await press(q.row))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!q.tried && await clear()) { before = await showing(); queue.unshift({ ...q, tried: true }); } if (!(menu = await open())) break; continue; } // (Covered by a pop-up that came up meanwhile: tried once more.)
         if (again && (await showing()).every((x) => at0.includes(x)) && await page.evaluate(() => { const L = window.__pvLv; return L.diff(L.a, L.snap()).length > 0 && !L.fresh(L.a).length; })) await press(q.row);
         const r = await page.evaluate(() => { const L = window.__pvLv, b = L.snap(); return { ch: L.diff(L.a, b), fresh: L.fresh(L.a).length }; });
+        // What an earlier row's press left standing on a part this level shows belongs to this row as well: a site that
+        // sets a level's place the first time only (Yellowbox: "top: 51px" by the arrow, then nothing by the words
+        // beside it) had the list 4 px too high from the words; Shopify round 5, 2026-12-28. PRESERVE_OFF=levelsStanding
+        if (r.ch.length && !ruleOff('levelsStanding')) {
+          const old = found.filter((f) => f.i === i && f.path.join() === q.path.join()).flatMap((f) => f.ch.flatMap(([k, d, tag]) => Object.entries(d).filter(([a]) => a === 'style').map(([a, v]) => [k, a, v, tag])));
+          const has = new Set(r.ch.map((x) => String(x[0])));
+          const left = old.length ? await page.evaluate((l) => l.filter(([k, a, v]) => { const e = window.__pvLv.els.get(+k); return e && e.isConnected && v[1] !== null && e.getAttribute(a) === v[1] && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }); }), old) : [];
+          for (const [k, a, v, tag] of left) if (!has.has(String(k))) { has.add(String(k)); r.ch.push([k, { [a]: v }, tag]); out.standing = (out.standing || 0) + 1; }
+        }
         const keep = () => page.evaluate((k) => window.__pvLv.keep(k), q.row);
         const at1 = await showing(), more = await page.evaluate((l) => l.filter((k) => window.__pvLv.sc.contains(window.__pvLv.els.get(k))), at1.filter((x) => !at0.includes(x))); // (A slideshow beside the menu brings its own.)
         const deeper = q.path.length ? [] : await page.evaluate(([l, off]) => { // (Of the menu, that is: a strip of quotes moving behind it brings its own buttons in. Tote Label, 2026-12-28.)

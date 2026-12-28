@@ -146,6 +146,18 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
     assert.ok(await q.locator('.go').isVisible(), 'the menu opens'); await q.locator('.go').tap(); await q.waitForTimeout(300);
     assert.deepEqual([await q.locator('.go').isVisible(), await q.evaluate(() => scrollY > 1000)], [!shuts, true], 'the page goes there, the menu as on the site'); await q.close();
   }
+  // A site that sets the level's place the first time only, by the row's arrow: the words beside it bring the same level,
+  // and the place belongs to that press as well (Yellowbox's list stood 4 px too high from the words).
+  for (const off of ['', 'levelsStanding']) {
+    const src = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0}#box{position:fixed;top:60px;left:0;width:100%;height:500px;background:#fff;display:none}#box.open{display:block}.row{display:flex;height:44px}.row button{width:120px}.lv{display:none;position:absolute;top:47px;left:0;right:0;bottom:0;background:#def}.lv a,.lv button{display:block;height:40px}.on>.lv{display:block}</style></head><body>
+<button id="burger" data-pv-at="1" style="width:50px;height:50px">=</button><div id="box" data-pv-at="2"><div class="row"><button class="arrow">more</button><button class="words">Shoes</button><div class="lv"><button class="up">Back</button><a href="/a">Alpha</a><a href="/b">Beta</a><a href="/c">Gamma</a></div></div><div class="row"><a href="/g">Gifts</a></div></div><main style="height:2000px"></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');const r=document.querySelector('.row'),v=r.querySelector('.lv');r.querySelector('.arrow').onclick=()=>{v.style.top='51px';r.classList.add('on')};r.querySelector('.words').onclick=()=>r.classList.add('on');r.querySelector('.up').onclick=()=>r.classList.remove('on')</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://stand.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://stand.test/');
+    const o = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; const kept = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1)); await p.close();
+    assert.equal(o.kept, 2, JSON.stringify(o)); assert.deepEqual(kept.map((d) => JSON.stringify(d.ch).includes('51px')), [true, !off], off + JSON.stringify(kept));
+  }
   // The check: rows that open more on the live page and nothing in a copy without the levels.
   const side = async (file, row) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + file); return pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, row); };
   fs.writeFileSync(f, page(code)); fs.writeFileSync(path.join(dir, 'without.html'), page(ACT_SCRIPT));
