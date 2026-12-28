@@ -38,11 +38,13 @@ try {
   const LINE = `<!doctype html><body style="margin:0;font:16px sans-serif"><span id="tag"><small>From</small> $12.99</span><i id="pic" style="display:block;width:200px;height:200px;background:#c33"></i>
 <button id="b" class="sw" aria-label="Blue" style="width:44px;height:44px"></button><button id="g" class="sw" aria-label="Green" style="width:44px;height:44px"></button><div style="height:900px"></div><script src="https://plugin.test/line.js"></script></body>`;
   await ctx.route('https://line.test/**', (r) => r.fulfill({ contentType: 'text/html', body: LINE }));
-  await ctx.route('https://plugin.test/line.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `for (const b of document.querySelectorAll('.sw')) b.addEventListener('click', () => { document.getElementById('tag').innerHTML = '<small>From</small> $' + (b.id === 'b' ? '12.99' : '15.99'); document.getElementById('pic').style.background = b.id === 'b' ? 'blue' : 'green'; b.classList.add('on'); });` }));
+  let whole = true;
+  await ctx.route('https://plugin.test/line.js', (r) => r.fulfill({ contentType: 'text/javascript', body: `for (const b of document.querySelectorAll('.sw')) b.addEventListener('click', () => { const t = document.getElementById('tag'), v = b.id === 'b' ? '12.99' : '15.99'; if (${whole}) t.innerHTML = '<small>From</small> $' + v; else { t.textContent = ''; const m = document.createElement('small'); m.textContent = 'From'; t.append(m); t.append(' $' + v); } document.getElementById('pic').style.background = b.id === 'b' ? 'blue' : 'green'; b.classList.add('on'); });` }));
   process.env.PRESERVE_PLATFORM = 'shopify';
   const line = async (off) => { process.env.PRESERVE_OFF = off; const p = await ctx.newPage(); await p.goto('https://line.test/'); await sleep(300); const rec = await recordInteractions(p, 'mobile'); assert.ok(rec.tried >= 2, JSON.stringify(rec));
     const out = await p.evaluate(() => [document.getElementById('tag').textContent.trim(), document.querySelectorAll('#tag small').length]); await p.close(); return out; };
   assert.deepEqual(await line(''), ['From $12.99', 1], 'the line as it stood');
+  whole = false; assert.deepEqual(await line(''), ['From $12.99', 1], 'emptied first, then filled');
   assert.notDeepEqual(await line('textsBack'), ['From $12.99', 1], 'that rule off: mixed up, as before');
   console.log('acts swap restored: ok');
 } finally { await browser.close(); }

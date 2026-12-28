@@ -833,10 +833,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // A line of text written anew whole ("<small>From</small> $12.99" on a press of a colour): what it held before, so
     // that it can be put back whole. Elements alone went back, after the new text: 40 of Glacier's 48 prices read
     // "$12.99 From" in the copy, and a press added a second "From" (Shopify, 2026-12-28). Other platforms only.
-    // PRESERVE_OFF=textsBack
+    // (Emptied and filled again piece by piece counts as well: Glacier's own way.) PRESERVE_OFF=textsBack
     window.__pvTx = texts ? new Map() : null;
     window.__pvTxNote = (m) => {
-      const X = window.__pvTx; if (!X || X.has(m.target) || m.previousSibling || m.nextSibling || !m.removedNodes.length || !m.addedNodes.length || m.removedNodes.length > 12) return;
+      const X = window.__pvTx; if (!X || X.has(m.target) || m.previousSibling || m.nextSibling || !m.removedNodes.length || m.removedNodes.length > 12) return;
       if ([...m.removedNodes].some((n) => n.nodeType === 3 && n.data.trim())) X.set(m.target, [...m.removedNodes]);
     };
     const bare = (n) => n.outerHTML.replace(/ data-(?:pv|preserve)-[\w-]+="[^"]*"/g, '');
