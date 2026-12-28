@@ -9,6 +9,7 @@
 // build.mjs ACT_SCRIPT replays them, own-css.mjs writes their looks. Other platforms only. PRESERVE_OFF=menuLevels
 import { splitChange, LAZY_ATTR } from './interact.mjs';
 import { ruleOff } from './rules.mjs';
+import { OVERLAY_SELECTORS, markPromos } from './lib.mjs';
 
 const MAX_ROWS = 24, MAX_MENUS = 3, BUDGET = 150000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -144,6 +145,14 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   const acts = await page.evaluate(() => { try { return JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch { return []; } });
   if (!acts.some((d) => d.k === 'c')) return out;
   await page.evaluate(LEVELS_INIT);
+  // Pop-ups that came up since the presses were recorded are put out of the way, as interact.mjs does: Mackage's own
+  // window and a sign-up form open five seconds after load, took the tap meant for the menu button, and no menu was
+  // tried (2026-12-28). Looked for only while no menu of ours is open, so a menu is never taken for one.
+  // PRESERVE_OFF=levelsPopups
+  const popups = !ruleOff('levelsPopups');
+  if (popups) await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-levels-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
+  const clear = async () => { const n = popups ? await page.evaluate(markPromos).catch(() => 0) : 0; if (n) { out.popups = (out.popups || 0) + n; await sleep(200); } return n; };
+  await clear();
   await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await sleep(300);
   await page.evaluate(() => { window.__pvLv.rest = window.__pvLv.snap(); });
   const settle = async () => { await sleep(700); let last = null; for (let i = 0; i < 8; i++) { const s = await page.evaluate(() => { const l = window.__pvLv.now(); return l.length + '|' + l.map((x) => x[0]).join(','); }); if (s === last) break; last = s; await sleep(250); } };
@@ -172,10 +181,13 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       await page.evaluate((ids) => { const L = window.__pvLv; for (const id of ids) { const c = document.querySelector(`[data-pv-at="${id}"]`); if (c && !L.roots.some((x) => x.c === c)) L.roots.push({ c, par: c.parentElement, next: c.nextElementSibling }); } }, d.add || []);
       const trig = await page.evaluate((id) => { const e = document.querySelector(`[data-pv-at="${id}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return r.width && r.top >= -5 && r.top < 220 && r.width < innerWidth * 0.5 ? window.__pvLv.ref(e) : null; }, d.t[0]);
       if (!trig) continue;
-      const before = await showing();
+      await clear();
+      let before = await showing();
       const open = async () => { if (!(await press(trig))) return null; return page.evaluate(([k, b]) => { const L = window.__pvLv, l = L.menuOf(L.els.get(k), b); return l && l.map((e) => L.ref(e)); }, [trig, before]); };
       const shut = async () => { await page.keyboard.press('Escape').catch(() => {}); await sleep(500); if (!same(await showing(), before)) { await press(trig); } await putBack(); await sleep(300); };
-      let menu = await open(); if (!menu) { await shut(); continue; }
+      let menu = await open();
+      if (!menu) { await shut(); if (await clear()) { before = await showing(); menu = await open(); if (!menu) await shut(); } }
+      if (!menu) continue;
       const shown = await showing();
       out.menus++;
       // Each level once: the rows of the menu, then the rows of what each of them opened.
@@ -188,7 +200,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         const at0 = await showing();
         await page.evaluate((k) => window.__pvLv.mind(k), q.row);
         out.rows++;
-        if (!(await press(q.row))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!(menu = await open())) break; continue; }
+        if (!(await press(q.row))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!q.tried && await clear()) { before = await showing(); queue.unshift({ ...q, tried: true }); } if (!(menu = await open())) break; continue; } // (Covered by a pop-up that came up meanwhile: tried once more.)
         const r = await page.evaluate(() => { const L = window.__pvLv, b = L.snap(); return { ch: L.diff(L.a, b), fresh: L.fresh(L.a).length }; });
         const keep = () => page.evaluate((k) => window.__pvLv.keep(k), q.row);
         const at1 = await showing(), more = await page.evaluate((l) => l.filter((k) => window.__pvLv.sc.contains(window.__pvLv.els.get(k))), at1.filter((x) => !at0.includes(x))); // (A slideshow beside the menu brings its own.)
@@ -248,7 +260,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     return { i: f.i, row: f.row, path: f.path, u: f.u, changes };
   }), url0]).catch((e) => { out.error = String(e.message).split('\n')[0]; return 0; });
   await putBack().catch(() => {});
-  await page.evaluate((y) => { const L = window.__pvLv; if (L) { removeEventListener('click', L.stay); removeEventListener('submit', L.noSend, true); delete window.__pvLv; } document.activeElement?.blur?.(); scrollTo({ top: y, behavior: 'instant' }); }, y0).catch(() => {});
+  await page.evaluate((y) => { document.getElementById('pv-levels-pass')?.remove(); const L = window.__pvLv; if (L) { removeEventListener('click', L.stay); removeEventListener('submit', L.noSend, true); delete window.__pvLv; } document.activeElement?.blur?.(); scrollTo({ top: y, behavior: 'instant' }); }, y0).catch(() => {});
   await page.mouse.move(-2, 300).catch(() => {});
   out.ms = Date.now() - t0;
   return out;
