@@ -83,7 +83,7 @@ export function auditEmail(row, { beta = PRIVATE_BETA, preserveLink = null } = {
   const preview = lost ? `${cap(num(lost))} of your client sites ${lost === 1 ? 'has' : 'have'} changed since launch.` : 'See each live site beside your screenshot.';
   if (made) blocks.push(`See your full report: ${REPORT + row.secret}`);
   return { subject, ...emailPage({ preview, hi: 'Hi,', blocks, button: made ? 'Review your Preserve' : 'See your report', link: made ? preserveLink : REPORT + row.secret,
-    signoff: ['Jeremy Schwartz', 'Founder, Preserve'], footer: 'You’re getting this because you asked for a portfolio audit at preserve.studio.' }) };
+    signoff: ['The Preserve Team'], footer: 'You’re getting this because you asked for a portfolio audit at preserve.studio.' }) };
 }
 
 export async function sendAuditEmails(env, sql, f = fetch) {
