@@ -838,7 +838,7 @@ async function layoutCss(base, stage, layout, report) {
         if (over.length) { await startObs(); for (const j of over) await page.evaluate((j) => window.__pvAct(j, 1), j); await sleep(60); from = await capture(); }
         const overCh = over.length ? await endObs() : null;
         await startObs(); await page.evaluate((i) => window.__pvAct(i, 1), i); await sleep(60);
-        const ch = await endObs();
+        const ch = await endObs(), asked = { ...ch };
         // Inline style the plugin changed is put back by our script itself (no rule needed): those elements' own
         // differences are left out unless one of their attributes changed too.
         const inl = await page.evaluate((i) => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} };
@@ -947,12 +947,32 @@ async function layoutCss(base, stage, layout, report) {
           }, [k, name, val, cand]).catch(() => []);
           cand.forEach(([j, ps, pk], n) => { if (reads[n]) dd[j][ps] = dd[j][ps].map((x) => (x[0] === pk ? [pk, x[1].replace(has, `$1var(${name})`), x[2]] : x)); });
         }
+        // A level can take away or change a mark the menu it opens inside had put on (Augustink's menu carries
+        // data-tab-index="-1" until one of its rows is pressed): asked for by the menu's own rules, those let go and the
+        // whole menu went as the level opened (Shopify working set, 2026-12-28). A mark that a level inside changes is
+        // not asked for, as long as another one is left to tell the open menu by. PRESERVE_OFF=levelMarks
+        if (!ruleOff('levelMarks')) {
+          const loose = await page.evaluate((i) => {
+            const D = JSON.parse(document.getElementById('preserve-acts-data').textContent), out = {}, ids = new Set([D[i].id]); if (!D[i].id) return out;
+            for (let n = -1; n !== ids.size;) { n = ids.size; for (const d of D) if (d.k === 'n' && ids.has(d.in)) ids.add(d.id); }
+            for (const d of D) if (d.k === 'n' && d !== D[i] && ids.has(d.id)) for (const id in d.ch) {
+              const pz = document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz'); if (!pz) continue;
+              const o = (out[pz] ||= { a: [], c: [] }); o.a.push(...Object.keys(d.ch[id].a || {})); if (d.ch[id].c) o.c.push(...d.ch[id].c[0], ...d.ch[id].c[1]);
+            }
+            return out;
+          }, i);
+          for (const k in loose) if (ch[k]) {
+            const less = {}, words = (v) => (v || '').split(/\s+/).filter((x) => x && !loose[k].c.includes(x)).join(' ');
+            for (const at in ch[k]) if (at === 'class') { const c = ch[k][at].map(words); if (c[0].split(' ').sort().join(' ') !== c[1].split(' ').sort().join(' ')) less[at] = c; } else if (!loose[k].a.includes(at)) less[at] = ch[k][at];
+            if (Object.keys(less).length) asked[k] = less;
+          }
+        }
         if (Object.keys(ch).length) {
-          const r0 = stateRules.length; if (actLog) actLog.n = over.length ? null : i; addState(`act-${i}`, dd, ch, '', over.length ? levelSel(over.length) : stateSel0);
+          const r0 = stateRules.length; if (actLog) actLog.n = over.length ? null : i; addState(`act-${i}`, dd, asked, '', over.length ? levelSel(over.length) : stateSel0);
           // A state our stylesheet can't draw is left out of the Preserve (the click or hover then does nothing, as
           // without the recorder) rather than shown half drawn.
           if (report.states[`act-${i}`].orphans) { stateRules.length = r0; dropActs.add(i); if (actLog) while (actLog.length && actLog[actLog.length - 1].at >= r0) actLog.pop(); }
-          else { if (!over.length) actCh[i] = ch; rules += report.states[`act-${i}`].rules; shown++; }
+          else { if (!over.length) actCh[i] = asked; rules += report.states[`act-${i}`].rules; shown++; }
           delete report.states[`act-${i}`];
         }
         await page.evaluate((i) => window.__pvAct(i, 0), i); await revert(ch);

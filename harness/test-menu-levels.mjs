@@ -13,12 +13,14 @@ import { ownCss } from './own-css.mjs';
 import { ACT_SCRIPT } from './build.mjs';
 import { launch, PROFILES } from './lib.mjs';
 
-const acts = [{ k: 'c', t: ['1'], ch: { 1: { a: { 'aria-expanded': ['false', 'true'] } }, 2: { c: [['open'], []] } }, add: [], u: { again: true } }];
+const acts = [{ k: 'c', t: ['1'], ch: { 1: { a: { 'aria-expanded': ['false', 'true'] } }, 2: { c: [['open'], []], a: { 'data-lock': [null, '1'] } } }, add: [], u: { again: true } }];
 const code = `<script>
 const $=(q)=>document.querySelector(q);
-$('#burger').onclick=()=>{const o=$('#drawer').classList.toggle('open');$('#burger').setAttribute('aria-expanded',o);if(!o)document.querySelectorAll('.panel').forEach(p=>p.classList.remove('in'))};
-document.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>{$(b.dataset.to).classList.add('in');b.setAttribute('aria-expanded','true')});
-document.querySelectorAll('.return').forEach(b=>b.onclick=()=>{const p=b.closest('.panel');p.classList.remove('in');$('[data-to="#'+p.id+'"]').setAttribute('aria-expanded','false')});
+$('#burger').onclick=()=>{const o=$('#drawer').classList.toggle('open');o?$('#drawer').setAttribute('data-lock','1'):$('#drawer').removeAttribute('data-lock');$('#burger').setAttribute('aria-expanded',o);if(!o)document.querySelectorAll('.panel').forEach(p=>p.classList.remove('in'))};
+// (The menu loses a mark of its own as a level opens, and gets it back: Augustink, 2026-12-28.)
+const lock=(v)=>v?$('#drawer').setAttribute('data-lock','1'):$('#drawer').removeAttribute('data-lock');
+document.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>{lock(0);$(b.dataset.to).classList.add('in');b.setAttribute('aria-expanded','true')});
+document.querySelectorAll('.return').forEach(b=>b.onclick=()=>{const p=b.closest('.panel');p.classList.remove('in');lock(1);$('[data-to="#'+p.id+'"]').setAttribute('aria-expanded','false')});
 $('#fold').onclick=()=>{const o=$('#list').classList.toggle('out');$('#fold').setAttribute('aria-expanded',o)};
 // A level the site draws as its row is pressed, and takes away on the way back (Aruwant, 2026-12-28).
 $('#drawn').onclick=()=>{setTimeout(()=>{$('#own').style.display='none';const n=document.createElement('div');n.className='new';n.innerHTML='<a href="#" class="up">戻る</a><a href="/b1">Acme</a><a href="/b2">Bolt</a>';
@@ -26,7 +28,7 @@ n.querySelector('.up').onclick=(e)=>{e.preventDefault();n.remove();$('#own').sty
 </script>`;
 const page = (own) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 body{margin:0;font:16px sans-serif}header{height:60px}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}
-#drawer{position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff;overflow:hidden;visibility:hidden}#drawer.open{visibility:visible}
+#drawer{position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff;overflow:hidden;display:none}#drawer.open{display:block}
 .panel{position:absolute;inset:0;background:#fde;transform:translateX(100%);visibility:hidden}.open .panel.in{transform:none;visibility:visible}
 body .new{background:#dfd;padding-top:20px}#list{height:0;overflow:hidden;background:#def}#list.out{height:88px;background:#fed}</style></head><body>
 <header><button id="burger" data-pv-at="1" aria-expanded="false" aria-label="Menu">=</button></header>
