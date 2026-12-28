@@ -19,7 +19,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn, execFileSync, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { cloudflareStore, uploadPages, setCopy, setNames, deleteCopyFiles } from './worker/copy-store.mjs';
+import { cloudflareStore, uploadPages, setCopy, setNames, deleteCopyFiles, cloneCopyFiles } from './worker/copy-store.mjs';
 import { storeCapture, deleteCapture, capturePrefix } from './capture-store.mjs';
 import { refuseAddress, jobEnv } from './address-guard.mjs';
 import { mintReviewToken } from './review-token.mjs';
@@ -773,6 +773,21 @@ async function main() {
     }
   }
 
+  // Gifts claimed (schema-gifts.sql): copy the giver's files under the new Preserve's id, then it goes Live. Three tries
+  // each; after that the copy is marked failed for the team to look at.
+  async function cloneCopies() {
+    for (const k of await sql(`select * from clones_due()`)) {
+      try {
+        const n = await cloneCopyFiles(store, { from: k.src, to: k.copy_id, version: k.version });
+        await sql(`select finish_clone(${lit(k.copy_id)})`);
+        log('gift copied', k.src, '->', k.copy_id, n, 'files');
+      } catch (e) {
+        log('gift copy failed', k.copy_id, e.message);
+        await sql(`select fail_clone(${lit(k.copy_id)}, ${lit(String(e.message))})`).catch(() => {});
+      }
+    }
+  }
+
   // Visitors' view: copies whose records changed (serving_outbox, filled by triggers) every few seconds, plus a full
   // pass every hour as a safety net. Capture retention every 15 minutes.
   // With several hosted runners, only the first does the upkeep; the host tells the others (lead=0 on /health, right
@@ -796,6 +811,7 @@ async function main() {
         const ids = (await sql(`delete from serving_outbox where copy_id in (select copy_id from serving_outbox order by queued_at limit 50 for update skip locked) returning copy_id`)).map((r) => r.copy_id);
         if (ids.length) lastBusy = Date.now();
         await syncServing(ids);
+        await cloneCopies().catch((e) => log('gift copies failed', e.message));
         if (Date.now() - swept > 15 * 60e3) { swept = Date.now(); await sweepCaptures().catch((e) => log('capture sweep failed', e.message)); }
         if (Date.now() - adobeAt > 60e3) { adobeAt = Date.now(); await adobeUpkeep().catch((e) => log('adobe upkeep failed', e.message)); }
       } catch (e) { log('upkeep error', e.message); }
