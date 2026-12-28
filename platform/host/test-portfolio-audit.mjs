@@ -28,19 +28,20 @@ assert.equal(r.headers.get('access-control-allow-origin'), null, 'other sites no
 r = await requestAudit(req({ email: 'd@studio.co', portfolio: 'https://studio.co/' }), {}, { sql: sql(), f: turnstile(true) });
 assert.equal(r.status, 503, 'off until its secrets are set');
 
-// The results email.
-let m = auditEmail({ secret: 'abc', portfolio: 'https://www.dee.studio/work', counts: { intact: 1, small_changes: 3, redesigned: 1, unclear: 2 }, other_platform: 0 });
-assert.equal(m.subject, 'Your portfolio audit: four of five client sites still look like the screenshots of your work');
-assert.match(m.text, /We compared the seven client sites in your portfolio \(dee\.studio\) with the screenshots of your work\./);
-assert.match(m.text, /One has already been redesigned, so the version in your case study no longer exists anywhere live\./);
-assert.match(m.text, /The four that still match can become Preserves/);
-assert.match(m.text, /on the waitlist, and we’ll email you as soon as it opens/); assert.doesNotMatch(m.text, /\$/, 'no price');
-assert.match(m.text, /See your report: https:\/\/preserve\.studio\/report\/abc/);
-assert.match(m.html, /asked for a portfolio audit/);
-m = auditEmail({ secret: 'x', portfolio: 'a.co', counts: { redesigned: 2, gone: 1, intact: 1 }, other_platform: 1 }, { beta: false });
-assert.match(m.text, /Two have already been redesigned and one is gone, so the versions in your case studies no longer exist/);
-assert.match(m.text, /The one that still matches can become a Preserve/);
-assert.match(m.text, /Webflow and Shopify are next/); assert.doesNotMatch(m.text, /private beta/);
+// The results email (Jeremy's draft, 2026-12-28).
+let m = auditEmail({ secret: 'abc', portfolio: 'https://www.dee.studio/work', counts: { intact: 1, small_changes: 3, redesigned: 1, unclear: 2 }, lost: [{ client: 'Harbor', url: 'https://harbor.com/', category: 'redesigned' }] });
+assert.equal(m.subject, 'Portfolio audit results: four of five client sites look like screenshots');
+assert.match(m.text, /^Hello,/);
+assert.match(m.text, /We compared the seven client sites in your portfolio with the screenshots of your work\. Here are the results:/);
+assert.match(m.text, /One has already been redesigned\. We’ve included the URL at the bottom of this email\./);
+assert.match(m.text, /Four live sites still match your screenshots\./);
+assert.match(m.text, /The site that has changed:\n- Harbor \(redesigned\): https:\/\/harbor\.com\//);
+assert.match(m.text, /on the waitlist/); assert.doesNotMatch(m.text, /\$/, 'no price');
+assert.match(m.text, /The Preserve Team/); assert.match(m.html, /asked for a portfolio audit/);
+m = auditEmail({ secret: 'x', portfolio: 'a.co', counts: { redesigned: 2, gone: 1, intact: 1 }, projects: [{ client: 'G', liveUrl: 'https://g.com/', category: 'gone' }] });
+assert.match(m.text, /Two have already been redesigned and one is no longer live\. We’ve included the URLs/);
+assert.match(m.text, /One live site still matches your screenshots\./);
+assert.match(m.text, /- G \(no longer live\): https:\/\/g\.com\//);
 assert.equal(auditEmail({ secret: 'x', portfolio: 'a.co', counts: { unclear: 3 } }).subject, 'Your portfolio audit is ready');
 // Sending: marked only after Resend says yes; one key per report.
 const sent = [], marked = [];
@@ -51,15 +52,12 @@ marked.length = 0;
 await sendAuditEmails({ RESEND_API_KEY: 'k' }, dbq, async () => new Response('no', { status: 500 }));
 assert.deepEqual(marked, [], 'not marked when the send fails');
 
-// With the audit's Preserve: it leads, the report link follows.
+// With the audit's Preserve: the claim button, the 14 days, no waitlist line.
 m = auditEmail({ secret: 'abc', portfolio: 'dee.studio', counts: { intact: 3 }, preserve_copy: 'k1', preserve_title: 'Bloom Bakery | Home', preserve_url: 'https://bloom.com/' }, { preserveLink: 'https://app/?ready=t' });
-assert.match(m.text, /already made a Preserve of Bloom Bakery for you/);
-assert.match(m.text, /The other two that still match can become Preserves too/);
-assert.match(m.text, /Accept this one and you’re in/);
-assert.match(m.text, /Review your Preserve: https:\/\/app\/\?ready=t/);
-assert.match(m.text, /See your full report: https:\/\/preserve\.studio\/report\/abc/);
-m = auditEmail({ secret: 'abc', portfolio: 'dee.studio', counts: { intact: 1 }, preserve_copy: 'k1', preserve_url: 'https://bloom.com/' }, { preserveLink: 'x' });
-assert.doesNotMatch(m.text, /can become/, 'the only match is the Preserve');
+assert.match(m.text, /We’ve made a Preserve of Bloom Bakery for you, which you can review and claim below\./);
+assert.match(m.text, /\(You have 14 days to claim your Preserve\.\)/);
+assert.match(m.text, /Review and claim your Preserve: https:\/\/app\/\?ready=t/);
+assert.doesNotMatch(m.text, /waitlist/);
 
 // Jeremy's review: an email with a signed link; the page; a choice only by POST.
 const renv = { RESEND_API_KEY: 'k', EMAIL_LINK_SECRET: 'sec' };
@@ -84,7 +82,7 @@ r = await auditReview(at(`/audit-review/${id}/${'0'.repeat(40)}`), renv, { sql: 
 assert.equal(r.status, 404, 'a wrong signature opens nothing');
 r = await auditReview(at(`/audit-review/${id}/${tok}`), renv, { sql: rdb });
 let page = await r.text();
-assert.match(page, /Approve and send/); assert.match(page, /Send without the Preserve/); assert.match(page, /already made a Preserve of Bloom/);
+assert.match(page, /Approve and send/); assert.match(page, /Send without the Preserve/); assert.match(page, /made a Preserve of Bloom/);
 assert.match(page, /view\.preserve\.studio\/c\/k1\/\?review/); assert.deepEqual(reviewed, [], 'looking changes nothing');
 const fd = new FormData(); fd.set('outcome', 'approved');
 r = await auditReview(at(`/audit-review/${id}/${tok}`, { method: 'POST', body: fd }), renv, { sql: rdb });

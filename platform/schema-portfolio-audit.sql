@@ -256,13 +256,16 @@ create trigger beta_on_audit_accept after update of status on copy for each row
 -- the email only when it is ready to accept (in review, not held for our team).
 drop function if exists portfolio_audit_outbox();
 create or replace function portfolio_audit_outbox() returns table (id uuid, email text, secret text, portfolio text, counts jsonb, other_platform int,
-  preserve_copy text, preserve_title text, preserve_url text, needs_account boolean)
+  preserve_copy text, preserve_title text, preserve_url text, needs_account boolean, lost jsonb)
 language sql stable security definer set search_path = public as $$
   select a.id, a.email, a.secret, a.portfolio, a.counts,
     (select count(*)::int from jsonb_array_elements(coalesce(a.result -> 'projects', '[]')) p
       where p ->> 'category' in ('intact', 'small_changes') and coalesce(p ->> 'platform', 'other') not in ('Squarespace', 'other')),
     case when c.status = 'review' and c.manual_review_at is null and a.review_outcome is distinct from 'no_preserve' then c.id end, c.title, c.source_url,
-    not exists (select 1 from studio_member m where m.studio_id = c.studio_id)
+    not exists (select 1 from studio_member m where m.studio_id = c.studio_id),
+    -- the redesigned and gone sites, listed at the bottom of the email
+    (select coalesce(jsonb_agg(jsonb_build_object('client', p ->> 'client', 'url', p ->> 'liveUrl', 'category', p ->> 'category')), '[]')
+      from jsonb_array_elements(coalesce(a.result -> 'projects', '[]')) p where p ->> 'category' in ('redesigned', 'gone'))
   from portfolio_audit a cross join audit_settings s left join copy c on c.id = a.preserve_copy
   where a.state = 'ready' and s.emails_from is not null and greatest(a.requested_at, a.approved_at, a.finished_at) >= s.emails_from
     and (c.id is null or c.status <> 'processing' or a.finished_at < now() - interval '1 hour')

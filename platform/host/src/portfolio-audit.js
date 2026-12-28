@@ -57,32 +57,31 @@ const and = (parts) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1
 const siteOf = (title, url) => String(title || '').split(/\s[|–—-]\s/)[0].trim() || hostOf(url);
 
 export function auditEmail(row, { beta = PRIVATE_BETA, preserveLink = null } = {}) {
+  // Wording: the Preserve emails doc, "Your portfolio audit is ready" (Jeremy's draft of 2026-12-28).
   const c = row.counts || {};
   const n = (k) => Number(c[k] || 0);
   const match = n('intact') + n('small_changes'), redesigned = n('redesigned'), gone = n('gone'), unclear = n('unclear');
   const total = match + redesigned + gone + unclear, compared = total - unclear, lost = redesigned + gone;
-  const subject = compared ? `Your portfolio audit: ${num(match)} of ${num(compared)} client sites still look like the screenshots of your work` : 'Your portfolio audit is ready';
-  const blocks = [`We compared the ${total === 1 ? 'one client site' : `${num(total)} client sites`} in your portfolio (${hostOf(row.portfolio)}) with the screenshots of your work.`];
+  const subject = compared ? `Portfolio audit results: ${num(match)} of ${num(compared)} client sites look like screenshots` : 'Your portfolio audit is ready';
+  const blocks = [`We compared the ${total === 1 ? 'one client site' : `${num(total)} client sites`} in your portfolio with the screenshots of your work. Here are the results:`];
   if (lost) {
     const parts = [];
     if (redesigned) parts.push(`${num(redesigned)} ${redesigned === 1 ? 'has' : 'have'} already been redesigned`);
-    if (gone) parts.push(`${num(gone)} ${gone === 1 ? 'is' : 'are'} gone`);
-    blocks.push(`${cap(and(parts))}, so ${lost === 1 ? 'the version in your case study no longer exists' : 'the versions in your case studies no longer exist'} anywhere live.`);
+    if (gone) parts.push(`${num(gone)} ${gone === 1 ? 'is' : 'are'} no longer live`);
+    blocks.push(`${cap(parts.join(' and '))}. We’ve included the ${lost === 1 ? 'URL' : 'URLs'} at the bottom of this email.`);
   }
+  if (match) blocks.push(match === 1 ? 'One live site still matches your screenshots.' : `${cap(num(match))} live sites still match your screenshots.`);
   const made = row.preserve_copy && preserveLink;
-  if (made) blocks.push(`We’ve already made a Preserve of ${siteOf(row.preserve_title, row.preserve_url)} for you: a lasting copy of the site as it looks today, ready for your portfolio. Take a look, and accept it within 14 days if you like it.`);
-  if (match > (made ? 1 : 0)) blocks.push(made ? `The ${match - 1 === 1 ? 'other one that still matches' : `other ${num(match - 1)} that still match`} can become Preserves too, before they change.`
-    : match === 1 ? 'The one that still matches can become a Preserve before it changes too.' : `The ${num(match)} that still match can become Preserves before they change too.`);
-  if (unclear) blocks.push(`We couldn’t compare ${num(unclear)}${unclear === 1 ? '' : ' of them'}; the report says why.`);
-  if (row.other_platform) blocks.push('Preserve works with Squarespace today; Webflow and Shopify are next. We’ll tell you when yours is ready.');
-  // Jeremy 2026-12-26: asking for an audit puts you on the waitlist (we email when the beta ends); accepting the
-  // Preserve we made puts you in the beta with full privileges.
-  if (beta) blocks.push(made ? 'Preserve is in private beta. Accept this one and you’re in: you can make Preserves of your other sites right away.'
-    : 'Preserve is in private beta. You’re on the waitlist, and we’ll email you as soon as it opens to everyone.');
-  blocks.push('The report link works for 90 days.');
+  if (made) {
+    blocks.push(`We’ve made a Preserve of ${siteOf(row.preserve_title, row.preserve_url)} for you, which you can review and claim below. You can also create an interactive tour that will give prospective clients a better sense of the strategic insights and creative decisions that went into the final product.`);
+    blocks.push('(You have 14 days to claim your Preserve.)');
+  } else if (beta) blocks.push('Preserve is in private beta. You’re on the waitlist, and we’ll email you as soon as it opens to everyone.');
+  // The redesigned and gone sites, by name, with their addresses.
+  const lostList = (row.lost || (row.projects || []).filter((p) => ['redesigned', 'gone'].includes(p.category)).map((p) => ({ client: p.client, url: p.liveUrl, category: p.category })))
+    .filter((p) => p.url).map((p) => ({ text: p.client || hostOf(p.url), after: p.category === 'gone' ? ' (no longer live)' : ' (redesigned)', href: p.url }));
+  const after = lostList.length ? [lostList.length === 1 ? 'The site that has changed:' : 'The sites that have changed:', lostList] : [];
   const preview = lost ? `${cap(num(lost))} of your client sites ${lost === 1 ? 'has' : 'have'} changed since launch.` : 'See each live site beside your screenshot.';
-  if (made) blocks.push(`See your full report: ${REPORT + row.secret}`);
-  return { subject, ...emailPage({ preview, hi: 'Hi,', blocks, button: made ? 'Review your Preserve' : 'See your report', link: made ? preserveLink : REPORT + row.secret,
+  return { subject, ...emailPage({ preview, hi: 'Hello,', blocks, after, button: made ? 'Review and claim your Preserve' : null, link: made ? preserveLink : null,
     signoff: ['The Preserve Team'], footer: 'You’re getting this because you asked for a portfolio audit at preserve.studio.' }) };
 }
 
