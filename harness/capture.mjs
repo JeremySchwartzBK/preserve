@@ -1329,7 +1329,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -2095,6 +2095,30 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           }
           scrollTo(x0, y0);
         }
+        // The same for one that plays by itself, whose slide moves on while we press: read from whichever slide it is on,
+        // the next one after A and back again after B. The pair must stand at the two sides of the slideshow, in its
+        // height, wordless and opening nothing (a header's search and cart buttons are a pair too). Primitive's
+        // message strip above the header, 2026-12-28. PRESERVE_OFF=autoFoundArrows
+        else if (foundCtl && autoFound && !nexts.length && !prevs.length && auto && !inst && !res.join && states.length >= 2) {
+          const n = states.length, G = g.getBoundingClientRect(), pairs = new Map(), x0 = scrollX, y0 = scrollY;
+          for (const e of block.querySelectorAll('button,[role="button"]')) {
+            if (!shown(e) || e.hasAttribute('data-pv-gal-pick') || (e.textContent || '').trim() || e.closest('form,a[href]') || ['aria-haspopup', 'aria-expanded', 'aria-controls'].some((k) => e.hasAttribute(k)) || moving.some((i) => els[i] !== e && els[i].contains(e))) continue;
+            pairs.set(e.parentElement, [...(pairs.get(e.parentElement) || []), e]);
+          }
+          const read = async () => which(await settle()), press = async (b) => { b.click(); await sleep(700); return read(); };
+          for (const pair of pairs.values()) {
+            if (pair.length !== 2) continue;
+            const [L, R] = pair.map((e) => [e, e.getBoundingClientRect()]).sort((a, b) => a[1].left - b[1].left), mid = G.left + G.width / 2;
+            if (!(L[1].right < mid && R[1].left > mid && [L, R].every(([, b]) => b.top + b.height / 2 > G.top - 4 && b.top + b.height / 2 < G.bottom + 4))) continue;
+            for (let k = 0; k < 3 && !nexts.length; k++) {
+              const s0 = await read(); if (s0 < 0) continue;
+              const s1 = await press(R[0]); if (s1 === s0) { await press(L[0]); break; }
+              if (s1 === (s0 + 1) % n && await press(L[0]) === s0) { nexts.push(R[0]); prevs.push(L[0]); res.found = 1; }
+            }
+            if (nexts.length) { for (let k = 0; k < n && await read() !== 0; k++) await press(R[0]); break; }
+          }
+          scrollTo(x0, y0);
+        }
       }
       home(); (window.__pvHome ||= {})[id] = home;
       // Pictures set in a style (background-image) stay as the page has them: their addresses are rewritten to the
@@ -2286,7 +2310,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn'), otherPlatform() && !ruleOff('autoFoundArrows')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -4954,10 +4978,10 @@ async function anySpy(page, { n, ys, down, unsettled, once, vh, read }) {
       const ties = sw.map(tie);
       for (const x of mine) {
         const e = els[x], i = keep[x]; if (!e) continue;
-        const all = [at0[i].cls, ...pts.map((p) => p.cls[i])].map(tok), varies = new Set();
+        const all = [cls0[i], ...pts.map((p) => p.cls[i])].map(tok), varies = new Set();
         for (const a of all) for (const b of all) for (const c of a) if (!b.has(c)) varies.add(c);
         const on = (c) => [...varies].filter((v) => tok(c).has(v));
-        const b = []; let prev = at0[i].cls, j = 0, pp = cls0;
+        const b = []; let prev = cls0[i], j = 0, pp = cls0;
         for (const p of pts) {
           const inGroup = mine.some((m) => p.cls[keep[m]] !== pp[keep[m]]); pp = p.cls;
           if (!inGroup) continue;
@@ -4965,7 +4989,7 @@ async function anySpy(page, { n, ys, down, unsettled, once, vh, read }) {
           j++;
         }
         if (!b.length) continue;
-        e.setAttribute('data-pv-spy', JSON.stringify({ v: [...varies], s0: on(at0[i].cls), b }));
+        e.setAttribute('data-pv-spy', JSON.stringify({ v: [...varies], s0: on(cls0[i]), b }));
         e.removeAttribute('data-pv-reveal'); kept++;
       }
     }

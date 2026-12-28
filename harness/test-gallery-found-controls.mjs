@@ -43,6 +43,18 @@ try {
   const r2 = (await recordGalleries(p2, { watchMs: 1500 })).find((x) => x.kind === 'hero-slider');
   const m2 = await p2.evaluate(() => [document.querySelector('.arrow.right').hasAttribute('data-pv-gal-next'), document.querySelector('.arrow.left').hasAttribute('data-pv-gal-prev')]);
   assert.deepEqual(m2, [true, true], 'arrows that switch off at the ends are found too: ' + JSON.stringify(r2));
+  // One that plays by itself: its arrows are found from whichever slide it is on (Primitive's message strip, 2026-12-28).
+  // A pair of buttons that says it opens something, in the same bar, is never pressed.
+  for (const off of ['', 'autoFoundArrows']) {
+    process.env.PRESERVE_OFF = off; const p3 = await b.newPage({ viewport: { width: 1440, height: 900 } });
+    await p3.setContent(html.replace(/<div class="dots">.*?<\/div>/, '<div class="tools"><button aria-expanded="false" class="tool" onclick="window.opened=1"></button><button aria-expanded="false" class="tool" onclick="window.opened=1"></button></div>')
+      .replace('</script></body>', 'var T=setInterval(function(){go(i+1)},2500);[].forEach.call(document.querySelectorAll(".arrow"),function(a){a.addEventListener("click",function(){clearInterval(T);T=setInterval(function(){go(i+1)},2500)})});</script></body>'));
+    const r3 = (await recordGalleries(p3, { watchMs: 6000 })).find((x) => x.kind === 'hero-slider');
+    assert.ok(r3 && r3.auto > 0, 'it plays by itself: ' + JSON.stringify(r3));
+    const m3 = await p3.evaluate(() => [[...document.querySelectorAll('[data-pv-gal-next]')].map((e) => e.className).join(), [...document.querySelectorAll('[data-pv-gal-prev]')].map((e) => e.className).join(), window.opened || 0]);
+    assert.deepEqual(m3, off ? ['', '', 0] : ['arrow right', 'arrow left', 0], (off || 'on') + ': ' + JSON.stringify([m3, r3])); await p3.close();
+  }
+  delete process.env.PRESERVE_OFF;
   console.log('gallery found controls: ok');
 } finally { await b.close(); }
 process.exit(0);
