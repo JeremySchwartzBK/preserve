@@ -21,16 +21,21 @@ import { ruleOff } from './rules.mjs';
 // (numbers) and returns their count. A button counts as a likely arrow by its name alone (class, label, attributes);
 // whether it is one is only ever decided by pressing it and seeing a box move.
 export function findScrollers(arg) {
-  const max = Array.isArray(arg) ? arg[0] : arg, named = Array.isArray(arg) && !!arg[1];
+  const max = Array.isArray(arg) ? arg[0] : arg, named = Array.isArray(arg) && !!arg[1], low = Array.isArray(arg) && !!arg[2];
   const BLOCK = '[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id]';
   const shown = (e) => { for (let a = e; a; a = a.parentElement) { const s = getComputedStyle(a); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.05) return false; } const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
   // An arrow can be see-through until the row is pointed at, and the back one hidden while the row rests at its start.
   const laid = (e) => { for (let a = e; a; a = a.parentElement) if (getComputedStyle(a).display === 'none') return false; const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4; };
   for (const e of document.querySelectorAll('[data-pv-scq],[data-pv-scb]')) { e.removeAttribute('data-pv-scq'); e.removeAttribute('data-pv-scb'); }
-  const boxes = [];
+  const boxes = [], lows = [];
+  // A row one line high that shows one message at a time, with its arrows beside it (the announcement line many
+  // Shopify themes put above the header): Steeltown Garage's two arrows did nothing in the copy (held-back run 2,
+  // 2026-12-27). Its items must each fill it, so a strip of small links is not one.
+  const oneLine = (e, r) => low && r.width >= 120 && r.height >= 10 && e.childElementCount >= 2 && [...e.children].filter((c) => c.getBoundingClientRect().width >= r.width * 0.8).length >= 2
+    && !!e.parentElement && [...e.parentElement.querySelectorAll('button,[role="button"]')].some((b) => !e.contains(b) && /next|prev(?!iew)/i.test((b.getAttribute('class') || '') + ' ' + (b.getAttribute('aria-label') || '')));
   for (const e of document.querySelectorAll('body *')) {
     if (e.scrollWidth <= e.clientWidth + 40) continue;
-    const r = e.getBoundingClientRect(); if (r.width < 200 || r.height < 60) continue;
+    const r = e.getBoundingClientRect(), one = (r.width < 200 || r.height < 60) && oneLine(e, r); if ((r.width < 200 || r.height < 60) && !one) continue;
     // Also a box that hides what overflows but snaps like a scrolling one: the theme moves it itself, by its arrows
     // and a pull (Horizon's collection list on a wide window, its product rows on phones: overflow-x hidden with
     // scroll-snap-type set; Light It Up's row followed a pull on the live page and not in the copy, 2026-12-10).
@@ -39,9 +44,11 @@ export function findScrollers(arg) {
     // Not a gallery our own player already plays, not a table or code listing that is merely too wide, not a menu.
     if (e.closest('[data-pv-gal],nav,[role="menu"],pre,table') || e.querySelector('[data-pv-gal]') || e.matches('pre,table,textarea')) continue;
     if (e.querySelectorAll(':scope > *, :scope > * > *').length < 2) continue;
+    if (one) { if (lows.length < 2) lows.push(e); continue; }
     e.setAttribute('data-pv-scq', boxes.length); boxes.push(e); e.__pvScq0 = e.scrollLeft;
     if (boxes.length >= max) break;
   }
+  for (const e of lows) { e.setAttribute('data-pv-scq', boxes.length); boxes.push(e); e.__pvScq0 = e.scrollLeft; }
   const HINT = /next|prev(?!iew)|forward|back|right|left|arrow|chevron|slider|carousel|scroll/i;
   // A button with nothing in its own name can still say what it is: by the only words it holds ("Next", "Previous",
   // for screen readers), or by the theme's own element it sits in alone (<carousel-next-button><button class=
@@ -121,7 +128,7 @@ export async function pressArrows(page, autos = [], fromStart = false) {
       if (best < 0) return false;
       const e = boxes[best], dx = x1[best] - x0[best];
       if (sign && Math.sign(dx) !== sign) { put(e, x0[best]); return false; }
-      found.push({ box: best, button: +b.getAttribute('data-pv-scb'), dx: Math.round(dx * 10) / 10, w: e.clientWidth, step: Math.round(stepOf(e) * 10) / 10, end: e.scrollLeft >= e.scrollWidth - e.clientWidth - 2 || e.scrollLeft <= 1 });
+      found.push({ box: best, button: +b.getAttribute('data-pv-scb'), name: `${b.getAttribute('class') || ''} ${b.getAttribute('aria-label') || ''}`.slice(0, 200), ...(getComputedStyle(e).direction === 'rtl' ? { rtl: 1 } : {}), dx: Math.round(dx * 10) / 10, w: e.clientWidth, step: Math.round(stepOf(e) * 10) / 10, end: e.scrollLeft >= e.scrollWidth - e.clientWidth - 2 || e.scrollLeft <= 1 });
       return true;
     };
     try {
@@ -184,6 +191,23 @@ export function pressSize({ dx, w, step, end }) {
   return 'f:' + Math.round((dx / (w || 1)) * 1000) / 1000;
 }
 
+// An arrow its own name calls "next" that took the row back, or a "previous" that took it on, went round the row's end:
+// a row of two messages turning by its own timer stood on its second as "next" was pressed. Both of Steeltown Garage's
+// announcement arrows were saved as one step back, and on the first message neither did anything in the copy (phone,
+// 2026-12-28; on the desktop both as one step on). Such an arrow goes the way it says, by as much as the row's other
+// one or by one item, and the row goes round. Other platforms. PRESERVE_OFF=arrowSides
+export function sidesByName(marks) {
+  if (!otherPlatform() || ruleOff('arrowSides')) return marks;
+  const side = (m) => { const n = /(^|[^a-z])next/i.test(m.name || ''), p = /(^|[^a-z])prev(?!iew)/i.test(m.name || ''); return m.rtl || n === p ? 0 : n ? 1 : -1; };
+  const v = (m) => parseFloat(String(m.by).split(':')[1]) || 0;
+  return marks.map((m) => {
+    const d = side(m); if (!d || Math.sign(v(m)) !== -d) return m;
+    const mate = marks.find((o) => o !== m && o.box === m.box && side(o) && Math.sign(v(o)) === side(o));
+    const [kind, by] = mate ? [String(mate.by).split(':')[0], Math.abs(v(mate))] : [m.step ? 'n' : 'f', 1];
+    return { ...m, by: `${kind}:${d * by}`, loop: true };
+  });
+}
+
 // Marketing pop-ups (the copy drops them) are out of the way of the presses and the mouse drag while the rows are tried,
 // the way they are for the slideshow swipe tests (capture.mjs recordGalleries) and the recorded presses (interact.mjs):
 // a sign-up pop-up already marked as one still covered the whole window on Cranks & Coffee, Weingut Fuerst and
@@ -217,7 +241,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
   const res = { boxes: 0, arrows: 0, drag: 0, auto: 0 };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   try {
-    const n = await page.evaluate(findScrollers, [max, otherPlatform() && !ruleOff('arrowNames')]);
+    const n = await page.evaluate(findScrollers, [max, otherPlatform() && !ruleOff('arrowNames'), otherPlatform() && !ruleOff('lowRows')]);
     res.boxes = n.boxes; if (!n.boxes) return res;
     // Moving by themselves: every box watched at once from the top of the page (a hero slideshow), untouched.
     await page.evaluate(() => scrollTo(0, 0)); await sleep(300);
@@ -229,7 +253,10 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
     const more = otherPlatform() && !ruleOff('rowSecondMove');
     if (more) await page.mouse.move(-1, -1).catch(() => {});
     const auto = await page.evaluate(async ([ms, watchHere, moreMs, wrapToo]) => {
-      const boxes = [...document.querySelectorAll('[data-pv-scq]')], t0 = performance.now(), seen = boxes.map(() => []);
+      // (By their numbers, not by where they stand in the page: a low announcement row is numbered after the others and
+      // stands above them, and Steeltown Garage's product row was given the bar's rhythm: the copy moved it on every
+      // eight seconds, the live row never moves; Shopify, 2026-12-28.)
+      const boxes = [...document.querySelectorAll('[data-pv-scq]')].sort((a, b) => a.getAttribute('data-pv-scq') - b.getAttribute('data-pv-scq')), t0 = performance.now(), seen = boxes.map(() => []);
       let last = boxes.map((e) => e.scrollLeft), moving = boxes.map(() => false);
       // How each row's items are named while it rests, for the name of the item it stands on (see "here" below): a
       // site that moves the row on its own timer gives the name by its own count, not by where the row has scrolled.
@@ -343,7 +370,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       }
       return out;
     }, [marked, cur === 2]).catch(() => []);
-    const marks = arrows.map((f) => ({ ...f, by: pressSize(f) }));
+    const marks = sidesByName(arrows.map((f) => ({ ...f, by: pressSize(f) })));
     res.list = await page.evaluate(([marks, drags, autos, curs]) => {
       const out = []; let id = 0;
       const boxes = [...document.querySelectorAll('[data-pv-scq]')];
@@ -370,7 +397,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
 
 // For the check: which arrows scroll a row, on the live page or on the copy. { <part>: presses that moved a row }.
 export async function probeScrollArrows(page, { max = 14 } = {}) {
-  const n = await page.evaluate(findScrollers, [max, otherPlatform() && !ruleOff('arrowNames')]).catch(() => null);
+  const n = await page.evaluate(findScrollers, [max, otherPlatform() && !ruleOff('arrowNames'), otherPlatform() && !ruleOff('lowRows')]).catch(() => null);
   if (!n || !n.boxes || !n.buttons) return {};
   const where = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-pv-scq]')].map((e) => [e.getAttribute('data-pv-scq'), window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'page' }]))).catch(() => ({}));
   const found = await pressArrows(page);

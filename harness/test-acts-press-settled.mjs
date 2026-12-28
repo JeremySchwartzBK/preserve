@@ -25,7 +25,11 @@ const back = `<!doctype html><style>body{margin:0;height:1200px}.play{position:a
 <script>var w=document.querySelector('.win'),n=0;function shut(){if(!w.classList.contains('on'))return;w.classList.remove('on');if(!n++)setTimeout(function(){w.classList.add('on')},MS)}
 ['a','b'].forEach(function(k){document.querySelector('.play-'+k).onclick=function(){w.querySelector('h2').textContent='Review '+k;w.classList.add('on')}});
 w.querySelector('.close').onclick=shut;addEventListener('keydown',function(e){if(e.key==='Escape')shut()});</script>`.replace('MS', '1500');
-const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(/back/.test(q.url) ? back : live); }).listen(0);
+// The third: the window is a small modal one inside a component's own tree (Shopify's account window, Tote Label, 2026-12-27).
+const inside = back.replace(/<div class="win">.*<\/div>/, '<x-acc></x-acc>').replace(/<script>[^]*/, `<script>var h=document.querySelector('x-acc'),n=0;h.attachShadow({mode:'open'}).innerHTML='<dialog style="width:320px;height:240px"><h2>Your account</h2></dialog>';
+var d=h.shadowRoot.querySelector('dialog');['a','b'].forEach(function(k){document.querySelector('.play-'+k).onclick=function(){h.dataset.on=k;document.body.style.background=k==='a'?'#fdd':'#dfd';d.showModal()}});
+d.addEventListener('close',function(){document.body.style.background='';delete h.dataset.on;if(!n++)setTimeout(function(){d.showModal()},1500)});</script>`);
+const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(/back/.test(q.url) ? back : /inside/.test(q.url) ? inside : live); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
 const browser = await launch();
 try {
@@ -42,5 +46,8 @@ try {
   const w1 = await run('', 'back'), w0 = await run('coveredOwnWindow', 'back');
   assert.ok(w1.own >= 1 && w1.clicks === 2, 'a window that came back is closed again, and the card under it is tried: ' + JSON.stringify(w1));
   assert.ok(w0.clicks < 2, 'without the rule the other card is lost: ' + JSON.stringify(w0));
+  const i1 = await run('', 'inside'), i0 = await run('ownWindowInside', 'inside');
+  assert.ok(i1.own >= 1 && i1.clicks === 2, 'so is a small modal one inside a component: ' + JSON.stringify(i1));
+  assert.ok(i0.clicks < 2, 'without the rule the other button is lost: ' + JSON.stringify(i0));
   console.log('acts press settled: ok');
 } finally { await browser.close(); srv.close(); }

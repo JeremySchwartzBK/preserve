@@ -4,7 +4,7 @@
 // Usage: node test-controls-not-arrows.mjs
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
-import { FIND } from './controls.mjs';
+import { FIND, compareControls } from './controls.mjs';
 const b = await launch();
 try {
   const p = await b.newPage({ viewport: { width: 1200, height: 800 } });
@@ -67,5 +67,26 @@ try {
   assert.equal((await v.evaluate(FIND, 0)).filter((c) => c.kind === 'dot').length, 3, 'the row of two dots and the dot with a pointer are controls, the ornament is not');
   await v.setContent(dots); await v.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvLoneDot = 1');
   assert.equal((await v.evaluate(FIND, 0)).filter((c) => c.kind === 'dot').length, 4, 'with the rule off the ornament is pressed as a dot again');
+  // The slides beside the one that shows are named "swiper-slide-prev" and "swiper-slide-next": pictures, not arrows
+  // (Sharge's press logos, 2026-12-27). The row's own arrow still is one. PRESERVE_OFF=slidesNotArrows.
+  const sl = `<!doctype html><body><main><div class="swiper-slide item swiper-slide-prev" style="width:170px;height:54px">A</div>
+    <div class="swiper-slide item swiper-slide-duplicate-next" style="width:170px;height:104px">B</div><div class="swiper-button-next" style="width:40px;height:40px"></div></main></body>`;
+  const y = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  await y.setContent(sl); await y.evaluate('window.BUYX = /add to (cart|bag)|buy now/i');
+  assert.deepEqual((await y.evaluate(FIND, 0)).map((c) => c.kind), ['next'], 'only the arrow is an arrow, not the slides beside the current one');
+  await y.setContent(sl); await y.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvSlideNames = 1');
+  assert.equal((await y.evaluate(FIND, 0)).length, 3, 'with the rule off the two slides are taken for arrows again');
+  // A row that goes to and fro by itself shows one arrow at a time: the other rests, faded away, and is not missing
+  // (Little Big Bikes' press quotes, 2026-12-27). One that is not in the copy at all is. PRESERVE_OFF=arrowResting.
+  const tf = `<!doctype html><body><main><button class="row__btn row__btn--prev" style="width:56px;height:56px;opacity:0" disabled></button><button class="row__btn row__btn--next carousel__arrow" style="width:56px;height:56px"></button></main></body>`.replace('row__btn--prev', 'row__btn--prev carousel__arrow');
+  const z = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  await z.setContent(tf); await z.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvRestToo = 1');
+  assert.deepEqual((await z.evaluate(FIND, 0)).map((c) => c.kind), ['next'], 'the faded arrow is still no control to press');
+  assert.deepEqual((await z.evaluate(() => window.__pvResting)).map((x) => x[1]), ['prev'], 'it is noted as resting');
+  const was = process.env.PRESERVE_PLATFORM; process.env.PRESERVE_PLATFORM = 'shopify';
+  const missing = (resting) => compareControls({ controls: {}, counts: { 'page|s1|prev': 1 }, buy: [] }, { controls: {}, counts: { 'page|s1|next': 1 }, buy: [], ...(resting ? { resting } : {}) }, 'desktop')['control-missing'].length;
+  assert.equal(missing({ 'page|s1|prev': 1 }), 0, 'an arrow at rest beside its other one is not missing');
+  assert.equal(missing(null), 1, 'an arrow the copy does not have is');
+  if (was === undefined) delete process.env.PRESERVE_PLATFORM; else process.env.PRESERVE_PLATFORM = was;
   console.log('ok');
 } finally { await b.close(); }

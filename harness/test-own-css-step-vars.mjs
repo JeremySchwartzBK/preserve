@@ -38,5 +38,29 @@ assert.ok(/margin-top:-84px/.test(off.css), 'the rule off: a step moves the page
 const slim = (css) => (css.match(/:where\(html\[data-pv-spys="slim"\]\)[^{]*\{[^}]*\}/g) || []).join('\n');
 assert.ok(/background/.test(slim(on.css)) && !/margin-top/.test(slim(on.css)), 'once scrolled the bar shrinks and the page stays where it is: ' + slim(on.css));
 assert.ok(/margin-top:-60px/.test(slim(off.css)), 'the rule off: the page moves with the bar, as before: ' + slim(off.css));
+// A row whose step hands its place on in a style variable, while the row itself is only marked "forwards" at every step
+// (Dorina's product rows, 2026-12-27): each step's rule must name the variable, or the last step's place wins.
+const rowStep = (k) => [['row', `--pos: ${k ? -(k * 100 / 3) : 0}%; --cols: 3`, `data-first=${!k}`], ['strip', '', k ? 'data-state=forwards' : ''], ...[0, 1, 2].map((j) => ['card', '', j === k ? '' : 'inert='])];
+const rowGal = JSON.stringify({ id: 0, auto: 0, fin: 1, steps: [0, 1, 2].map(rowStep) }).replace(/"/g, '&quot;');
+const rowPage = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}.row{overflow:hidden;width:300px}.strip{display:flex;width:900px;transform:translateX(var(--pos))}
+.strip[data-state]{transition:transform .1s;transform:translateX(var(--pos))}.card{width:300px;height:200px;background:#246}</style></head><body>
+<div class="row" data-first="true" style="--pos: 0%; --cols: 3" data-pv-gal="${rowGal}" data-pv-gi="0"><div class="strip" data-pv-gi="1">${[0, 1, 2].map((j) => `<div class="card" data-pv-gi="${j + 2}"${j ? ' inert' : ''}>card ${j}</div>`).join('')}</div></div>
+<button data-pv-gal-next="0">next</button><div style="height:1500px"></div>${GALLERY_SCRIPT}</body></html>`;
+const { launch } = await import('./lib.mjs');
+const browser = await launch();
+for (const off of [false, true]) {
+  if (off) process.env.PRESERVE_OFF = 'stepVarsKept'; else delete process.env.PRESERVE_OFF;
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pvstepr-')); fs.mkdirSync(path.join(stage, 'a'));
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), rowPage);
+  await ownCss(stage);
+  const p = await browser.newPage(); await p.goto('file://' + path.join(stage, 'desktop.html')); await p.waitForTimeout(300);
+  const at = []; for (let i = 0; i < 2; i++) { await p.click('button'); await p.waitForTimeout(900); at.push(await p.evaluate(() => Math.round(document.querySelector('[data-pv-gi="1"]').getBoundingClientRect().left))); }
+  await p.close();
+  if (off) assert.notDeepEqual(at, [-300, -600], 'the rule off: a press goes to the wrong place, as before'); else assert.deepEqual(at, [-300, -600], 'each press moves the row on by one card');
+}
+delete process.env.PRESERVE_OFF; await browser.close();
+const { asStepVar } = await import('./own-css.mjs');
+assert.equal(asStepVar('translate(-33.33333333%)', [['g', '--pos', '-33.33333333333333%'], ['g', '--h', '467px']]), 'translate(var(--pos))');
+assert.equal(asStepVar('0px 467px', [['g', '--a', '467px'], ['g', '--b', '467px']]), '0px 467px', 'two variables hold it: left as it is');
 console.log('own css step vars: ok');
 process.exit(0);

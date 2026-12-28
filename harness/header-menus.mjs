@@ -1,0 +1,49 @@
+// The desktop header's own menus, hovered item by item on both pages. A store's header can hold six menus that open under
+// the pointer, and nothing in the check looked at them unless they were Squarespace's: ten Shopify copies passed with at
+// least one that opened nothing (Cranks and Coffee, Girlfriend, Tote Label, found by trying them by hand, 2026-12-27).
+// Platforms other than Squarespace, desktop only. PRESERVE_OFF=headerMenuCheck
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const MAX_ITEMS = 12;
+// At least this many of the 42 looked-at points must be newly covered on the live page before it counts as a menu.
+export const MENU_POINTS = 2;
+
+// { words of the item: points of the window that a part of the header newly covers while it is hovered }
+export async function probeHeaderMenus(page) {
+  await page.evaluate(() => scrollTo(0, 0)); await page.mouse.move(700, 885); await sleep(900);
+  const items = await page.evaluate((max) => {
+    const out = [], said = new Set();
+    for (const e of document.querySelectorAll('header a,header button,header summary,header span,header li,[class*="header" i] a,[class*="header" i] summary,[class*="header" i] button,nav a')) {
+      const t = (e.innerText || '').trim().replace(/\s+/g, ' ').toLowerCase(), r = e.getBoundingClientRect();
+      if (!t || t.length > 26 || said.has(t) || r.width < 8 || r.height < 6 || r.top < 0 || r.top > 210) continue;
+      if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const x = r.left + r.width / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y);
+      if (!hit || !(hit === e || e.contains(hit) || hit.contains(e))) continue;
+      said.add(t); out.push([t, x, y]); if (out.length >= max) break;
+    }
+    return out;
+  }, MAX_ITEMS);
+  // What lies on each point of a grid under the header, and whether that is a part of a header or a menu.
+  const grid = () => page.evaluate(() => {
+    const ids = (window.__pvHmIds ||= new WeakMap()), out = [];
+    const ofHeader = (e) => { for (let q = e; q && q !== document.body && q !== document.documentElement; q = q.parentElement) if (q.tagName !== 'MAIN' && q.matches('header,nav,[class*="mega" i],[class*="dropdown" i],[class*="submenu" i],[id*="header" i],[class*="section-header" i],[class*="site-header" i]')) return true; return false; };
+    for (const fx of [0.06, 0.2, 0.35, 0.5, 0.65, 0.8, 0.94]) for (const y of [150, 210, 270, 340, 430, 540]) {
+      const e = document.elementFromPoint(innerWidth * fx, y);
+      if (e && !ids.has(e)) ids.set(e, (window.__pvHmN = (window.__pvHmN || 0) + 1));
+      out.push([e ? ids.get(e) : 0, !!e && ofHeader(e)]);
+    }
+    return out;
+  });
+  const rest = await grid(), out = {};
+  for (const [t, x, y] of items) {
+    await page.mouse.move(700, 885); await sleep(350);
+    await page.mouse.move(x, y, { steps: 5 }); await sleep(800);
+    out[t] = (await grid()).filter((v, k) => v[0] !== rest[k][0] && v[1] && !rest[k][1]).length;
+  }
+  await page.mouse.move(700, 885); await sleep(350);
+  return out;
+}
+
+// The items whose menu opens on the live page and shows nothing in the copy. An item the copy doesn't have is not judged here.
+export function lostHeaderMenus(live, copy) {
+  return Object.entries(live || {}).filter(([t, n]) => n >= MENU_POINTS && copy?.[t] === 0).map(([t]) => t);
+}

@@ -27,5 +27,35 @@ try {
   assert.ok(/transform/.test(await run(5000, 'autoGalleryOwn') || ''), 'without the rule its place is written down as following the window (the old behaviour)');
   assert.ok(/transform/.test(await run(0) || ''), 'a slideshow that only moves when pressed keeps its width table');
   delete process.env.PRESERVE_OFF;
+  // Photos a layout script glides to their new places when the window changes (Masonry: a tenth of a second, then
+  // 0.4 s; Outpace's collage, 2026-12-27): each is read once it has arrived, and its place follows the window.
+  const GLIDE = `<!doctype html><body style="margin:0"><style>#m{position:relative;height:300px}.i{position:absolute;top:0;width:25%;height:200px;background:#246}</style><div id="m">${[0, 1, 2, 3].map((i) => `<div class="i" style="position:absolute;left:0px;top:0px"></div>`).join('')}</div>
+<script>var I=[].slice.call(document.querySelectorAll('.i')),t;function lay(first){var w=innerWidth/4;I.forEach(function(e,i){var x0=e.offsetLeft,x=Math.round(w*i);if(first||x===x0){e.style.left=x+'px';return}
+e.style.transitionProperty='transform';e.style.transitionDuration='.4s';e.style.left=x+'px';e.style.transform='translate3d('+(x0-x)+'px,0,0)';e.offsetWidth;e.style.transitionProperty='none';e.offsetWidth;e.style.transitionProperty='transform';e.style.transform='';
+e.ontransitionend=function(){e.style.transitionProperty='';e.style.transitionDuration=''}})}lay(true);addEventListener('resize',function(){clearTimeout(t);t=setTimeout(lay,100)})</script></body>`;
+  const collage = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } }); await pg.setContent(GLIDE); await widthSizes(pg, 'desktop'); delete process.env.PRESERVE_OFF;
+    const r = await pg.evaluate(() => [...document.querySelectorAll('.i')].map((e) => JSON.parse(e.getAttribute('data-pv-ws') || '{}'))); await pg.close(); return r;
+  };
+  const moved = await collage();
+  assert.deepEqual(moved[1].left, [[1024, '256px'], [2560, '640px']], 'the second photo stands a quarter of the window along: ' + JSON.stringify(moved[1]));
+  assert.ok(!moved.some((o) => 'transition-property' in o), 'and nothing of the glide itself is written down');
+  assert.ok((await collage('widthsWaitGlide')).some((o) => 'transition-property' in o), 'with the rule off the glide is, as before');
+  // A Swiper slideshow that plays by itself: which slide is shown is its turn's, a slide's width is the window's
+  // (Bumbede, 2026-12-27).
+  const SW = `<!doctype html><body style="margin:0"><div id="b" class="swiper-initialized"><div class="swiper-wrapper" style="transform:translate3d(0px,0px,0px)"><div id="s" style="height:200px;width:1440px;opacity:1">One</div></div></div>
+<script>var b=document.getElementById('b');b.swiper=SWIPER;var n=0;addEventListener('resize',function(){var e=document.getElementById('s');e.style.width=innerWidth+'px';e.style.opacity=innerWidth===1440?1:0})</script></body>`;
+  const OWN = '{params:{autoplay:{delay:5000}},autoplay:{running:true}}', THEME = '{params:{autoplay:{enabled:false}}};b.__pvSwSelf=6200;({})';
+  const slide = async (off, sw = OWN) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } }); await pg.setContent(SW.replace('SWIPER', sw)); await widthSizes(pg, 'desktop'); delete process.env.PRESERVE_OFF;
+    const r = await pg.evaluate(() => JSON.parse(document.getElementById('s').getAttribute('data-pv-ws') || '{}')); await pg.close(); return r;
+  };
+  const [on, was] = [await slide(), await slide('swiperTurnsNotWidths')];
+  assert.ok(on.width && !on.opacity, "a slide's width is kept and whether it is shown is not: " + JSON.stringify(on));
+  const theme = await slide('', THEME);
+  assert.ok(theme.width && !theme.opacity, 'the same for one the theme turns on its own timer: ' + JSON.stringify(theme));
+  assert.ok(was.opacity, 'with the rule off it is, as before');
   console.log('width auto gallery: ok');
 } finally { await browser.close(); }

@@ -45,5 +45,37 @@ var shut=function(){w.hidden=true;q.setAttribute('aria-expanded','false')};x.add
   const held = await shop(), loose = await shop('lateStylesHeld');
   assert.deepEqual(held, { late: 1, page: 'rgb(255, 219, 0) 0px', inside: 'rgb(255, 42, 0) 3px' }, 'the window keeps its look, the page keeps its own: ' + JSON.stringify(held));
   assert.equal(loose.page, 'rgb(255, 42, 0) 3px', 'the rule off: the page is recoloured, as before: ' + JSON.stringify(loose));
+  // Of several panels the one open at rest is open when the page is saved (Sharge's, 2026-12-27): here the pointer's
+  // leaving shuts them all, late.
+  const PANELS = `<!doctype html><style>body{margin:0;height:900px}#r div{height:60px;margin:10px 100px;background:#eee}#r div[aria-current=true]{height:140px;background:#9cf}</style><div id="r"><div aria-current="true">A</div><div>B</div><div>C</div></div>
+<script>var P=[].slice.call(document.querySelectorAll('#r div'));function on(k){P.forEach(function(p,i){if(i===k)p.setAttribute('aria-current','true');else p.removeAttribute('aria-current')})}
+P.forEach(function(p,i){p.addEventListener('mouseenter',function(){on(i)});p.addEventListener('mouseleave',function(){on(-1)})});
+//# sourceURL=https://theme.example/panels.js
+</script>`;
+  const panels = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.desktop.context }); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.setContent(PANELS); await sleep(300);
+    await recordInteractions(page, 'desktop'); delete process.env.PRESERVE_OFF;
+    const open = await page.evaluate(() => [...document.querySelectorAll('#r div')].map((e) => e.getAttribute('aria-current'))); await ctx.close(); return open;
+  };
+  assert.deepEqual(await panels(), ['true', null, null], 'the first panel is open again');
+  // (Switched off with it: the rule that reads such a row as a set, which leaves the open panel alone.)
+  assert.deepEqual(await panels('currentAtRest,pointedRows'), [null, null, null], 'the rule off: none is, as before');
+  // A quantity goes back to one, and the price the store writes from it with it (United Boxing, 2026-12-27).
+  const BAG = `<!doctype html><style>body{margin:0;height:900px}button{width:44px;height:44px;margin:40px 0}</style><button type="button" id="m">-</button><input id="q" type="number" name="quantity" value="1"><button type="button" id="p">+</button><p>Add to cart <b id="price">$175.00</b></p>
+<script>var q=document.getElementById('q'),w=function(){document.getElementById('price').textContent='$'+(175*q.value).toFixed(2)};q.addEventListener('change',w);
+document.getElementById('m').addEventListener('click',function(){q.value=Math.max(1,q.value-1);q.dispatchEvent(new Event('change'))});document.getElementById('p').addEventListener('click',function(){q.value=+q.value+1;q.dispatchEvent(new Event('change'))});
+//# sourceURL=https://theme.example/bag.js
+</script>`;
+  const bag = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.desktop.context }); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.setContent(BAG); await sleep(300);
+    await recordInteractions(page, 'desktop'); delete process.env.PRESERVE_OFF;
+    const at = await page.evaluate(() => document.getElementById('q').value + ' ' + document.getElementById('price').textContent); await ctx.close(); return at;
+  };
+  assert.equal(await bag(), '1 $175.00', 'one bag at its price');
+  assert.notEqual(await bag('numbersBack'), '1 $175.00', 'the rule off: more than one, as before');
   console.log('acts at rest: ok');
 } finally { await b.close(); }

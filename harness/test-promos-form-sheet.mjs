@@ -29,5 +29,23 @@ assert.deepEqual(await page(sheet('info', '<h2>Our hours</h2><p>8:30 to 5</p>' +
 assert.deepEqual(await page(sheet('chat', form)), [], 'a form with no way to close it');
 assert.deepEqual(await page(sheet('find', '<input type="search" placeholder="Search">' + close)), [], 'a search panel');
 assert.deepEqual(await page(sheet('chat', form + close), { sqs: true }), [], 'a Squarespace page is left as it was');
+// "You seem to be in another country, go to our other site?" (Premiata, 2026-12-28): the addresses decide, not the words.
+{
+  const at = async (bar, { off = false, sqs = false } = {}) => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><style>body{margin:0}</style>${sqs ? '<div class="sqs-layout"></div>' : ''}<div id="ask" style="position:fixed;top:0;left:0;right:0;height:60px;background:#eee">${bar}</div><main>${'<p>Story</p>'.repeat(90)}</main>` }));
+    await p.goto('https://www.brandname.eu/');
+    if (off) await p.evaluate(() => { window.__pvNoSisterStore = 1; });
+    if (sqs) await p.evaluate(() => { window.Static = { SQUARESPACE_CONTEXT: {} }; });
+    await p.evaluate(markPromos); const n = await p.evaluate(() => document.querySelectorAll('#ask[data-preserve-promo]').length); await p.close(); return n;
+  };
+  const no = '<button>No, grazie</button>';
+  assert.equal(await at(`<span>Vuoi passare a brandname.us?</span><a href="https://brandname.us/">Sì</a>${no}`), 1, 'the bar that offers the sister store is dropped');
+  assert.equal(await at(`<span>Vuoi passare?</span><a href="https://brandname.us/">Sì</a>${no}`, { off: true }), 0, 'with the switch off it stays');
+  assert.equal(await at(`<span>Vuoi passare?</span><a href="https://brandname.us/">Sì</a>${no}`, { sqs: true }), 0, 'a Squarespace page is as before');
+  assert.equal(await at('<span>Our American shop</span><a href="https://brandname.us/">US</a>'), 0, 'a link with nothing to answer stays');
+  assert.equal(await at(`<span>Read us</span><a href="https://elsewhere.us/">Blog</a>${no}`), 0, 'a link to another name stays');
+  assert.equal(await at(`<a href="/">Brandname</a><a href="https://brandname.us/">US</a>${no}`), 0, 'a header with the logo linked home stays');
+}
 await browser.close();
 console.log('form sheets: ok');
