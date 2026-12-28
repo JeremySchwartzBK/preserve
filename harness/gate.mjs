@@ -3,10 +3,11 @@
 //   ship-with-note  only known limitations that known-limitations.md marks "Ship with note" (the note names them)
 //   fail            any failed visual/content check, any "Fail" limitation, or anything we can't account for
 // There is no "close enough" score: every threshold below guards one specific kind of breakage.
+import { deadRows } from './menu-levels.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, menuLostLinks, menuMisplaced, countBrokenImages } from './check.mjs';
+import { check, diffPct, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, probeMenuRow, menuLostLinks, menuMisplaced, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
@@ -109,6 +110,7 @@ const BEHAVIOR_TEXT = {
   'section-backdrop-differs': 'a section has a different background colour than on the live page',
   'top-bar-not-held': 'a bar that stays at the top of the window as the live page scrolls goes away with the page here',
   'dropdown-broken': 'a header menu that opens on the live page doesn\u2019t open',
+  'menu-row-dead': 'a row of the opened phone menu opens more on the live page, and nothing here',
   'top-bar-missing': 'the header shows as the live page opens, and not here',
   'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
   'top-bar-stays': 'a bar stays at the top of the window as the page scrolls down here, and goes away on the live page',
@@ -483,6 +485,19 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           const off = menuMisplaced(again[1]?.at, again[0]?.at);
           if (off.length) { info.phoneMenu.misplaced = off.slice(0, 6); fail('phone-menu-broken', L(`the menu opens with its links out of place (${off.slice(0, 3).join(', ')})`)); }
         }
+      }
+      // …and its rows open what they open there: two of those that hold more are pressed on the live page, then the same
+      // ones here. No copy of 11 Shopify stores opened them, and the check passed every one (2026-12-28). A row that
+      // opens nothing here is pressed a second time before it holds. PRESERVE_OFF=menuRowsOpen
+      if (prof === 'mobile' && otherPlatform() && !ruleOff('menuRowsOpen') && info.phoneMenu?.copy !== 'fail') {
+        const side = (u, rows) => withBrowser((b) => Promise.all(rows.map((r) => probeMenuRow(b, u, r)))).catch(() => []);
+        const live = await side(url, [0, 1]), want = live.filter((r) => r.state === 'pressed' && r.opened >= 2).map((r) => r.name);
+        if (want.length) {
+          const copy = await side(`${base}/${id}/mobile`, want); let dead = deadRows(live, copy);
+          if (dead.length) dead = deadRows(live.filter((r) => dead.includes(r.name)), await side(`${base}/${id}/mobile`, dead));
+          info.menuRows = { live, copy, dead };
+          if (dead.length) fail('menu-row-dead', L(`in the opened menu, \u201c${dead[0]}\u201d opens more on the live page and nothing here`));
+        } else info.menuRows = { live };
       }
       if (c.dropdown === 'fail') fail('dropdown-broken', L('folder dropdown does not open'));
       if (c.replicaNotice === 'fail') fail('replica-notice-missing', L('a link navigated away instead of showing the preview notice'));

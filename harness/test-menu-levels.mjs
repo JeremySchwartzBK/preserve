@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
-import { recordMenuLevels } from './menu-levels.mjs';
+import { recordMenuLevels, pressMenuRow, deadRows } from './menu-levels.mjs';
 import { ownCss } from './own-css.mjs';
 import { ACT_SCRIPT } from './build.mjs';
 import { launch, PROFILES } from './lib.mjs';
@@ -63,5 +63,11 @@ try {
   assert.equal(await tap('Back'), main);
   await tap('Women'); assert.equal(await tap('='), '', 'the menu shuts');
   assert.equal(await tap('='), main, 'and opens again on its first level');
+  // The check: rows that open more on the live page and nothing in a copy without the levels.
+  const side = async (file, row) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + file); return pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, row); };
+  fs.writeFileSync(f, page(code)); fs.writeFileSync(path.join(dir, 'without.html'), page(ACT_SCRIPT));
+  const live = [await side(f, 0), await side(f, 1)]; assert.deepEqual(live.map((r) => [r.name, r.opened >= 2]), [['women', true], ['help', true]]);
+  assert.deepEqual(deadRows(live, [await side(path.join(dir, 'mobile.html'), 'women'), await side(path.join(dir, 'mobile.html'), 'help')]), []);
+  assert.deepEqual(deadRows(live, [await side(path.join(dir, 'without.html'), 'women'), await side(path.join(dir, 'without.html'), 'help')]), ['women', 'help']);
   console.log('ok');
 } finally { await b.close(); }

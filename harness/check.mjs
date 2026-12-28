@@ -1,5 +1,6 @@
 // Checks what works and what breaks on a page: errors, overlays, images, scroll animations, menus,
 // galleries, the replica notice, and pixel difference against the original.
+import { pressMenuRow } from './menu-levels.mjs';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
@@ -1165,6 +1166,18 @@ export async function probePhoneMenu(browser, url, { list = false, shot = null }
     const r = await tapPhoneMenu(page, list);
     if (shot) { await sleep(700); await page.screenshot({ path: shot }).catch(() => {}); }
     return list ? { state: r.state, items: r.items, at: r.at && r.items && Object.fromEntries(r.items.filter((t) => r.at[t]).map((t) => [t, r.at[t]])) } : r.state;
+  } catch (e) { return { error: String(e.message).split('\n')[0] }; }
+  finally { await ctx.close(); }
+}
+
+// One row of the opened phone menu pressed (menu-levels.mjs pressMenuRow), on a page of its own.
+export async function probeMenuRow(browser, url, row) {
+  const ctx = await browser.newContext({ ...PROFILES.mobile.context, ignoreHTTPSErrors: true }), page = await ctx.newPage();
+  try {
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 60000 });
+    await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {}); await sleep(2000);
+    await page.evaluate(markPromos).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
+    return await pressMenuRow(page, async () => (await tapPhoneMenu(page)).state === 'pass', row);
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
   finally { await ctx.close(); }
 }

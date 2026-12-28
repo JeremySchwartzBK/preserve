@@ -174,3 +174,29 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   out.ms = Date.now() - t0;
   return out;
 }
+
+// The check's side: with the phone menu open, one of its rows that hold more is pressed, and what new controls show is
+// counted. `row` is a number (that row, counted from the top) or the name of the row the other side pressed.
+// Read by gate.mjs on the live page first, then on the copy for the rows that open more there.
+export async function pressMenuRow(page, openMenu, row = 0) {
+  await page.evaluate(LEVELS_INIT);
+  const before = await page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
+  if (!(await openMenu())) return { state: 'shut' };
+  await sleep(900);
+  const r = await page.evaluate(([before, row]) => {
+    const L = window.__pvLv, had = new Set(before), open = L.now().filter(([k]) => !had.has(k) && !L.els.get(k).closest('main,#main,#MainContent,[role=main]')).map((x) => x[0]);
+    // A row's name: its own words, else those of the line it stands on (a bare arrow beside "Women").
+    const name = (k) => { let e = L.els.get(k), t = ''; for (let i = 0; e && i < 4 && !t; i++, e = e.parentElement) t = (e.innerText || '').trim().split('\n')[0]; return t.replace(/\s+/g, ' ').slice(0, 40).toLowerCase(); };
+    // (A line with a link and an arrow of the same name is one row: its button, not its link.)
+    const btn = (k) => (L.els.get(k).matches('button,summary,[role=button]') ? 1 : 0), all = L.rows(open).map((k) => [k, name(k)]).filter((x) => x[1]);
+    const rows = [...new Set(all.map((x) => x[1]))].map((n) => all.filter((x) => x[1] === n).sort((a, b) => btn(b[0]) - btn(a[0]))[0]), hit = typeof row === 'number' ? rows[row] : rows.find((x) => x[1] === row);
+    if (!hit) return { rows: rows.length }; const p = L.bring(hit[0]); return { rows: rows.length, name: hit[1], p, id: hit[0], was: L.now().map((x) => x[0]) };
+  }, [before, row]);
+  if (!r.p) return { state: r.name ? 'covered' : 'no row', rows: r.rows, name: r.name };
+  const shows = (was) => page.evaluate((was) => { const s = new Set(was); return window.__pvLv.now().filter((x) => !s.has(x[0]) && x[1] && !window.__pvLv.els.get(x[0]).closest('main,#main,#MainContent,[role=main]')).length; }, was);
+  await page.touchscreen.tap(r.p[0], r.p[1]); await sleep(1200);
+  return { state: 'pressed', rows: r.rows, name: r.name, opened: await shows(r.was) };
+}
+
+// Rows that open at least two more controls on the live page and none in the copy.
+export const deadRows = (live, copy) => (live || []).filter((l) => l.state === 'pressed' && l.opened >= 2).filter((l) => { const c = (copy || []).find((x) => x.name === l.name); return !!c && c.state === 'pressed' && c.opened === 0; }).map((l) => l.name);

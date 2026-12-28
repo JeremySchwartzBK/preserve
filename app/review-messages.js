@@ -37,6 +37,7 @@ export const SPOT_MESSAGES = {
   'part-cut-off': (n) => `The ${n} runs off the edge of the screen here, but fits on your site.`,
   'broken-images': () => 'The image is missing here, but shows on your site.',
   'blank-images': () => 'The image is blank here, but shows on your site.',
+  'menu-row-dead': () => 'Part of the opened menu does nothing here, but opens more on your site.',
   'phone-menu-broken': () => 'The menu doesn’t open here, but opens on your site.',
   'dropdown-broken': () => 'The dropdown menu doesn’t open here, but opens on your site.',
   'gallery-does-not-advance': () => 'The gallery’s arrows don’t move it here, but do on your site.',
