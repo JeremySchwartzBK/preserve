@@ -85,8 +85,8 @@ export function findScrollers(arg) {
 // Presses each likely arrow and reads which box moved and how far. Returns [{ box, button, dx, w, step, end }]: dx in
 // pixels, w the box's width, step the distance from one item to the next (0 when unknown), end when the press
 // reached the row's end (so dx may be shorter than a full press). Every box is put back where it was.
-export async function pressArrows(page, autos = [], fromStart = false) {
-  return page.evaluate(async ([autos, fromStart]) => {
+export async function pressArrows(page, autos = [], fromStart = false, undoOwn = !ruleOff('arrowOwnUndo')) {
+  return page.evaluate(async ([autos, fromStart, undoOwn]) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id]';
     const boxes = [...document.querySelectorAll('[data-pv-scq]')].sort((a, b) => a.getAttribute('data-pv-scq') - b.getAttribute('data-pv-scq'));
@@ -112,6 +112,10 @@ export async function pressArrows(page, autos = [], fromStart = false) {
     // moving on its own timer a moment later, is not its doing). Read twice in the first moments and given a second
     // look once it rests: a row that goes round (Horizon's product pictures) slides a little way past its start,
     // stands still for a moment, then jumps to its far end.
+    // The boxes' own inline styles and those of the one element each wraps its items in.
+    const ownEls = () => boxes.flatMap((e) => (itemsOf(e) === e ? [e] : [e, itemsOf(e)]));
+    const own = () => JSON.stringify(ownEls().map((e) => e.getAttribute('style') || ''));
+    const ownPut = (was) => { const w = JSON.parse(was); ownEls().forEach((e, i) => { if ((e.getAttribute('style') || '') !== w[i]) { if (w[i]) e.setAttribute('style', w[i]); else e.removeAttribute('style'); } }); };
     const hit = async (b) => {
       const root = b.closest(BLOCK) || document.body;
       const xa = at(); b.click(); await sleep(120); const xm = at(); await sleep(180); const xe = at(); let x1 = await rest();
@@ -123,7 +127,20 @@ export async function pressArrows(page, autos = [], fromStart = false) {
       const x0 = await rest();
       b.scrollIntoView({ block: 'center', inline: 'nearest' }); await sleep(150);
       // One that also moves by itself must answer twice.
+      const own0 = undoOwn ? own() : null;
       let [best, x1] = await hit(b);
+      // No box scrolled, yet a box's own style changed: the arrow belongs to a carousel that the site moves itself
+      // (a transform written on the list), which is the gallery recorder's to walk. The press is undone here, with
+      // the back arrow beside it, so the page is not left a step in: a blog summary carousel was saved on its second
+      // set of cards, where that site's own styles draw none at all (2026-12-28). PRESERVE_OFF=arrowOwnUndo
+      if (best < 0 && own0) {
+        await sleep(700);
+        if (own() !== own0) {
+          const root = b.closest(BLOCK) || document.body, back = [...root.querySelectorAll('*')].filter((x) => x !== b && /prev|back|left/i.test(`${x.getAttribute('class') || ''} ${x.getAttribute('aria-label') || ''}`) && !x.contains(b) && x.getBoundingClientRect().width > 4 && x.getBoundingClientRect().width < 200 && can(x));
+          for (const x of back.slice(0, 4)) { const was = own(); x.click(); await sleep(900); if (own() === own0) break; if (own() !== was) break; }
+          if (own() !== own0) ownPut(own0);
+        }
+      }
       if (best >= 0 && autos.includes(best)) { const first = x1[best] - x0[best]; put(boxes[best], x0[best]); await sleep(150); const [again, x2] = await hit(b); if (again !== best || Math.sign(x2[best] - x0[best]) !== Math.sign(first)) { if (again >= 0) put(boxes[again], x0[again]); return false; } x1 = x2; }
       if (best < 0) return false;
       const e = boxes[best], dx = x1[best] - x0[best];
@@ -179,7 +196,7 @@ export async function pressArrows(page, autos = [], fromStart = false) {
       boxes.forEach((e, i) => { if (Math.abs(e.scrollLeft - home[i]) > 1) put(e, home[i]); });
     }
     return found;
-  }, [autos, fromStart]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [autos, fromStart, undoOwn]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // How far a press moves, in the copy's terms: a whole number of items where it was one, else a part of the box's width.

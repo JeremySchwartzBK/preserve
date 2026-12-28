@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { sleep } from './lib.mjs';
+import { ruleOff } from './rules.mjs';
 
 // Players and maps keep their own handling (a still frame, a picture of the map).
 const SKIP = /youtube\.com|youtube-nocookie|youtu\.be|vimeo\.com|google\.[a-z.]+\/maps|maps\.google|mapbox|openstreetmap|recaptcha|hcaptcha|challenges\.cloudflare|doubleclick|googletagmanager|facebook\.com\/(?:tr|plugins\/video)|instagram\.com|tiktok\.com|spotify\.com|soundcloud\.com/i;
@@ -46,14 +47,16 @@ function markControls() {
 
 // In the frame: what it shows now, as HTML with no scripts, every address made absolute, and the CSS the browser has.
 function serialize(opt) {
-  const abs = (u, b) => { try { return new URL(u, b || location.href).href; } catch { return u; } };
+  // (A frame the page wrote itself has no address of its own, "about:blank": addresses in it are read from the page's.)
+  const here = /^about:/.test(location.href) ? document.baseURI : location.href;
+  const abs = (u, b) => { try { return new URL(u, b || here).href; } catch { return u; } };
   const fixCss = (t, b) => t.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, u) => (/^(data|blob):/i.test(u) ? m : `url('${abs(u, b).replace(/'/g, '%27')}')`));
   let css = '';
   for (const s of document.styleSheets) {
     // A stylesheet from another site (the widget's CDN) can't be read here: marked, and fetched by fillExt.
     let rules; try { rules = s.cssRules; } catch { if (s.href && !s.disabled) css += `/*pv-ext:${encodeURIComponent(s.href)}|${encodeURIComponent((s.media && s.media.mediaText) || '')}*/\n`; continue; }
     if (s.disabled) continue;
-    const txt = fixCss([...rules].map((r) => r.cssText).join('\n'), s.href || location.href);
+    const txt = fixCss([...rules].map((r) => r.cssText).join('\n'), s.href || here);
     const mt = s.media && s.media.mediaText;
     css += (mt && mt !== 'all' ? `@media ${mt}{${txt}}` : txt) + '\n';
   }
@@ -273,7 +276,12 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
       const f = await el.contentFrame();
       if (!f) continue;
       let fu; try { fu = new URL(f.url()); } catch { continue; }
-      if (!/^https?:$/.test(fu.protocol) || fu.origin === new URL(page.url()).origin || SKIP.test(fu.href)) continue;
+      // A frame with no address that the page's own code wrote into (a shop's "buy button" add-on draws its products
+      // in one: two shirts with names and prices stood on the live page, an empty frame in the copy; 60-site test,
+      // 2026-12-27) is saved the same way, where it shows words or pictures. PRESERVE_OFF=framesWritten
+      const written = fu.protocol === 'about:' && !/^https?:/i.test(src) && !ruleOff('framesWritten');
+      if (!written && (!/^https?:$/.test(fu.protocol) || fu.origin === new URL(page.url()).origin || SKIP.test(fu.href))) continue;
+      if (written && !(await f.evaluate(() => (document.body?.innerText || '').trim().length > 0 || document.images.length > 0).catch(() => false))) continue;
       const box0 = await el.boundingBox();
       if (!box0 || box0.width < 8 || box0.height < 8) continue;
       await el.scrollIntoViewIfNeeded().catch(() => {});
@@ -281,8 +289,13 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
       for (let i = 0; i < 16; i++) { if (await f.evaluate(() => (document.body?.innerText || '').trim().length > 0 || document.images.length > 0).catch(() => false)) break; await sleep(500); }
       await sleep(1000);
       if (await f.evaluate(unsavable).catch(() => true)) { why('drawn or played content'); continue; }
-      const controls = await f.evaluate(markControls).catch(() => []);
-      await f.evaluate(markDetails).catch(() => 0);
+      // Nothing is pressed in a frame the page wrote: its code runs in the page itself, so what a press sets off lands
+      // there and not only in the frame. A shop's product, pressed to see its window, left the whole page marked as
+      // under an open window ("shopify-buy-modal-is-active" on <html> and <body>), and the copy was locked to one
+      // screen (2026-12-28). A press there in the copy shows the snapshot note. PRESERVE_OFF=framesWrittenStill
+      const still = written && !ruleOff('framesWrittenStill');
+      const controls = still ? [] : await f.evaluate(markControls).catch(() => []);
+      if (!still) await f.evaluate(markDetails).catch(() => 0);
       await f.evaluate(snapBase);
       const first = await f.evaluate(serialize);
       if (!first.text && !/<img|<svg/i.test(first.body)) { why('nothing drawn'); continue; }
@@ -325,9 +338,9 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
       // A widget that sized its frame to its content (it told the page its height) gets the same: the frame follows the
       // content when the view changes. Otherwise the frame keeps the size the page gave it.
       const autosize = !!box && Math.abs(box.height - first.h) <= 8;
-      fs.writeFileSync(path.join(outDir, 'frames', `${key}.json`), JSON.stringify({ src: fu.origin + fu.pathname, autosize, height: Math.round(box?.height || box0.height), states }));
+      fs.writeFileSync(path.join(outDir, 'frames', `${key}.json`), JSON.stringify({ src: written ? 'written by the page' : fu.origin + fu.pathname, autosize, height: Math.round(box?.height || box0.height), states }));
       await el.evaluate((e, k) => e.setAttribute('data-preserve-frame', k), key);
-      done.push({ src: fu.host, saved: true, key, views: states.filter((s) => s.ov == null).map((s) => s.key), details: details.length, files });
+      done.push({ src: written ? 'written by the page' : fu.host, saved: true, key, views: states.filter((s) => s.ov == null).map((s) => s.key), details: details.length, files });
     } catch (e) {
       why(String(e.message || e).split('\n')[0].slice(0, 120));
     }

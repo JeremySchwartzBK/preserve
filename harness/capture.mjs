@@ -3199,7 +3199,7 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove, sameOut, layoutKept, wordsToo]) => {
+  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove, sameOut, layoutKept, wordsToo, instantOut]) => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0; const made = [];
     window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
@@ -3207,6 +3207,12 @@ export async function markIntros(page) {
       // by an animation its script removes within the first moments; replayed in full, the copy opened on an empty
       // screen for two seconds and then showed everything at once.
       l.a = l.a.filter((x) => !x.cut && !(x.sc && tiedToo && e.hasAttribute('data-pv-scroll') && l.a.some((y) => !y.sc && !y.cut))); if (!l.a.length) continue;
+      // A hold of no length ahead of the real opening (Hadrian's headline words, on a first load: opacity 0 to 0 in
+      // 0 ms, then the fade): it draws nothing over time, but as the first animation its end (unseen) was compared
+      // with the part as it stands (seen), read as "gone on since to another look", and the opening was left out (two
+      // of eight kept; the copy had the words simply there; custom-built sites, round 12, 2026-12-27).
+      // PRESERVE_OFF=introInstantDropped
+      if (instantOut && l.a.length > 1 && l.a.some((x) => !x.pe && x.d > 16)) l.a = l.a.filter((x) => x.pe || x.d > 16);
       if (l.again || (l.againS && !(tiedToo && e.hasAttribute('data-pv-scroll'))) || !e.isConnected || e.hasAttribute('data-pv-reveal') || e.closest('[data-pv-tick], [data-pv-cycle], [data-pv-view]')) continue;
       // A part that also follows the scroll (cards that fly to their places as the page opens and then drift apart
       // as it is scrolled: The Creator Accountant, 2026-12-22; the copy had them simply there). Its own opening plays
@@ -3292,7 +3298,7 @@ export async function markIntros(page) {
       if (late.length && late.length * 3 >= first.length * 2) { const by = m - 150; for (const [e, r] of made) if ((r.st || 0) >= m) { r.st -= by; e.setAttribute('data-pv-reveal', JSON.stringify(r)); } window.__pvIntroShift = by; }
     }
     return n;
-  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove'), !ruleOff('introSameDropped'), otherPlatform() && !ruleOff('openingsLayoutKept'), otherPlatform() && !ruleOff('introSlideWords')]).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove'), !ruleOff('introSameDropped'), otherPlatform() && !ruleOff('openingsLayoutKept'), otherPlatform() && !ruleOff('introSlideWords'), otherPlatform() && !ruleOff('introInstantDropped')]).catch(() => 0);
 }
 // A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
 // button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
@@ -6914,6 +6920,25 @@ export const markSelfHeight = () => {
   return n;
 };
 
+// The same once more just before the page is saved, for a part the site sized again after the width pass: the wall's
+// script lays its pictures out anew as later steps scroll and resize, and wrote 27 of 34 back in pixels. A part that
+// changed along the widths, holds a width in px with no table of its own, and sits (up to three boxes down) in a
+// box whose width does follow the window, takes "100%" where that leaves its size as it is.
+export const wsFullAtSave = () => {
+  let n = 0;
+  const near = (x, y) => Math.abs(x - y) <= 2.5 && Math.abs(x - y) <= Math.max(x, y) * 0.02;
+  const follows = (e) => { try { return 'width' in JSON.parse(e.getAttribute('data-pv-ws') || '{}'); } catch { return false; } };
+  for (const e of document.body.getElementsByTagName('*')) {
+    if (!e.__pvWs || !/^-?[\d.]+px$/.test(e.style.width) || follows(e)) continue;
+    let box = null; for (let q = e.parentElement, up = 0; q && up < 3; q = q.parentElement, up++) if (follows(q)) { box = q; break; }
+    if (!box) continue;
+    const was = e.style.width, pr = e.style.getPropertyPriority('width'), a = e.getBoundingClientRect(); if (a.width < 2 || a.height < 2) continue;
+    e.style.setProperty('width', '100%', pr); const b = e.getBoundingClientRect();
+    if (near(a.width, b.width) && near(a.height, b.height)) n++; else e.style.setProperty('width', was, pr);
+  }
+  return n;
+};
+
 export async function widthSizes(page, prof) {
   const vp = page.viewportSize(); if (!vp) return 0;
   const W = vp.width, H = vp.height;
@@ -6985,7 +7010,7 @@ export async function widthSizes(page, prof) {
     // window from those that were simply somewhere else each time (a slideshow going on to its next slide).
     for (const w of [widths[0], widths[widths.length - 3] || widths[widths.length - 1]]) again[w] = await at(w);
   } finally { await page.setViewportSize({ width: W, height: H }).catch(() => {}); await sleep(900); if (auto) await toldAgain(); s1 = await snap().catch(() => ({})); C0 = await bases(); await page.evaluate((y) => { if (Math.abs(scrollY - y) > 2) scrollTo(0, y); }, y0).catch(() => {}); }
-  const tables = {}, fixed = {}; let n = 0, moving = 0, notBack = 0, classes = 0;
+  const tables = {}, fixed = {}, tryFull = []; let n = 0, moving = 0, notBack = 0, classes = 0;
   if (process.env.PV_DEBUG_WS) console.log('ws parts seen', Object.keys(s0).length, 'svg d', Object.values(s0).filter((o) => o['@d']).length, 'widths', Object.keys(S).join(' '));
   // Every part and property seen at any width: one the page writes only at some widths (a card that starts a new row
   // at two across and not at three) reads '' where it is not written, and the copy takes it off there.
@@ -7025,10 +7050,22 @@ export async function widthSizes(page, prof) {
       // any width, and is what the saved page gets. Anything else that jumps about is left as saved.
       const forms = {}; for (const r of rows) (forms[wsShape(r[1])] ||= new Set()).add(r[1]);
       const steady = Object.keys(forms).length > 1 && Object.values(forms).find((f) => f.size === 1 && [...f][0] !== '' && rows.filter((r) => f.has(r[1])).length >= rows.length / 3);
-      if (steady) (fixed[id] ||= {})[p] = [...steady][0]; else { notBack++; if (process.env.PV_DEBUG_WS) console.log('jumpy', id, p, JSON.stringify(T).slice(0, 400)); }
+      // (Seen at fewer widths than that, a form in per cent is tried on the part itself, below: wsFullMeasured.)
+      const pct = !steady && Object.keys(forms).length > 1 ? Object.values(forms).find((f) => f.size === 1 && /^\d+(\.\d+)?%$/.test([...f][0])) : null;
+      if (steady) (fixed[id] ||= {})[p] = [...steady][0]; else { notBack++; if (pct && /^(width|height)$/.test(p)) tryFull.push([id, p, [...pct][0]]); if (process.env.PV_DEBUG_WS) console.log('jumpy', id, p, JSON.stringify(T).slice(0, 400)); }
       continue;
     }
     (tables[id] ||= {})[p] = T; n++;
+  }
+  // A size the page wrote in per cent at only a width or two and in pixels at the rest, in no order, was left as
+  // saved: a wall of pictures whose boxes follow the window kept some pictures at the 425 px they were given at the
+  // capture width, in boxes 302 to 754 px wide (60-site test, Jeremy's review, 2026-12-27). The per cent form is
+  // tried on the part as it stands: where the part keeps its size to within 2.5 px (the page's own two forms differ by
+  // a pixel or two of rounding) and 2 per cent, the two forms say the same
+  // thing, and the saved page gets the one that is right at any width. PRESERVE_OFF=wsFullMeasured
+  if (tryFull.length && !ruleOff('wsFullMeasured')) {
+    const same = await page.evaluate((L) => { const by = {}; for (const e of document.body.getElementsByTagName('*')) if (e.__pvWs) by[e.__pvWs] = e; return L.map(([id, p, v]) => { const e = by[id]; if (!e || !e.isConnected) return false; const was = e.style.getPropertyValue(p), pr = e.style.getPropertyPriority(p), a = e.getBoundingClientRect(); if (a.width < 2 || a.height < 2) return false; e.style.setProperty(p, v, pr); const b = e.getBoundingClientRect(); e.style.setProperty(p, was, pr); const near = (x, y) => Math.abs(x - y) <= 2.5 && Math.abs(x - y) <= Math.max(x, y) * 0.02; return near(a.width, b.width) && near(a.height, b.height); }); }, tryFull).catch(() => []);
+    tryFull.forEach(([id, p, v], i) => { if (same[i]) { (fixed[id] ||= {})[p] = v; notBack--; } });
   }
   // The tour leaves no trace: a size that is not as it stood before it, and got no table, is put back (a slideshow
   // sizes its hidden slides only when it shows them, so they kept the last width's size: 565 px pictures saved for a
@@ -8283,6 +8320,7 @@ export async function capture(url, outDir) {
     await page.evaluate(fitShapes).catch(() => 0);
     if (!ruleOff('textShapes')) { const ts = await page.evaluate(restoreTextShapes).catch(() => 0); if (ts) (info.textShapes ||= {})[prof] = ts; }
     if (!ruleOff('selfHeightOffsets')) { const sh = await page.evaluate(markSelfHeight).catch(() => 0); if (sh) (info.selfHeight ||= {})[prof] = sh; }
+    if (!ruleOff('wsFullMeasured')) { const wf = await page.evaluate(wsFullAtSave).catch(() => 0); if (wf) (info.wsFull ||= {})[prof] = wf; }
     if (otherPlatform() && !ruleOff('waitingPictures')) { const wp = await loadWaitingPictures(page); if (wp.asked || wp.error) (info.waitingPictures ||= {})[prof] = wp; }
     const yEnd = await page.evaluate((y) => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); const was = scrollY; if (Math.abs(was - y) > 2) scrollTo(0, y); return was; }, yStart).catch(() => yStart);
     if (Math.abs(yEnd - yStart) > 2) { info.errors.push(`${prof}: the page had scrolled itself to ${Math.round(yEnd)} during capture; put back`); await sleep(800); }

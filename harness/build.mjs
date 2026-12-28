@@ -2046,6 +2046,20 @@ export function liftInert($) {
   return n;
 }
 
+// A picture the browser fits to its box in the copy (data-pv-fit) takes no px fit from a recorded press: the site's
+// script fitted it again while the press was being tried, the state kept "left: -622px; width: 1964px", and the
+// press then stretched the picture in the copy (see FIT_HOLD_SCRIPT). Called before those pictures are converted.
+export function dropFitActStyles($) {
+  const el = $('#preserve-acts-data'); let D; try { D = JSON.parse(el.html() || '[]'); } catch { return 0; }
+  let n = 0;
+  for (const d of D) for (const id of Object.keys(d.ch || {})) {
+    const c = d.ch[id]; if (!c || (!c.s && !c.m) || !$(`[data-pv-at="${id}"]`).is('img[data-pv-fit]')) continue;
+    delete c.s; delete c.m; n++; if (!Object.keys(c).length) delete d.ch[id];
+  }
+  if (n) el.text(JSON.stringify(D));
+  return n;
+}
+
 // A height a press wrote that is exactly the window's as the page was recorded is the window's height, whatever window
 // the copy is opened in: many Shopify themes write it into a page setting as the phone menu opens
 // ("--viewport-height: 844px") or straight onto the menu, and on a taller phone the copy's menu stopped short with the
@@ -2093,6 +2107,20 @@ function faint(e){for(var a=e;a&&a!==document.body&&a!==document.documentElement
 document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest||t.closest('[data-pv-actc]')||!faint(t))return;
 var l=document.elementsFromPoint(e.clientX,e.clientY);for(var k=0;k<l.length;k++){var c=l[k].closest&&l[k].closest('[data-pv-actc]');if(c&&!t.contains(c)&&!faint(c)){e.preventDefault();e.stopPropagation();c.click();return}}},true);
 })();</script>`;
+
+// The site builder's script fits a picture to its box when the page loads and when the window changes size, not when
+// the box grows by itself: a list that drops open in the page (a <details>) makes its section taller, and live the
+// section's picture stays the size it was. Fitted by the browser in the copy, it grew with the section, and the
+// hero zoomed in whenever the list opened (60-site test, Jeremy's review, 2026-12-27). While such a list is open
+// the fitted pictures of its section keep the size they had; closed again, or the window resized, they fit their
+// box as before. PRESERVE_OFF=fitHeldOnDetails
+export const FIT_HOLD_SCRIPT = `<script id="preserve-fit-hold">(function(){var held=[];
+function free(){held.forEach(function(h){h[0].style.width=h[1];h[0].style.height=h[2]});held=[]}
+document.addEventListener('click',function(e){var s=e.target&&e.target.closest&&e.target.closest('summary');if(!s)return;var d=s.parentElement;if(!d||d.tagName!=='DETAILS')return;
+if(d.open){setTimeout(function(){if(!document.querySelector('details[open]'))free()},0);return}
+var box=d.closest('section')||document.body;[].slice.call(box.querySelectorAll('img[data-pv-fitted]'),0,12).forEach(function(im){if(held.some(function(h){return h[0]===im}))return;
+var w=im.offsetWidth,h=im.offsetHeight;if(w<2||h<2)return;held.push([im,im.style.width,im.style.height]);im.style.width=w+'px';im.style.height=h+'px'})},true);
+addEventListener('resize',free)})()</script>`;
 
 const ACT_SCRIPT = `<script id="preserve-acts">(function(){
 var D;try{D=JSON.parse(document.getElementById('preserve-acts-data').textContent)}catch(x){return}if(!D||!D.length)return;
@@ -3450,13 +3478,17 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
       if ($('[data-pv-scr]').length) $('body').append(SCROLLER_SCRIPT);
+      const holdFit = !ruleOff('fitHeldOnDetails') && $('details > summary').length > 0;
+      if (holdFit) dropFitActStyles($);
       // Pictures the capture found fitted to their box in pixels (capture.mjs, data-pv-fit): fitted by the browser
       // instead, the same way (cover or contain) and cut at the same place, so they fill their box at every width.
       $('img[data-pv-fit]').each((_, el) => {
         const [fit, ox, oy] = $(el).attr('data-pv-fit').split(' ');
         const st = ($(el).attr('style') || '').replace(/(^|;)\s*(left|top|width|height|position)\s*:[^;]*/g, '$1').replace(/;\s*;+/g, ';').replace(/^\s*;/, '').trim();
         $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}position:absolute;left:0;top:0;width:100%;height:100%;object-fit:${fit};object-position:${ox} ${oy}`).removeAttr('data-pv-fit');
+        if (holdFit) $(el).attr('data-pv-fitted', '');
       });
+      if (holdFit && $('img[data-pv-fitted]').length) $('body').append(FIT_HOLD_SCRIPT);
       $('[data-pv-fitpc]').each((_, el) => {
         const [l, t, w, h] = $(el).attr('data-pv-fitpc').split(' ');
         const st = ($(el).attr('style') || '').replace(/(^|;)\s*(left|top|width|height)\s*:[^;]*/g, '$1').replace(/;\s*;+/g, ';').replace(/^\s*;/, '').trim();
@@ -3564,7 +3596,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (!ruleOff('drawnAnimations') && $('[data-pv-lottie]').length) $('body').append(LOTTIE_SCRIPT);
       if ($('[data-pv-cycle]').length) $('body').append(CYCLE_SCRIPT);
       if ($('[data-pv-tcyc]').length) $('body').append(TCYC_SCRIPT);
-      if ($('html[data-pv-tparts]').length && settleTimedParts($)) $('body').append(TPARTS_SCRIPT);
+      if ($('html[data-pv-tparts]').length && settleTimedParts($)) $('body').append((ruleOff('tpartsPress') ? '<script>window.__pvNoTpPress=1</script>' : '') + TPARTS_SCRIPT);
       if ($('#preserve-scenes-data').length) $('body').append(SCENE_SCRIPT);
       if (adaptiveBg) { $('.page-section .section-border[data-pv-scrollshow]').removeAttr('data-pv-scrollshow'); $('body').append(ADAPTIVE_BG_SCRIPT(/^\d+$/.test(adaptiveBg) ? +adaptiveBg : 200)); }
       quietStateLocks($);
