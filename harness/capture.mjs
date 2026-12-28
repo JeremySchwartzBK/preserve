@@ -1329,6 +1329,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
+  if (ruleOff('galBackSure')) await page.evaluate(() => { window.__pvNoBackSure = 1; }).catch(() => {});
   return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1984,6 +1985,21 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // reviews, 2026-12-04, live and copy). One that came round to its first slide by itself (an endless one) is there.
       const prev = prevs.find(shown) || prevs[0];
       if (res.how === 'arrow' && prev && res.stop !== 'back to the first slide') for (let k = 1; k < states.length; k++) { prev.click(); await sleep(500); }
+      // A carousel can ignore a back press made while its last move still runs. A blog summary carousel with a slow
+      // slide took three of four presses half a second apart, and the page was saved a step in, where that site's
+      // own styles draw no cards at all (2026-12-28). So the first look is checked, and while it is not back the
+      // arrow is pressed again, slower; only if that does not bring it is the first look written by hand.
+      // Only for a carousel that has an end (its walk stopped at "no change"): one that goes round has no first place
+      // to press back to, and more presses there moved the round on.
+      // PRESERVE_OFF=galBackSure
+      if (res.how === 'arrow' && prev && res.stop === 'no change' && !window.__pvNoBackSure) {
+        const first = states[0], atFirst = () => { const now = snap(); return moving.every((i) => now[i][0] === first[i][0] && now[i][1] === first[i][1]); };
+        if (!atFirst()) await sleep(800);
+        let more = 0;
+        for (; more < states.length + 1 && !atFirst(); more++) { const was = JSON.stringify(snap()); prev.click(); await sleep(1200); if (JSON.stringify(snap()) === was) break; }
+        if (more) res.backMore = more;
+        if (!atFirst()) { res.backByHand = 1; for (const i of moving) { const [c, st] = first[i], e = els[i]; if ((e.getAttribute('class') || '') !== (c || '')) { if (c) e.setAttribute('class', c); else e.removeAttribute('class'); } if ((e.getAttribute('style') || '') !== (st || '')) { if (st) e.setAttribute('style', st); else e.removeAttribute('style'); } } }
+      }
       if (res.how === 'keys' && res.stop !== 'back to the first slide') for (let k = 1; k < states.length; k++) { slickKey(37); await sleep(500); }
       if (res.how === 'drag' && res.stop !== 'back to the first slide') for (let k = 1; k < states.length; k++) { await dragBy(-1); await sleep(600); }
       // Its slide pickers: a row of buttons beside it, one per slide (dots, numbers, the site's own buttons), that jump
