@@ -397,6 +397,8 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
 // marquees and its product animations; on any site it never looked below the third screen. Every screen is now
 // watched, and every screen is cut into cells (a quarter of the width by a third of the
 // height, at fixed places down the page, so the live page and the copy name the same cell the same way).
+// Whether two looks at a part have the same turn (its transform), whatever place its own top and left give it.
+export const sameTurn = (x, y) => { const t = (v) => /^(none|matrix(3d)?\([^)]*\))/.exec(String(v))?.[0]; return !!t(x) && t(x) === t(y); };
 const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_ALT_MS = 370, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
 // Which of these cells of the first screen hold a part that comes in as the page opens, seen from inside the page frame
 // by frame. The looks above are taken from outside, and a copy that opens within a second of being asked for can be done
@@ -897,6 +899,12 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // picture laid over it, and that picture, counted as shown while it loads, read as fading in once it had
         // loaded and was see-through again (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=endsUnseen
         if (how === 'fades' && b[2] <= 0.02 && otherPlatform() && !ruleOff('endsUnseen')) continue;
+        // Nor have a slideshow's own arrows, in full view from the first look, when all that changes as the page opens is
+        // the place its script gives them once it knows the pictures' height: Hazlewood's two ran 36 px down in the
+        // first second on the live page, stand there from the start in the copy, and were held as sliding in (Shopify,
+        // 2026-12-28). Other platforms. PRESERVE_OFF=arrowsPlaced
+        if (!i && how === 'slides' && otherPlatform() && !ruleOff('arrowsPlaced') && a[2] >= 0.95 && b[2] >= 0.95 && Math.abs(a[4] - b[4]) < 1 && Math.abs(a[5] - b[5]) < 1 && b[4] <= 120 && sameTurn(a[6], b[6])
+          && await page.evaluate((k) => { for (const e of document.querySelectorAll('button,a,[role=button]')) if (e.__pvLk === k) return /\b(prev|previous|next|arrow)/i.test(`${(e.className.baseVal ?? e.className).toString().replace(/[_-]/g, ' ')} ${e.getAttribute('aria-label') || ''}`); return false; }, k).catch(() => false)) continue;
         const cx = b[0] + b[4] / 2, cy = b[1] + b[5] / 2, key = `in:${Math.floor(cy / ch)}:${Math.min(MOTION_COLS - 1, Math.max(0, Math.floor(cx / cw)))}`;
         // Where the finding's marker goes is given the way every other finding gives it: the block the part sits in and
         // a place inside it from 0 to 1. The first version handed over the part's distance from the left edge of the
