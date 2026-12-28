@@ -14,6 +14,8 @@
 // with the stylesheets, and its file with it.
 // And a block shorthand (padding-block) that changes at another width keeps the sides a later rule sets at every
 // width (datagoat.io's hero, 41 px taller than live at 1024, 2026-12-25).
+// And keyframes named only by a part's own style attribute (a drawing's paths, with the @keyframes in a <style> inside
+// the <svg>) stay in the copy, so the part goes on moving (first copies, 2026-12-26).
 // Usage: node test-own-css-shorthand.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -41,6 +43,7 @@ const page = `<!doctype html><html><head><meta name="viewport" content="width=de
 @keyframes zoomOut{0%{transform:scale(1.2)}to{transform:scale(1)}}</style></head><body>
 <div class="lead">lead</div><div class="note"><p>one</p><p>two</p></div><div class="box">x</div><p>after</p>
 <nav class="menu"><a href="#a">a</a><a href="#b">b</a></nav><div class="hero">h</div><svg class="ico" width="30" height="30" viewBox="0 0 64 64"><path d="M7 15h51M7 32h43"></path></svg>
+<svg class="spin" width="30" height="30" viewBox="0 0 64 64"><style>@keyframes spk{0%{opacity:.2}to{opacity:1}}</style><path d="M7 15h51" style="animation: spk 9s linear infinite alternate"></path></svg>
 </body></html>`;
 for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), page);
 fs.writeFileSync(path.join(stage, 'a', 't.css'), '.unused{color:red}');
@@ -58,6 +61,7 @@ for (const w of [340, 390]) {
   await p.goto('file://' + path.join(stage, 'mobile.html')); await p.waitForTimeout(300);
   assert.deepEqual(await look(p), want[w], `at ${w} wide`);
   assert.deepEqual(await lead(p), ['13px', '17px'], `at ${w} wide the sides written after a block shorthand still stand`);
+  assert.equal(await p.evaluate(() => document.querySelector('.spin path').getAnimations().length), 1, 'an animation a part names in its own style attribute keeps its keyframes');
   await p.close();
 }
 assert.ok(!/<link\b/.test(fs.readFileSync(path.join(stage, 'mobile.html'), 'utf8')), 'no hint to a stylesheet is left');

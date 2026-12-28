@@ -22,5 +22,21 @@ try {
   assert.ok(s0.tr !== 'none' && s1.tr !== 'none' && s0.tr !== s1.tr, `the sway still turns from one side to the other: ${s0.tr} / ${s1.tr} / ${m.css}`);
   const t0 = await at(m.rename.tw, 0), t1 = await at(m.rename.tw, 1);
   assert.ok(Math.abs(t0.op - 0.45) < 0.01 && Math.abs(t1.op - 1) < 0.01, `the twinkle still goes from faint to full: ${t0.op} / ${t1.op} / ${m.css}`);
+
+  // A fill that grows from nothing to 100% of the bar around it (a slideshow's progress bars; LeTAO, 2026-12-27) ends
+  // at the bar's own width, not the window's.
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const bar = { fill: '@keyframes fill { 0% { width: 0px; } 100% { width: 100%; } }', mix: '@keyframes mix { 0% { width: 0px; } 100% { width: calc(100% - 10px); } }' };
+  const wide = async (off) => {
+    process.env.PRESERVE_OFF = off;
+    await p.setContent(`<!doctype html><style>${Object.values(bar).join('\n')}</style><div style="width:60px"><b id="w" style="display:block;height:5px"></b></div>`);
+    const m = await ownMotions(p, bar, () => 'k' + n++);
+    await p.addStyleTag({ content: m.css });
+    const out = [];
+    for (const k of ['fill', 'mix']) { await at(m.rename[k], 1); out.push(await p.evaluate(() => document.getElementById('w').offsetWidth)); }
+    return out;
+  };
+  assert.deepEqual(await wide(''), [60, 50], 'the fill ends as wide as its bar');
+  assert.equal((await wide('motionShares'))[0], 800, 'with the rule off it grows as wide as the window');
   console.log('ok');
 } finally { await browser.close(); }

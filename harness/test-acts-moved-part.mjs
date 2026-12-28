@@ -9,7 +9,7 @@ import { launch, sleep } from './lib.mjs';
 import { LISTEN_INIT, recordInteractions } from './interact.mjs';
 import { ACT_SCRIPT } from './build.mjs';
 
-const SITE = `<!doctype html><html><head><style>
+let SITE = `<!doctype html><html><head><style>
 body{margin:0;font:16px sans-serif} .bar{position:relative;display:flex;height:60px;background:#eee}
 .slot{width:120px;margin-left:auto} .menu{display:none;background:#fff;border:1px solid #000} .menu.open{display:block}
 .layer{display:none;position:absolute;left:0;right:0;top:60px} .btn{width:44px;height:44px;background:#333}
@@ -19,7 +19,7 @@ main{height:1400px;background:#cde}
 <div class="layer" id="layer"></div></div>
 <main>Page</main>
 <script src="https://plugin.test/p.js"></script></body></html>`;
-const PLUGIN = `
+let PLUGIN = `
 const menu = document.getElementById('menu'), layer = document.getElementById('layer'), slot = document.getElementById('slot');
 document.getElementById('btn').addEventListener('click', () => {
   if (menu.classList.contains('open')) { menu.classList.remove('open'); layer.style.display = ''; slot.appendChild(menu); }
@@ -50,6 +50,28 @@ try {
   assert.equal(l.in, 'layer', 'the press lifts the menu into the layer: ' + JSON.stringify(l)); assert.ok(l.w >= 390 && l.top === 60, 'as wide as the window, under the bar: ' + JSON.stringify(l));
   await copy.click('#btn'); await sleep(300);
   assert.equal((await look(copy)).in, 'slot', 'the second press puts it back');
+
+  // One drawer shared by two buttons: closing it with the second one's content overwrites the menu's own place, and the
+  // menu is gone from the page by the time it is saved (Tenn Travel, 2026-12-27; other platforms).
+  const plug = PLUGIN, body = SITE;
+  SITE = SITE.replace('<div class="slot"', '<div class="btn" id="btn2" role="button" aria-label="cart" tabindex="0"></div><div class="slot"').replace('<main>', '<div id="cart" style="display:none;height:300px;background:#fc9">Your cart is empty, have a look around</div><main>');
+  PLUGIN += `menu.__init = 1; const cart = document.getElementById('cart'); let on = 0; document.getElementById('btn2').addEventListener('click', () => { on = !on;
+    if (on) { const c = cart.cloneNode(true); c.id = 'cart2'; c.style.display = 'block'; layer.replaceChildren(c); layer.style.display = 'block'; } else { layer.style.display = ''; slot.replaceChildren(...layer.childNodes); } });`;
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const shared = await run(); await shared.copy.click('#btn'); await sleep(300);
+  l = await look(shared.copy); assert.equal(l.in, 'layer', 'the menu is still there to open: ' + JSON.stringify([l, shared.rec])); assert.ok(l.w >= 390);
+  process.env.PRESERVE_OFF = 'movedBackHome';
+  assert.ok(!/id="menu"/.test((await run()).html), 'switched off, the menu is lost');
+  delete process.env.PRESERVE_OFF; PLUGIN = plug; SITE = body;
+
+  // A menu lifted out of its header onto the page itself, where the header has a shift on it and would hold the menu,
+  // pinned to the window, inside its own 60 px (Element Matcha, 2026-12-28; other platforms).
+  SITE = SITE.replace('.bar{', '.menu.open{position:fixed;inset:60px 0 0} .bar{transform:translateY(0);').replace('<div class="layer" id="layer"></div>', '');
+  PLUGIN = PLUGIN.replace("document.getElementById('layer')", 'document.body').replace("layer.style.display = '';", '').replace("layer.style.display = 'block';", '');
+  const tall = async () => { const { copy: c } = await run(); await c.click('#btn'); await sleep(300); return c.evaluate(() => [document.getElementById('menu').parentElement.tagName, Math.round(document.getElementById('menu').getBoundingClientRect().height) >= 700]); };
+  assert.deepEqual(await tall(), ['BODY', true], 'lifted onto the page, as tall as the window');
+  process.env.PRESERVE_OFF = 'movesToPage'; assert.deepEqual(await tall(), ['DIV', false], 'that rule off: held in the header');
+  delete process.env.PRESERVE_PLATFORM; PLUGIN = plug; SITE = body;
 
   process.env.PRESERVE_OFF = 'pressMoves';
   const off = await run();

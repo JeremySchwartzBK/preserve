@@ -10,6 +10,7 @@
 // Off until the secrets are set: TURNSTILE_SECRET for /start; RESEND_API_KEY, SUPABASE_SECRET_KEY and EMAIL_LINK_SECRET
 // for the ready email and its link.
 import { ORIGINS, OK_URL, LOCAL } from './page-check.js';
+import { logSend } from './email-track.js';
 
 export const APP = 'https://app.preserve.studio';
 export const FROM = 'Preserve <hello@mail.preserve.studio>';
@@ -148,23 +149,87 @@ ${lines.map((l) => `<p style="margin:0 0 16px">${escHtml(l)}</p>`).join('\n')}
   return { subject, text, html };
 }
 
+// What a failed Preserve's person is told: the job's own words when the page was the cause (as the app shows them),
+// otherwise that it's on us.
+const PAGE_CAUSED = /^(This page isn’t on|We can’t preserve this site yet|We couldn’t open this page|This page is password)/;
+const failReason = (row) => (PAGE_CAUSED.test(row.error || '') ? row.error : 'The problem was on our side, and we’re looking into it.');
+// The accept-by date (the payments thread's accept_by, 14 days from this email), as "January 9".
+export const dayName = (d) => new Date(d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+
+// One email for a studio's Preserves made together (schema-ready-batch.sql; Jeremy, 2026-12-26). rows: that studio's
+// outbox rows; links: copy id -> its signed-in link; until: the accept-by date, or null. One ready Preserve alone is the
+// first ready email as before; wording for several, and for failures, from the Preserve emails doc.
+export function readyBatchEmail(rows, links, until) {
+  const ready = rows.filter((r) => r.kind === 'ready'), failed = rows.filter((r) => r.kind === 'failed'), making = rows.filter((r) => r.kind === 'making');
+  const first = String(rows[0].person_name || '').trim().split(/\s+/)[0];
+  const hi = first && !first.includes('@') ? `Hi ${first},` : 'Hi,';
+  const due = until ? `You have until ${dayName(until)} to accept ${ready.length > 1 ? 'them' : 'it'}.` : null;
+  const later = making.length ? `${making.map(siteName).join(', ')} ${making.length > 1 ? 'are' : 'is'} still being made. We’ll email you when ${making.length > 1 ? 'they’re' : 'it’s'} ready.` : null;
+  const fails = failed.length ? [failed.length > 1 || ready.length ? 'These didn’t work out:' : null, failed.map((r) => ({ text: siteName(r), after: `: ${failReason(r)}` }))] : [];
+  if (ready.length === 1 && !failed.length && !making.length) {
+    const m = readyEmail(ready[0], links[ready[0].copy_id]);
+    if (!due) return m;
+    return { subject: m.subject, ...emailPage({ preview: 'Take a look on desktop and phone, then accept it.', hi, button: 'Review your Preserve', link: links[ready[0].copy_id], signoff: ['Thanks,', 'Jeremy'],
+      blocks: [`Your Preserve of ${siteName(ready[0])} is ready. Take a look at the desktop and phone versions, check anything we flagged, and answer any font questions. Nobody else can see it yet.`,
+        'If something isn’t right, pin it and ask for a refinement. When you’re happy, press Accept Preserve and it goes Live.', due] }) };
+  }
+  if (!ready.length) {   // only failures (and maybe ones still being made)
+    const one = failed.length === 1 ? failed[0] : null, ours = one && !PAGE_CAUSED.test(one.error || '');
+    const subject = one ? (ours ? `We couldn’t finish your Preserve of ${siteName(one)}` : `We couldn’t make a Preserve of ${siteName(one)}`) : `We couldn’t finish ${failed.length} of your Preserves`;
+    const blocks = one
+      ? [ours ? `We couldn’t finish this Preserve of ${siteName(one)}. The problem is on our side, not with your site. We’re looking into it now and will email you when it’s sorted. You don’t need to do anything.`
+        : `We couldn’t make a Preserve of ${siteName(one)}. ${one.error}`]
+      : ['We couldn’t finish these Preserves:', failed.map((r) => ({ text: siteName(r), after: `: ${failReason(r)}` }))];
+    if (later) blocks.push(later);
+    return { subject, ...emailPage({ preview: ours ? 'The problem is on our side, and we’re on it.' : 'Here’s what happened.', hi, blocks,
+      button: ours ? null : one ? 'Submit it again' : 'See your Preserves', link: links[failed[0].copy_id], signoff: [ours ? 'Sorry for the wait,' : 'Thanks,', 'Jeremy'] }) };
+  }
+  const several = ready.length > 1;
+  const subject = several ? `${ready.length} Preserves are ready to review` : `Your Preserve of ${siteName(ready[0])} is ready to review`;
+  const blocks = [several ? 'Your Preserves of these sites are ready:' : `Your Preserve of ${siteName(ready[0])} is ready.`];
+  if (several) blocks.push(ready.map((r) => ({ text: siteName(r), href: links[r.copy_id] })));
+  blocks.push(`Take a look at ${several ? 'each one' : 'it'} on desktop and phone, check anything we flagged, and answer any font questions. Nobody else can see ${several ? 'them' : 'it'} yet.`);
+  blocks.push(...fails.filter(Boolean));
+  if (later) blocks.push(later);
+  if (due) blocks.push(due);
+  const names = ready.map(siteName);
+  const preview = several ? `${names.slice(0, 2).join(', ')}${names.length > 2 ? ' and more' : ''}, on desktop and phone.` : 'Take a look on desktop and phone, then accept it.';
+  return { subject, ...emailPage({ preview, hi, blocks, button: several ? 'Review your Preserves' : 'Review your Preserve', link: links[ready[0].copy_id], signoff: ['Thanks,', 'Jeremy'] }) };
+}
+
 export async function sendReadyEmails(env, sql, f = fetch) {
   const rows = await sql`select * from ready_email_outbox()`;
-  for (const row of rows) {
+  const groups = new Map();
+  for (const r of rows) (groups.get(r.studio_id) || groups.set(r.studio_id, []).get(r.studio_id)).push(r);
+  for (const group of groups.values()) {
+    const named = group.filter((r) => r.kind !== 'making');
     try {
-      if (row.needs_account) await ensureAccount(env, row.email, f);
-      const link = `${APP}/?ready=${await linkToken(env.EMAIL_LINK_SECRET, row.copy_id)}`;
-      const m = readyEmail(row, link);
+      if (group[0].needs_account) await ensureAccount(env, group[0].email, f);
+      const links = {};
+      for (const r of group) links[r.copy_id] = `${APP}/?ready=${await linkToken(env.EMAIL_LINK_SECRET, r.copy_id)}`;
+      // The send's own time: every Preserve in this email is marked with it, and the accept-by date counts from it.
+      const at = new Date();
+      let until = null;
+      const firstReady = group.find((r) => r.kind === 'ready');
+      if (firstReady) {
+        try { const [d] = await sql`select accept_by(${firstReady.copy_id}, ${at}) as d`; until = d?.d || null; } catch { until = null; }  // not built yet: no date
+      }
+      const m = readyBatchEmail(group, links, until);
       const r = await f('https://api.resend.com/emails', {
         method: 'POST', signal: AbortSignal.timeout(10000),
-        // One email per Preserve even if this runs twice before it's marked sent.
-        headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': `ready-${row.copy_id}` },
-        body: JSON.stringify({ from: env.EMAIL_FROM || FROM, reply_to: REPLY_TO, to: [row.email], subject: m.subject, text: m.text, html: m.html }),
+        // One email for this set even if this runs twice before it's marked sent.
+        headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': `ready-${named.map((x) => x.copy_id).sort().join('-')}`.slice(0, 256) },
+        body: JSON.stringify({ from: env.EMAIL_FROM || FROM, reply_to: REPLY_TO, to: [group[0].email], subject: m.subject, text: m.text, html: m.html }),
       });
       if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
-      await sql`select mark_ready_emailed(${row.copy_id})`;
-      console.log('ready email sent:', row.copy_id);
-    } catch (e) { console.error('ready email not sent:', row.copy_id, e.message); }
+      const rid = (await r.json().catch(() => ({}))).id;
+      for (const x of named) {
+        if (x.kind === 'ready') await sql`select mark_ready_emailed(${x.copy_id}, ${at})`;
+        else await sql`select mark_failed_emailed(${x.copy_id}, ${at})`;
+      }
+      await logSend(sql, { rid, kind: firstReady ? 'ready' : 'failed', to: group[0].email, copy: (firstReady || named[0] || group[0]).copy_id });
+      console.log('ready email sent:', named.map((x) => `${x.copy_id}:${x.kind}`).join(' '));
+    } catch (e) { console.error('ready email not sent:', named.map((x) => x.copy_id).join(' '), e.message); }
   }
   return rows.length;
 }
@@ -175,9 +240,9 @@ export async function sendReadyEmails(env, sql, f = fetch) {
 export function emailPage({ preview, hi, blocks, button, link, signoff, footer }) {
   const p = (t) => `<p style="margin:0 0 16px">${escHtml(t)}</p>`;
   const body = blocks.map((b) => (Array.isArray(b)
-    ? `<ul style="margin:0 0 16px;padding-left:22px">${b.map((t) => `<li style="margin:0 0 6px">${escHtml(t)}</li>`).join('')}</ul>`
+    ? `<ul style="margin:0 0 16px;padding-left:22px">${b.map((t) => `<li style="margin:0 0 6px">${t && t.href ? `<a href="${escHtml(t.href)}" style="color:#1d1d1b">${escHtml(t.text)}</a>${t.after ? escHtml(t.after) : ''}` : escHtml(t)}</li>`).join('')}</ul>`
     : p(b))).join('\n');
-  const lines = blocks.map((b, i) => (Array.isArray(b) ? b.map((t) => `- ${t}`).join('\n') : b) + (Array.isArray(blocks[i + 1]) ? '\n' : '\n\n')).join('');
+  const lines = blocks.map((b, i) => (Array.isArray(b) ? b.map((t) => (t && t.text ? `- ${t.text}${t.after || ''}${t.href ? `: ${t.href}` : ''}` : `- ${t}`)).join('\n') : b) + (Array.isArray(blocks[i + 1]) ? '\n' : '\n\n')).join('');
   const text = `${hi}\n\n${lines}${button ? `${button}: ${link}\n\n` : ''}${signoff.join('\n')}\n${footer ? `\n${footer}\n` : ''}`;
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f5f2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1d1d1b;font-size:16px;line-height:1.5">
 <div style="display:none;max-height:0;overflow:hidden">${escHtml(preview)}</div>
@@ -223,6 +288,7 @@ export async function sendRefineEmails(env, sql, f = fetch) {
       });
       if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
       await sql`select mark_refine_emailed(${row.job_id})`;
+      await logSend(sql, { rid: (await r.json().catch(() => ({}))).id, kind: 'refine', to: row.email, copy: row.copy_id });
       console.log('refine email sent:', row.copy_id, row.round, row.kind);
     } catch (e) { console.error('refine email not sent:', row.copy_id, e.message); }
   }

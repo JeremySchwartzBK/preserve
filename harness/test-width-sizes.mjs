@@ -70,5 +70,32 @@ try {
   await still.route('https://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><body>${saved}${WIDTH_SIZES_SCRIPT}</body>` }));
   await still.goto('https://copy.test/');
   near(await still.evaluate(look), await live.evaluate(() => 0).then(async () => { await live.setViewportSize({ width: 1728, height: 900 }); await sleep(250); return live.evaluate(look); }), 'a copy opened in a wide window is right from the start');
+  // A wall whose script gives each picture the width of its box, written now as "100%", now in pixels (a pixel more,
+  // by its own rounding), in no order, and lays the wall out again after the width pass: the pictures were saved at
+  // the pixels of the capture width inside boxes that follow the window (60-site test, 2026-12-27). Each picture
+  // whose box follows the window is saved at "100%"; a picture with a width of its own is left alone.
+  // PRESERVE_OFF=wsFullMeasured
+  const WALL = `<!doctype html><body><style>body{margin:0}#w2{position:relative;height:900px}#w2 figure{position:absolute;margin:0;overflow:hidden}#w2 img{display:block;height:auto!important;aspect-ratio:1/1;background:#678}</style>
+<div id="w2">${Array.from({ length: 6 }, (_, i) => `<figure><img id="i${i}"></figure>`).join('')}<figure><img id="icon" style="width:40px"></figure></div><script>
+var turn=0;function lay(){turn++;var w=document.documentElement.clientWidth,cw=Math.floor((w-80)/3);[].forEach.call(document.querySelectorAll('#w2 figure'),function(f,i){f.style.width=cw+'px';f.style.transform='translate('+(20+(i%3)*(cw+20))+'px,'+Math.floor(i/3)*(cw+20)+'px)';var im=f.firstChild;if(im.id!=='icon')im.style.width=(i*7+turn*3)%5<2?'100%':(cw+1)+'px'})}
+lay();addEventListener('resize',lay);</script></body>`;
+  const { wsFullAtSave } = await import('./capture.mjs');
+  const wall = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await pg.route('https://wall.test/**', (r) => r.fulfill({ contentType: 'text/html', body: WALL }));
+    await pg.goto('https://wall.test/'); await sleep(300);
+    await widthSizes(pg, 'desktop');
+    await pg.evaluate(() => dispatchEvent(new Event('resize'))); await sleep(100);
+    const n = off ? 0 : await pg.evaluate(wsFullAtSave);
+    const out = await pg.evaluate(() => ({ imgs: [...document.querySelectorAll('#w2 img:not(#icon)')].map((e) => e.style.width), icon: document.getElementById('icon').style.width, box: document.querySelector('#w2 figure').hasAttribute('data-pv-ws') }));
+    delete process.env.PRESERVE_OFF; await pg.close(); return { n, ...out };
+  };
+  const w1 = await wall();
+  assert.ok(w1.box, 'the boxes follow the window');
+  assert.deepEqual(w1.imgs, Array(6).fill('100%'), 'every picture is saved at the width of its box: ' + JSON.stringify(w1));
+  assert.equal(w1.icon, '40px', 'a picture with a width of its own keeps it');
+  const w0 = await wall('wsFullMeasured');
+  assert.ok(w0.imgs.some((v) => /px$/.test(v)), 'with the rule off some stay in pixels, as before: ' + JSON.stringify(w0.imgs));
 } finally { await browser.close(); }
 console.log('width sizes: ok');

@@ -3,6 +3,8 @@
 // (a heading with nothing under it), and because the same list hides those parts in the pictures of the live page,
 // no check saw the difference. The Landmark Project lost a 600 by 490 px sign-up block the same way.
 // (Shopify round 5, 2026-12-26).
+// Also a pop-up that folds into a small tab once shut, its box written anew without our mark: still a pop-up
+// (Alia's on Guests on Earth, 2026-12-27; window.__pvNoPromoIds switches it off).
 // Usage: node test-promos-klaviyo-inline.mjs
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
@@ -29,5 +31,15 @@ try {
   const marked = await page.evaluate(() => ['inline', 'pinned', 'window'].map((id) => +!!document.getElementById(id).closest('[data-preserve-promo]')).join(''));
   assert.equal(marked[0], '0', 'the form in the page\'s flow is not marked as a pop-up');
   assert.equal(marked[1], '1', 'a Klaviyo form pinned over the page is marked');
+  const folded = async (off) => {
+    await page.setContent(`<!doctype html><body><h1>Store</h1><div id="deal-root-46" role="dialog" aria-modal="true" style="position:fixed;inset:0;z-index:2147483647;background:#fff"><p>You've got a mystery discount</p><button>Kits</button><button aria-label="Close">x</button></div><div id="other" style="position:fixed;left:16px;bottom:60px;z-index:99"><button>Size guide</button></div></body>`);
+    await page.evaluate((off) => { window.__pvNoPromoIds = off; delete window.__pvPromoIds; }, off); await page.evaluate(markPromos);
+    const first = await page.evaluate(() => document.getElementById('deal-root-46').hasAttribute('data-preserve-promo'));
+    await page.evaluate(() => { const t = document.createElement('div'); t.id = 'deal-root-46'; t.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:99'; t.innerHTML = '<button>Mystery Discount</button>'; document.getElementById('deal-root-46').replaceWith(t); });
+    await page.evaluate(markPromos);
+    return [first, ...await page.evaluate(() => ['deal-root-46', 'other'].map((id) => document.getElementById(id).hasAttribute('data-preserve-promo')))];
+  };
+  assert.deepEqual(await folded(false), [true, true, false], 'the tab the pop-up folded into is marked; another pinned button is not');
+  assert.deepEqual(await folded(true), [true, false, false], 'with the rule off the tab stays, as before');
   console.log('klaviyo inline form stays: ok');
 } finally { await b.close(); }

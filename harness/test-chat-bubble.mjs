@@ -36,6 +36,11 @@ assert.deepEqual(await page(box('top', 'right:20px;top:20px;width:350px;height:1
 assert.deepEqual(await page(box('low', 'right:166px;bottom:96px;width:350px;height:197px;z-index:20', frame())), [], 'a low layer');
 assert.deepEqual(await page(box('big', 'right:0;bottom:0;width:900px;height:600px;z-index:2147483000', frame())), [], 'a box over a fifth of the window');
 assert.deepEqual(await page(`<div class="sqs-layout"></div>${box('chat', corner, frame())}`), [], 'a Squarespace page is left as it was');
+// Pinned at a point with no size of its own, the launcher and its message hanging off it (Bambuser on Mackage).
+const point = (x) => `<div id="chat" style="position:fixed;${x};bottom:12px;width:0;height:0;z-index:2147483646"><div style="position:absolute;right:0;bottom:0;width:62px;height:62px">${frame()}</div><div style="position:absolute;right:0;bottom:78px;width:292px;height:165px">${frame()}</div></div>`;
+assert.deepEqual(await page(point('right:12px'), { width: 390 }), ['chat'], 'a chat hanging off a pinned point, on a phone');
+assert.deepEqual(await page(point('right:12px')), ['chat'], '…and on a desktop');
+assert.deepEqual(await page(point('left:800px')), [], '…but not in the middle of the window');
 const tab = (tag, css) => `<${tag} id="tab"></${tag}><script>document.getElementById('tab').attachShadow({mode:'open'}).innerHTML='<button style="position:fixed;${css}">Feedback</button>'</script>`;
 assert.deepEqual(await page(tab('us-button', 'right:0;top:282px;width:38px;height:100px'), { width: 390 }), ['tab'], "a feedback service's tab on the side of the window");
 assert.deepEqual(await page(tab('us-button', 'right:0;top:282px;width:38px;height:100px'), { width: 390, off: true }), [], 'the tab stays with the switch off');

@@ -87,11 +87,18 @@ await page.evaluate(() => { location.hash = '#/'; }); await sleep(600);
 await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1200);
 if (await page.evaluate(() => !!document.querySelector('#cdlg')?.open)) { await page.locator('#cdlg button.secondary').first().click(); await sleep(600); }
 await page.locator('button', { hasText: /^\s*\d\.\s*Tour/ }).first().click(); await sleep(700);
-// Tour CTA on the Tour tab: applied, the fields close back to the button and where it links (Jeremy, 2026-12-22).
-if (await page.$('#ctaedit')) { await page.click('#ctaedit'); await sleep(400); }
+// Tour CTA: set in its own review step until applied (Jeremy, 2026-12-26); after that the Tour tab shows the button and
+// where it links, folded, with Edit to open the fields (Jeremy, 2026-12-22).
+if (await page.$('#tabs button[data-t="cta"]')) { await page.locator('#tabs button[data-t="cta"]').click(); await sleep(500); }
+else if (await page.$('#ctaedit')) { await page.click('#ctaedit'); await sleep(400); }
 await page.fill('#scl', 'Book a call'); await page.fill('#scu', 'studio.example/contact'); await sleep(800);
 await page.click('#scapply'); await sleep(400);
 await page.locator('#cdlg button[value=ok]').click(); await sleep(800);
+await page.evaluate(() => { location.hash = '#/'; }); await sleep(600);
+await page.reload({ waitUntil: 'load' }); await sleep(900);
+await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1200);
+if (await page.evaluate(() => !!document.querySelector('#cdlg')?.open)) { await page.locator('#cdlg button.secondary').first().click(); await sleep(600); }
+await page.locator('button', { hasText: /^\s*\d\.\s*Tour/ }).first().click(); await sleep(700);
 assert.equal(await page.$('#scl'), null, 'the fields close once applied');
 assert.match(await page.textContent('#ctasum'), /Book a call.*Links to studio\.example\/contact/s, 'showing the button and where it links');
 await page.click('#ctaedit'); await sleep(400);

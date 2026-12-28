@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles, otherPlatform } from './lib.mjs';
+import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles, withoutAddresses, otherPlatform } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
@@ -242,6 +242,8 @@ async function embedStills(layout, pageUrl) {
   await sleep(1000);
   // First-screen images: which file the browser picked at this layout's width and pixel density, and which is biggest.
   const firstScreen = await page.evaluate(firstScreenImages);
+  // (Those offered by sharpness: other platforms only, until a site check on Squarespace. PRESERVE_OFF=sharpnessSized)
+  if (!otherPlatform() || ruleOff('sharpnessSized')) for (const f of firstScreen) f.x = 0;
   // The ones sized by the picture itself keep the note that sizes them (first-screen.mjs ownSizedPictures).
   if (!ruleOff('ownSizedPictures')) { const own = new Set(await page.evaluate(ownSizedPictures, firstScreen).catch(() => [])); for (const f of firstScreen) if (own.has(f.i)) f.own = true; }
   const out = [];
@@ -451,7 +453,7 @@ for (const layout of ['desktop', 'mobile']) {
     el.attr('src', `${base}${f.current}`).removeAttr('srcset').attr('loading', 'eager').removeAttr('decoding').attr('data-pv-fs', String(Math.round(f.area)));
     // A picture sized by itself keeps its note, with the one file listed at the width the page gave for it: the
     // browser then counts it as wide as the note says, as on the live page, at any window width.
-    if (f.own && f.w) el.attr('srcset', `${base}${f.current} ${f.w}w`); else el.removeAttr('sizes');
+    if (f.own && f.w) el.attr('srcset', `${base}${f.current} ${f.w}w`); else if (f.own && f.x) el.attr('srcset', `${base}${f.current} ${f.x}x`).removeAttr('sizes'); else el.removeAttr('sizes');
     if (f === hero) el.attr('fetchpriority', 'high');
   }
   if (hero) $('head').prepend(`<link rel="preload" as="image" fetchpriority="high" href="${base}${hero.current}">`);
@@ -622,7 +624,8 @@ for (const layout of ['desktop', 'mobile']) {
       else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || /^data-pv-tpsrc-\d+$/.test(a) || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
       else if (a === 'data-pv-lottie') continue; // ours: the animation's file, taken up below (lottieFile)
       // Leftover pointers for Squarespace's loaders (data-src, data-image...) do nothing without its scripts.
-      else if (/^data-/.test(a) && v.includes(`/${VARIANT}/x/`)) $(el).attr(a, '');
+      // (An attribute that holds settings beside an address keeps the settings. PRESERVE_OFF=dataAttrKeepRest)
+      else if (/^data-/.test(a) && v.includes(`/${VARIANT}/x/`)) $(el).attr(a, withoutAddresses(v, `/${VARIANT}/x/`, !ruleOff('dataAttrKeepRest')));
     }
   }
   for (const el of $('style').toArray()) $(el).text(await localizeCss($(el).text(), pageUrl));

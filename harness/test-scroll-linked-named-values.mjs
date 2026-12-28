@@ -70,6 +70,19 @@ addEventListener('scroll',tick,{passive:true});tick()})();</script></body></html
   await scrollLinked(p2);
   const m2 = await p2.evaluate(() => { const e = document.getElementById('reel'); return { clip: e.getAttribute('data-pv-scroll-clip'), sl: e.getAttribute('data-pv-scroll'), left: e.style.left }; });
   assert.ok(m2.clip && m2.sl && !/matrix/.test(m2.sl) && m2.left === '0px', 'a window with a written left that never changes, in a stage that sticks, is still recorded: ' + JSON.stringify(m2));
+  // A value written on <body> that one part many levels down, inside a pinned header, takes its opacity from, and that
+  // has run its course within the first quarter of a screen (Hazlewood's store name on the phone, 2026-12-27).
+  const html3 = `<!doctype html><html><head><style>body{margin:0;height:4000px}#pin{position:sticky;top:-60px}header{height:120px;background:#fff}#name{margin:0;height:50px;opacity:var(--away,1)}#still{color:var(--ink)}</style></head><body>
+<div id="pin"><header><div><div><div><h1 id="name">Name</h1><p id="still">Words</p></div></div></div></header></div>
+<script>addEventListener('scroll',function(){document.body.style.setProperty('--away',Math.max(0,1-scrollY/170))},{passive:true})</script></body></html>`;
+  const fade = async () => { const q = await browser.newPage({ viewport: { width: 390, height: 844 } }); await q.setContent(html3); await q.waitForTimeout(200); await scrollLinked(q);
+    const kept = await q.evaluate(() => [...document.querySelectorAll('[data-pv-scroll]')].map((e) => e.id)), h = await q.evaluate(() => { document.querySelectorAll('script').forEach((x) => x.remove()); document.body.removeAttribute('style'); return document.documentElement.outerHTML; }); await q.close();
+    const c = await browser.newPage({ viewport: { width: 390, height: 844 } }); await c.setContent('<!doctype html>' + h.replace('</body>', () => SCROLL_FX_SCRIPT + '</body>')); await c.waitForTimeout(200);
+    const o = []; for (const y of [0, 400, 0]) { await c.evaluate((y) => scrollTo(0, y), y); await c.waitForTimeout(250); o.push(+(await c.evaluate(() => getComputedStyle(document.getElementById('name')).opacity))); } await c.close(); return [kept.join(), o.join()]; };
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  assert.deepEqual(await fade(), ['name', '1,0,1'], 'the name fades out as the page scrolls, and back at the top');
+  process.env.PRESERVE_OFF = 'scrollVarUsers';
+  assert.deepEqual(await fade(), ['', '1,1,1'], 'rule off: it stays, as before');
   console.log('scroll-linked named values: ok');
 } finally { await browser.close(); }
 process.exit(0);
