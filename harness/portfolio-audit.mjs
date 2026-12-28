@@ -18,7 +18,9 @@ import { launch, hideOverlays, isBotWall, sleep } from './lib.mjs';
 import { guardContext, guardedGoto, refuseRequest, SAFE_CONTEXT } from './net-guard.mjs';
 import { pickProjects, readCase, compare, decide, platformOf, findSite, identify, CATEGORIES } from './audit-judge.mjs';
 
-export const LIMITS = { projects: 15, pageMs: 30e3, auditMs: 10 * 60e3, concurrency: 3, pictureBytes: 15e6 };
+// webSearch: look up an unlinked client site on the web by name (Jeremy 2026-12-28: held off, not standard yet).
+// Addresses written out in the case study's own text are still tried, since they need no search.
+export const LIMITS = { webSearch: process.env.AUDIT_WEB_SEARCH === 'on', projects: 15, pageMs: 30e3, auditMs: 10 * 60e3, concurrency: 3, pictureBytes: 15e6 };
 const DESKTOP = { viewport: { width: 1440, height: 900 } };
 const PHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' };
 
@@ -219,7 +221,7 @@ async function searchSite(browser, rec, cost) {
   const cands = [];
   const add = (u, how) => { const h = host(/^https?:/.test(u) ? u : `https://${u}`); if (h && site(h) !== own && !NOT_CLIENT.test(h) && !cands.some((c) => site(c.h) === site(h))) cands.push({ h, url: `https://${h}/`, how }); };
   for (const m of (rec.caseText || '').matchAll(TEXT_DOMAIN)) add(m[1], 'named in your case study');
-  if (cands.length < 3) {
+  if (cands.length < 3 && LIMITS.webSearch) {
     const r = await findSite({ client: rec.client, caseUrl: rec.caseUrl, text: rec.caseText });
     cost.ai += r.cost;
     for (const c of r.data?.candidates || []) add(c.url, 'found by its name');
@@ -258,7 +260,7 @@ export async function auditProject(browser, p, cost, outDir, n) {
   // the design from the case study. A found site never counts as redesigned or gone (it may be the wrong site).
   if (!rec.liveUrl && rec.launch && rec.website !== false && rec.client && !p.noSearch) {
     const f = await searchSite(browser, rec, cost).catch(() => null);
-    rec.searched = true;
+    rec.searched = LIMITS.webSearch;
     if (f) Object.assign(rec, f);
   }
   delete rec.caseText;
