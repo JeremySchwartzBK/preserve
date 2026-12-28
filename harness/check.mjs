@@ -12,6 +12,32 @@ import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
 
 
+// A slideshow that plays by itself stands on whichever slide its clock has reached when the picture is taken. The live
+// page's two looks, taken the same time after opening, can agree on slide two while the copy is still on slide one:
+// LeTAO's hero read as 44% of the first screen different (Shopify working set, 2026-12-28). The copy's first screen is
+// filmed until it has been round, and the frame nearest the live picture is compared in full.
+// -> { pct, box } : the smallest difference found, and where the slideshow stands (page pixels); null when it can't be told
+export async function firstScreenInTurn(browser, url, profileName, refPath, block, mask, { ms = 30000, every = 600, out = null } = {}) {
+  if (!fs.existsSync(refPath)) return null;
+  const prof = PROFILES[profileName], ctx = await browser.newContext({ ...prof.context }), dpr = prof.context.deviceScaleFactor || 1;
+  const small = async (x) => sharp(x, { limitInputPixels: false }).resize({ width: 64, height: 48, fit: 'fill' }).removeAlpha().raw().toBuffer();
+  const far = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) n += Math.abs(a[i] - b[i]); return n / a.length; };
+  try {
+    const page = await ctx.newPage(); await page.goto(url, { waitUntil: 'load', timeout: 60000 });
+    const box = await page.evaluate((id) => { const e = document.getElementById(id) || document.querySelector(`[data-block-id="${CSS.escape(id)}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }, block);
+    if (!box) return null;
+    const want = await small(refPath), best = [], t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      const t = Date.now(), png = await page.screenshot(), d = far(want, await small(png));
+      // (A slide's own words can come in after its picture: the nearest few frames are kept, not the first good one.)
+      best.push({ d, png }); best.sort((a, b) => a.d - b.d); best.length = Math.min(best.length, 3);
+      await sleep(Math.max(0, every - (Date.now() - t)));
+    }
+    let pct = Infinity;
+    for (const [i, f] of best.entries()) { const file = `${out || refPath.replace(/\.png$/, '')}-turn${i}.png`; fs.writeFileSync(file, f.png); const r = await diffPct(refPath, file, null, mask, dpr); if (r) pct = Math.min(pct, r.pct); fs.unlinkSync(file); }
+    return Number.isFinite(pct) ? { pct, box } : null;
+  } finally { await ctx.close().catch(() => {}); }
+}
 const BLUR = 2.5;
 export async function diffPct(aPath, bPath, maxH, mask = [], dpr = 1, debugOut = null, opts = {}) {
   if (!fs.existsSync(aPath) || !fs.existsSync(bPath)) return null;
@@ -342,7 +368,16 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // Even right after a step, a slideshow whose next step comes soon changes during the drag and reads as "drags"
           // (Takamo, Dec 8: a fade every five seconds that never drags on the live page held the copy). So a slideshow
           // that plays by itself is first timed the same way with no drag: if it changes then too, a drag can't be judged.
-          r.drag = r.autoplay && (await drag(true)) !== 'fail' ? 'unknown' : await drag();
+          // On the live page some part of a dragged gallery stands elsewhere or is marked otherwise afterwards. A picture
+          // that changed with every part as it was changed for another reason (a pop-up coming in, the hero's progress
+          // bar just above), and the drag can't be judged: LeTAO's row of two fits its box and takes no drag there, yet
+          // read "drags" twice (Shopify working set, 2026-12-28). Other platforms. PRESERVE_OFF=dragMovesParts
+          const parts = () => page.evaluate((i) => { const g = document.querySelector(`[data-pv-g="${i}"]`); return !g ? null : [g, ...g.querySelectorAll('*')].slice(0, 600).map((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return [Math.round(r.left / 3), c.opacity, c.visibility, e.getAttribute('class'), e.getAttribute('aria-hidden')].join(); }).join('|'); }, g.i).catch(() => null);
+          const judge = !isCopy && otherPlatform() && !ruleOff('dragMovesParts');
+          let was = null;
+          const idle = r.autoplay && (await drag(true)) !== 'fail'; if (judge && !idle) was = await parts();
+          r.drag = idle ? 'unknown' : await drag();
+          const stood = was && r.drag === 'pass' && was === await parts();
           // A slideshow whose turns the state watch above does not see (a fade every six and a half seconds: nothing
           // moves, one picture goes see-through over another) reads as still, and a turn that falls into the drag
           // reads as "drags". De Bildung Academie's hero takes no swipe at all on the live page and read "drags" there,
@@ -351,6 +386,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // times more with no drag: a change then is the gallery's own, and the drag can't be judged.
           // PRESERVE_OFF=dragStillWatch
           if (!isCopy && r.drag === 'pass' && !r.autoplay && !ruleOff('dragStillWatch')) for (let k = 0; k < 3; k++) if ((await drag(true)) === 'pass') { r.drag = 'unknown'; r.selfTurns = true; break; }
+          if (stood && r.drag === 'pass') { r.drag = 'unknown'; r.stood = true; }
         }
       }
       // Its arrow: right after an autoplay step (or any time, if it is still), so the next step can't be mistaken for it.

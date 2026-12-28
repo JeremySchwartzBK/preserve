@@ -7,7 +7,7 @@ import { deadRows } from './menu-levels.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, probeMenuRow, menuLostLinks, menuMisplaced, countBrokenImages } from './check.mjs';
+import { check, diffPct, firstScreenInTurn, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, probeMenuRow, menuLostLinks, menuMisplaced, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
@@ -666,8 +666,22 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         }
       }
       if (c.pageErrors) warnings.push(L(`${c.pageErrors} script errors: ${c.errorSamples.join(' | ').slice(0, 200)}`));
-      const d1 = c.diffFirstScreen, d2 = c.diffFullPage, self = info.liveSelfDiff[prof] || {};
+      let d1 = c.diffFirstScreen, d2 = c.diffFullPage; const self = info.liveSelfDiff[prof] || {};
       const allow1 = LIMITS.firstScreenDiffPct + (self.firstScreen?.pct || 0), allow2 = LIMITS.fullPageDiffPct + (self.fullPage?.pct || 0);
+      // The slideshow at the top playing by itself on both sides, each caught on another slide (check.mjs
+      // firstScreenInTurn). Other platforms. PRESERVE_OFF=firstScreenTurns
+      if (d1 && d2 && (d1.pct > allow1 || d2.pct > allow2) && otherPlatform() && !ruleOff('firstScreenTurns')) {
+        const vh = PROFILES[prof].context.viewport.height, turns = (l) => (l || []).filter((g) => g.autoplay === true && g.anchor?.blockId && g.anchor.pageY < vh);
+        const g = turns(liveGal).find((x) => turns(c.galleries).some((y) => y.anchor.blockId === x.anchor.blockId));
+        const refs = (f) => [`live-sub-${f}.png`, `ref-${f}.png`].map((x) => path.join(siteDir, x)).find((x) => fs.existsSync(x));
+        const r = g && refs(prof) ? await withBrowser((b) => firstScreenInTurn(b, `${base}/${id}/${prof}`, prof, refs(prof), g.anchor.blockId, c.videoMask, { out: path.join(siteDir, `gate-${prof}`) })).catch(() => null) : null;
+        if (r && Math.min(r.pct, d1.pct) <= allow1) {
+          info.firstScreenTurns = { ...(info.firstScreenTurns || {}), [prof]: { was: d1.pct, now: r.pct } };
+          d1 = { ...d1, pct: Math.min(r.pct, d1.pct) };
+          // Seen right in turn, the slideshow is left out of the whole-page picture, taken at yet another moment.
+          if (d2.pct > allow2) { const f = await diffPct(refs(`full-${prof}`), path.join(siteDir, `gate-full-${prof}.png`), null, [...(c.videoMask || []), r.box], PROFILES[prof].context.deviceScaleFactor || 1); if (f) d2 = { ...d2, pct: f.pct }; }
+        }
+      }
       if (!d1 || !d2) fail('no-reference', L('missing reference screenshot of the live page'));
       else {
         if (d1.pct > allow1) fail('first-screen-differs', L(`${d1.pct}% of first-screen pixels differ from the live page (allowed ${allow1}%, the live page varies ${self.firstScreen?.pct ?? '?'}% by itself)`));

@@ -550,8 +550,11 @@ function arrows(a,first){var l=first?[first]:[];if(window.__pvNoSharedArrows||cf
 function bind(a,first,d){arrows(a,first).forEach(function(b){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();var k='__pvSw'+cfg.id;if(e[k])return;e[k]=1;if(b.hasAttribute(a+'-too')&&!window.__pvNoSharedArrows){if(window.__pvSharedStop)e.stopPropagation()}else e.stopImmediatePropagation();go(cur+d*spg);restart()},true)})}
 bind('data-pv-swiper-next',nb,1);bind('data-pv-swiper-prev',pb,-1);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
+// A row whose slides all fit its box, on a site that has Swiper hold such a row still (watchOverflow, cfg.wo), takes no
+// drag at this width: LeTAO's row of two followed the mouse and sprang back (Shopify working set, 2026-12-28).
+function fits(){return !!cfg.wo&&!loop&&!window.__pvNoSwFits&&(auto?capA()<=1:n<=spv)}
 var dn=null,moved=false;if(!cfg.noTouch&&!V)sw.style.touchAction='pan-y';
-sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
+sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||fits()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
 if(!still){var W=cw(),sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)'}},{passive:false});
 function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?spg:-spg));restart()}else draw(true)}
