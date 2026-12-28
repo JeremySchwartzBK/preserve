@@ -579,6 +579,7 @@ async function layoutCss(base, stage, layout, report) {
     const unique = new Set();
     const stateRules = [], dropActs = new Set(), actTall = {};
     const startObs = () => page.evaluate((ign) => {
+      window.__pvHeldVars = null;
       window.__mut = new Map();
       window.__mo = new MutationObserver((ms) => { for (const m of ms) { const e = m.target; if (!e.hasAttribute || !e.hasAttribute('data-pz') || ign.includes(m.attributeName.toLowerCase())) continue; const k = e.getAttribute('data-pz'); const o = window.__mut.get(k) || {}; if (!(m.attributeName in o)) o[m.attributeName] = m.oldValue; window.__mut.set(k, o); } });
       window.__mo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true });
@@ -714,13 +715,17 @@ async function layoutCss(base, stage, layout, report) {
       // would stand in the reading.
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
       if (ruleOff('stepVarsHeld')) return;
-      const n = await page.evaluate(([gi, vars]) => { let L; try { L = JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []; } catch { return 0; }
+      // (And the copy's measuring leaves a held value alone until the next state is tried: a header gliding to its other
+      // height is measured again at every frame, and 75.03 px of 104 was written for one slide of Aruwant's hero; its
+      // phone page dropped 29 px each time that slide came round, 2026-12-28. PRESERVE_OFF=heldVarsKept)
+      const n = await page.evaluate(([gi, vars, keep]) => { let L; try { L = JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []; } catch { return 0; }
         const g = gi == null ? null : document.querySelectorAll('[data-pv-gal]')[gi]; let n = 0;
         for (const b of L) { if (b.t !== 'e' || !(b.n in vars)) continue;
           if (g && b.ids.some((id) => { const e = document.querySelector(`[data-pv-mv="${id}"]`); return e && (e.contains(g) || g.contains(e)); })) continue;
           const t = b.o === 'b' ? document.body : document.documentElement;
+          if (keep) (window.__pvHeldVars ||= {})[b.n] = 1;
           if (t.style.getPropertyValue(b.n) !== vars[b.n]) { t.style.setProperty(b.n, vars[b.n]); n++; } }
-        return n; }, [gi, restVars]);
+        return n; }, [gi, restVars, !ruleOff('heldVarsKept')]);
       if (n) report.stepVarsHeld = (report.stepVarsHeld || 0) + n; };
     // (The looks of a pinned top bar, just below, are such looks too: PRESERVE_OFF=pinnedVarsHeld.)
     const holdPinned = async () => { if (!ruleOff('pinnedVarsHeld')) await holdVars(null); };

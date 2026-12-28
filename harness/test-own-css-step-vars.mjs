@@ -22,11 +22,11 @@ const page = `<!doctype html><html style="--nav-height: 104px" data-pv-mvars='[{
 main{margin-top:calc(-1 * var(--nav-height))}.box{position:relative;height:400px}.slide{position:absolute;inset:0;opacity:0;background:#246}.b{background:#a42}.slide.on{opacity:1}</style></head><body>
 <header data-pv-mv="1" data-pv-spy="${spy}">menu</header><main><div class="box" data-pv-gal="${gal}"><div class="slide a on" data-pv-gi="0">one</div><div class="slide b" data-pv-gi="1">two</div></div><p>Words</p><div style="height:2000px"></div></main>
 ${MEASURED_VARS_SCRIPT}${GALLERY_SCRIPT}</body></html>`;
-const run = async (off) => {
+const run = async (off, page_ = page) => {
   if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pvstepv-'));
   fs.mkdirSync(path.join(stage, 'a'));
-  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), page);
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), page_);
   const r = (await ownCss(stage)).layouts.desktop;
   return { r, css: /<style id="pv-css">([\s\S]*?)<\/style>/.exec(fs.readFileSync(path.join(stage, 'desktop.html'), 'utf8'))?.[1] || '' };
 };
@@ -38,6 +38,14 @@ assert.ok(/margin-top:-84px/.test(off.css), 'the rule off: a step moves the page
 const slim = (css) => (css.match(/:where\(html\[data-pv-spys="slim"\]\)[^{]*\{[^}]*\}/g) || []).join('\n');
 assert.ok(/background/.test(slim(on.css)) && !/margin-top/.test(slim(on.css)), 'once scrolled the bar shrinks and the page stays where it is: ' + slim(on.css));
 assert.ok(/margin-top:-60px/.test(slim(off.css)), 'the rule off: the page moves with the bar, as before: ' + slim(off.css));
+// The header glides to its other height, and the copy measures it again at every frame, right after we hold the value:
+// a place on the way was written (75.03 px of 104 on Aruwant's phone page, 2026-12-28). What holds the slideshow is
+// read with the value held.
+// (Here the page asks for a new measure the moment the value is written, so the order is the same on every run.)
+const glides = page.replace('</body>', `<script>new MutationObserver(function(){if(document.documentElement.style.getPropertyValue('--nav-height')==='104px'&&document.querySelector('header').offsetHeight!==104)dispatchEvent(new Event('load'))}).observe(document.documentElement,{attributes:true,attributeFilter:['style']})</script></body>`);
+const margins = async (off) => ((await run(off, glides)).css.match(/margin-top:-[\d.]+px/g) || []).filter((x) => !/-104px/.test(x));
+assert.deepEqual(await margins(), [], 'no place on the way is written'); assert.notDeepEqual(await margins('heldVarsKept'), [], 'the rule off: one is, as before');
+delete process.env.PRESERVE_OFF;
 // A row whose step hands its place on in a style variable, while the row itself is only marked "forwards" at every step
 // (Dorina's product rows, 2026-12-27): each step's rule must name the variable, or the last step's place wins.
 const rowStep = (k) => [['row', `--pos: ${k ? -(k * 100 / 3) : 0}%; --cols: 3`, `data-first=${!k}`], ['strip', '', k ? 'data-state=forwards' : ''], ...[0, 1, 2].map((j) => ['card', '', j === k ? '' : 'inert='])];
