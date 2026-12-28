@@ -130,6 +130,20 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     // selection, which a mouse drag would otherwise paint blue.
     await addStyle(page, 'html,body{scroll-behavior:auto!important} *{user-select:none!important;-webkit-user-select:none!important}');
     await page.mouse.move(0, 0);
+    // The header as the page opens: how many of its links, buttons and marks are drawn in the window. Contourkin's phone
+    // copy opened with its header slid away, menu and all, and passed: the pictures differ by one thin white band, and
+    // a menu button that is out of the window is not one the copy fails to open (Shopify working set, 2026-12-28).
+    // Read before the page has moved at all: brought back up in one jump, the live header stays away too.
+    // Not Squarespace until a site check there. PRESERVE_OFF=topBarMissing
+    if (otherPlatform() && !ruleOff('topBarMissing')) out.atTop = await page.evaluate(() => {
+      let n = 0, best = null; const seen = new Set();
+      for (const h of document.querySelectorAll('header,#header,.header,[role="banner"]')) for (const e of h.querySelectorAll('a,button,summary,[role="button"],img,svg')) {
+        if (seen.has(e)) continue; seen.add(e); const b = e.getBoundingClientRect();
+        if (b.width < 8 || b.height < 8 || b.bottom < 8 || b.top > 240 || b.right < 4 || b.left > innerWidth - 4 || e.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) === false) continue;
+        n++; best ||= h;
+      }
+      return { n, at: best && window.__preserveAnchor ? window.__preserveAnchor(best) : null };
+    }).catch(() => null);
     const vh = await page.evaluate(() => innerHeight), vw = await page.evaluate(() => innerWidth);
     // Through the page once, so lazy pictures load and entrance animations have run before anything is compared.
     const H = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -627,7 +641,7 @@ export const REACT = 0.04, DRAG_REACT = 0.1, SCROLL_REACT = 0.2;
 // Two plain backdrops count as different past this sum of channel differences (white to a light grey is under it).
 export const BACK_GAP = 120;
 export function compareBehavior(live, copy, layout) {
-  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [], 'section-backdrop-differs': [], 'top-bar-not-held': [], 'top-bar-stays': [], 'top-bar-not-back': [], 'dropdown-broken': [] };
+  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [], 'section-backdrop-differs': [], 'top-bar-not-held': [], 'top-bar-stays': [], 'top-bar-not-back': [], 'top-bar-missing': [], 'dropdown-broken': [] };
   if (!live || !copy || live.error || copy.error) return lost;
   const at = (k) => copy.at[k] || live.at[k] || { blockId: k };
   for (const [k, n] of Object.entries(live.animated || {})) if ((copy.animated?.[k] || 0) < n) lost['animation-flattened'].push({ at: at(k), detail: `${n - (copy.animated?.[k] || 0)} moving picture(s) in ${k} show one still frame` });
@@ -686,6 +700,8 @@ export function compareBehavior(live, copy, layout) {
   // PRESERVE_OFF=topBarStays
   // Gone two screens down on both, back after a few steps up on the live page alone.
   if (otherPlatform() && !ruleOff('topBarBack') && live.top?.tall && copy.top?.tall && live.top.back && !copy.top.down && copy.top.back === false) lost['top-bar-not-back'].push({ at: live.top.at || { blockId: 'el:header' }, detail: `a bar ${live.top.h} px tall comes back at the top of the window when the live page is scrolled up again, none does in the copy` });
+  // Links and buttons in the live page's header as it opens, not one of them in the copy's.
+  if (otherPlatform() && !ruleOff('topBarMissing') && live.atTop && copy.atTop && live.atTop.n >= 2 && copy.atTop.n === 0) lost['top-bar-missing'].push({ at: live.atTop.at || { blockId: 'el:header' }, detail: `the header shows ${live.atTop.n} links, buttons and marks as the live page opens, none as the copy does` });
   if (otherPlatform() && !ruleOff('topBarStays') && live.top && live.top.tall && !live.top.any && copy.top?.held && copy.top.tall) lost['top-bar-stays'].push({ at: copy.top.at || { blockId: 'el:header' }, detail: `a bar ${copy.top.h} px tall stays at the top of the window as the copy scrolls down, none does on the live page` });
   // A bar the live page shows near its top and takes away further down (the stock Shopify bar: gone going down, back
   // going up) reads as "any" above, so a copy that keeps it showing all the way down passed: Tote Label's phone copy,

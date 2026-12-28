@@ -880,7 +880,7 @@ g.__pvShow=function(i){ends.forEach(clearTimeout);ends=[];if(i<0){back();cur=cur
 // A recorded rhythm (dt: ms before each step) can split one slide change into quick steps; an arrow plays a whole one.
 var dt=cfg.dt||null;function wait(i){return dt?dt[i]||cfg.auto:cfg.auto}var dmax=dt?Math.max.apply(null,dt):0;function major(i){return !dt||dt[i]>=dmax/2}
 var timer=null,sub=null;function restart(){clearTimeout(timer);if(!cfg.auto||reduce||window.__pvStill)return;
-timer=setTimeout(function tick(){if(!document.hidden)go(cur+1,1);timer=setTimeout(tick,wait((cur+1)%n))},wait((cur+1)%n))}
+timer=setTimeout(function tick(){if(!document.hidden&&!window.__pvGalHeld)go(cur+1,1);timer=setTimeout(tick,wait((cur+1)%n))},wait((cur+1)%n))}
 // Steps that differ only in a style variable the site's code keeps counting (a progress line's --intervalTime, read
 // twice per slide on Maiden Home) are one slide: an arrow or a swipe goes on to the next one that differs, and going
 // back lands on that slide's first step.
@@ -2392,18 +2392,24 @@ export function dirRestLooks($) {
 // while our checks compare pictures. A part the window only takes hold of further down (c.hold) is pinned from the first
 // time it leaves until the page is back at its top, with the class names it had then; one pinned only while the page
 // goes up (c.hold.flip) is pinned for that way alone. Visitors who ask for less motion get the two looks without the movement.
+// (kept: once back, the part is let go and stands as the page has it there. Where a class name that comes with the
+// depth alone puts it away again, it is kept where the step up brought it until the page is at its top or goes down:
+// Hadrian's header slid back and jumped away half a second later, on every step up, 2026-12-28. window.__pvNoUpKept)
 const DIR_SCRIPT = `<script id="preserve-dir">(function(){
 if(window.__pvStill)return;var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var L=[];[].forEach.call(document.querySelectorAll('[data-pv-dir]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-dir'))}catch(x){return}if(e.animate&&c&&c.dn&&c.up)L.push({e:e,c:c,s:0,a:null})});
 if(!L.length)return;var y0=scrollY;
-function play(o,m,hold,then){if(o.a){try{o.a.cancel()}catch(x){}}var a=o.a=o.e.animate(m.k,{duration:calm?1:m.d,fill:'both',easing:'linear'});if(!hold)a.onfinish=function(){if(o.a===a){a.cancel();o.a=null;if(then)then()}}}
+function play(o,m,hold,then){if(o.a){try{o.a.cancel()}catch(x){}}var a=o.a=o.e.animate(m.k,{duration:calm?1:m.d,fill:'both',easing:'linear'});if(!hold)a.onfinish=function(){if(o.a===a){a.cancel();o.a=null;if(then)then();else kept(o,m)}}}
+function ty(t){var n=/matrix\\(([^)]*)\\)/.exec(t||'');return n?+n[1].split(',')[5]:0}
+function kept(o,m){var t=(m.k[m.k.length-1]||{}).transform;if(t==null||scrollY<=0||window.__pvNoUpKept||Math.abs(ty(getComputedStyle(o.e).transform)-ty(t))<3)return;
+var f={transform:ty(t)?t:'none'};o.a=o.e.animate([f,f],{duration:1,fill:'both'});o.r=1}
 function hold(o,on){var h=o.c.hold,s=o.e.style,c=o.e.classList;if(!h||!!o.h===!!on)return;o.h=on;
 (h.on||[]).forEach(function(k){c[on?'add':'remove'](k)});(h.off||[]).forEach(function(k){c[on?'remove':'add'](k)});
 if(on){s.setProperty('position','sticky','important');s.setProperty('top',h.top,'important');if(h.z!=='auto')s.setProperty('z-index',h.z,'important')}else['position','top','z-index'].forEach(function(p){s.removeProperty(p)})}
 function upd(){var y=scrollY,d=y-y0;if(!d)return;y0=y;L.forEach(function(o){var f=o.c.hold&&o.c.hold.flip;
 if(d>0&&y>o.c.y&&!o.s){o.s=1;if(!f){hold(o,1);play(o,o.c.dn,1)}else if(o.h)play(o,o.c.dn,0,function(){hold(o,0)})}
 else if((d<0||y<=0)&&o.s){o.s=0;if(f&&y>0)hold(o,1);play(o,o.c.up,0)}
-if(y<=0)hold(o,0)})}
+if(y<=0){hold(o,0);if(o.r&&o.a&&!o.s){o.a.cancel();o.a=null}}if(d>0)o.r=0})}
 var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});
 })();</script>`;
 

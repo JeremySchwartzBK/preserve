@@ -75,6 +75,15 @@ try {
   const [good, blank] = await Promise.all([roundTrips(browser, at('good'), 'desktop'), roundTrips(browser, at('blank', true), 'desktop')]);
   assert.equal(good.length, 0, 'a slideshow that goes round full is left alone: ' + JSON.stringify(good));
   assert.equal(blank.length, 1, 'one that goes round beside a blank is found: ' + JSON.stringify(blank));
+  // Held for the width check's photos, a self-playing slideshow stays on its first slide; a visitor's plays (Rawls).
+  const plays = async (held) => {
+    const p = await browser.newPage({ viewport: { width: 1200, height: 600 } }); if (held) await p.addInitScript(() => { window.__pvGalHeld = true; });
+    await p.goto('file://' + (() => { const f = path.join(dir, 'auto' + (held ? 1 : 0) + '.html'); fs.writeFileSync(f, '<!doctype html>' + round.replace(/data-pv-gal="([^"]*)"/, (m, v) => { const c = JSON.parse(v.replace(/&quot;/g, '"')); c.auto = 400; delete c.dt; return 'data-pv-gal="' + JSON.stringify(c).replace(/"/g, '&quot;') + '"'; }).replace('</body>', GALLERY_SCRIPT + '</body>')); return f; })());
+    const look = () => p.evaluate(() => [...document.querySelectorAll('[data-pv-gi]')].map((e) => e.style.transform + e.className).join('|'));
+    const a = await look(), seen = new Set([a]); for (let k = 0; k < 8; k++) { await p.waitForTimeout(250); seen.add(await look()); } await p.close(); return seen.size;
+  };
+  const [free, stay] = await Promise.all([plays(false), plays(true)]);
+  assert.ok(free > 1, 'it plays by itself: ' + free); assert.equal(stay, 1, 'held, it stays where it is: ' + stay);
   const plain = await mids(false, bare), plainOff = await mids('__pvNoKidsCarry', bare);
   assert.ok(plain.at >= 2 && plain.least >= 560, 'slides fill the window all the way through: ' + JSON.stringify(plain));
   assert.ok(plainOff.least < 400, 'switched off, the window stands part empty: ' + JSON.stringify(plainOff));
