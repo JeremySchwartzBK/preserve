@@ -71,6 +71,30 @@ try {
   assert.equal(await tap('戻る'), main);
   await tap('Women'); assert.equal(await tap('='), '', 'the menu shuts');
   assert.equal(await tap('='), main, 'and opens again on its first level');
+  // A menu drawn from nothing each time it opens, whose levels take the place of its list (Primitive Skate, 2026-12-28):
+  // the page keeps the copy interact.mjs took of the list, hidden, and the levels hang from that.
+  {
+    const list = '<div class="slide"><button class="more" data-l="0">Shop</button><button class="more" data-l="1">Lines</button><a href="/g">Gifts</a></div>';
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font:16px sans-serif}header{height:60px}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}
+#box{position:fixed;top:60px;left:0;width:100%;height:0;overflow:hidden;background:#fff}#box.open{height:600px}.sub{background:#def}.fold{height:0;overflow:hidden}.fold.out{height:88px}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><div id="slides">${list.replace('class="slide"', 'class="slide" data-pv-at="3" data-pv-hide="" style="display:none !important"')}</div></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: ['3'], u: { again: true } }])}</script>
+<script>const box=document.querySelector('#box'),S=document.querySelector('#slides');
+const el=(h)=>{const d=document.createElement('div');d.innerHTML=h;return d.firstChild},swap=(n)=>{const o=[...S.children].find(x=>!x.hasAttribute('data-pv-hide'));S.append(n);setTimeout(()=>o&&o.remove(),150)};
+const main=()=>{const m=el('${list}');m.querySelectorAll('.more').forEach(b=>b.onclick=()=>swap(sub(+b.dataset.l)));return m};
+const sub=(i)=>{const m=el('<div class="slide sub"><button class="up">Main</button>'+(i?'<a href="/a">Alpha</a><a href="/b">Beta</a>':'<button class="plus">Boards</button><div class="fold"><a href="/c">Decks</a><a href="/d">Wheels</a></div><a href="/e">Shoes</a>')+'</div>');m.querySelector('.up').onclick=()=>swap(main());const f=m.querySelector('.plus');if(f)f.onclick=()=>m.querySelector('.fold').classList.toggle('out');return m};
+document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S.append(main());else [...S.children].forEach(x=>x.hasAttribute('data-pv-hide')||x.remove())}</script></body></html>`;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://drawn.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://drawn.test/');
+    const out = await recordMenuLevels(p); assert.ok(!out.error, out.error); assert.equal(out.kept, 3, JSON.stringify(out));
+    await p.evaluate(() => document.querySelectorAll('script:not([type])').forEach((s) => s.remove()));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')); fs.mkdirSync(path.join(dir, 'a')); const html = (await p.content()).replace('</body>', `${ACT_SCRIPT}</body>`); for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `${l}.html`), html);
+    const r = await ownCss(dir); for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
+    const q = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await q.goto('file://' + path.join(dir, 'mobile.html'));
+    const tap = async (t) => { await q.locator('button', { hasText: t }).filter({ visible: true }).first().tap(); await q.waitForTimeout(150); return q.evaluate(() => [...document.querySelectorAll('#box a,#box button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 4 && document.elementFromPoint(r.left + 9, r.top + 9) === e; }).map((e) => e.innerText).join(' ')); };
+    assert.equal(await tap('='), 'Shop Lines Gifts'); assert.equal(await tap('Shop'), 'Main Boards Shoes', 'the level takes the place of the list');
+    assert.equal(await tap('Boards'), 'Main Boards Decks Wheels Shoes', 'a list folds out inside the drawn level'); assert.equal(await tap('Main'), 'Shop Lines Gifts');
+    assert.equal(await tap('Lines'), 'Main Alpha Beta'); assert.equal(await tap('='), ''); assert.equal(await tap('='), 'Shop Lines Gifts', 'and opens on its first level again');
+  }
   // The check: rows that open more on the live page and nothing in a copy without the levels.
   const side = async (file, row) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + file); return pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, row); };
   fs.writeFileSync(f, page(code)); fs.writeFileSync(path.join(dir, 'without.html'), page(ACT_SCRIPT));

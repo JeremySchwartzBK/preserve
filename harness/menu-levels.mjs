@@ -8,6 +8,7 @@
 // Afterwards every part is put back as it was, whatever the menu's own way of closing left behind.
 // build.mjs ACT_SCRIPT replays them, own-css.mjs writes their looks. Other platforms only. PRESERVE_OFF=menuLevels
 import { splitChange, LAZY_ATTR } from './interact.mjs';
+import { ruleOff } from './rules.mjs';
 
 const MAX_ROWS = 24, MAX_MENUS = 3, BUDGET = 150000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,42 +36,65 @@ export const LEVELS_INIT = () => {
   const hit = (e) => { const h = document.elementFromPoint(...point(e)); return !!h && (h === e || e.contains(h) || (h.contains(e) && !!h.closest(CTRL))); };
   const L = window.__pvLv = {
     els: new Map(), n: 0,
+    // A menu the site's code draws from nothing each time it opens (Primitive Skate; the page keeps the copy
+    // interact.mjs took of it, hidden) and a level drawn the same way: each time one stands in the page again, its
+    // parts are paired with those of the kept copy, and the numbers given to the block before go to the new one.
+    // PRESERVE_OFF=menuDrawn (2026-12-28)
+    roots: [], live: new Map(),
+    words(e) { return (e.textContent || '').replace(/\s+/g, ''); },
+    pair(e, c) { L.twin.set(e, c); L.live.set(c, e); const a = [...e.children].filter((x) => x.localName !== 'script'), b = [...c.children].filter((x) => x.localName !== 'script'); a.forEach((x, i) => { if (b[i] && b[i].localName === x.localName) L.pair(x, b[i]); }); },
+    follow() {
+      const kept = [...L.roots.map((c) => ({ c, par: c.parentElement })), ...[...L.kept.values()].flat()]; if (!kept.length) return;
+      for (const { c, par } of kept) {
+        if (L.live.get(c)?.isConnected || !par) continue;
+        const home = [par, L.live.get(par), L.live.get(L.twin.get(par))].find((x) => x && x.isConnected); if (!home) continue;
+        const w = L.words(c), e = w && [...home.children].find((x) => x !== c && x.localName === c.localName && !L.rest?.has(x) && !x.hasAttribute('data-pv-hide') && !L.twin.get(x) && L.words(x) === w); if (e) L.pair(e, c);
+      }
+      for (const [k, e] of L.els) if (!e.isConnected) { const n = L.live.get(L.twin.get(e)); if (n && n.isConnected) L.els.set(k, n); }
+    },
+    // Where a part stands in the page as it is saved.
+    saved(e) { const c = L.twin.get(e); return c && c.isConnected ? c : e && e.isConnected ? e : null; },
+    // Before a row is pressed: the page as it is, and the part of it the row belongs to (the press can take the row away).
+    mind(k) { L.follow(); const row = L.els.get(k); L.a = L.snap(); L.sc = L.scope(row); L.over = new Set(); for (let p = row; p; p = p.parentElement) L.over.add(p); },
     ref(e) { for (const [k, x] of L.els) if (x === e) return k; L.els.set(++L.n, e); return L.n; },
-    snap() { const m = new Map(); for (const e of document.querySelectorAll('*')) m.set(e, attrs(e)); return m; },
+    snap() { const m = new Map(); for (const e of document.querySelectorAll('*')) { m.set(e, attrs(e)); e.__pvPar = e.parentElement; } return m; },
     // The part of the page a row belongs to: the highest box around it that does not hold the page's own content.
     scope(e) { let s = e; for (let p = e.parentElement; p && p !== document.body && !p.querySelector('main,#main,#MainContent,[role=main]'); p = p.parentElement) s = p; return s; },
-    diff(a, b, row) {
-      const s = L.scope(row), out = [];
+    diff(a, b) {
+      const s = L.sc, out = [];
       for (const [e, now] of b) {
-        const was = a.get(e); if (!was || !(s.contains(e) || e.contains(row))) continue;
+        const was = a.get(e); if (!was || !(s.contains(e) || L.over.has(e))) continue;
         const d = {}; for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (was[k] !== now[k]) d[k] = [was[k] ?? null, now[k] ?? null];
         if (Object.keys(d).length) out.push([L.ref(e), d, e.localName]);
       }
+      // What the press took out of the page (the list a drawn level stands in for) is hidden while the level is open.
+      for (const [e, was] of a) if (!b.has(e) && b.has(e.__pvPar) && s.contains(e.__pvPar) && (e.textContent || '').trim() && !/^(script|style|link)$/.test(e.localName)) out.push([L.ref(e), { style: [was.style ?? null, `${was.style ? was.style.replace(/;?\s*$/, ';') : ''}display:none !important`] }, e.localName]);
       return out;
     },
-    fresh(a, row) { return [...L.scope(row).querySelectorAll('*')].filter((e) => !a.has(e) && a.has(e.parentElement) && !/^(script|style|link)$/.test(e.localName) && (e.innerText || '').trim()); },
+    fresh(a) { return [...L.sc.querySelectorAll('*')].filter((e) => !a.has(e) && a.has(e.parentElement) && !/^(script|style|link)$/.test(e.localName) && (e.innerText || '').trim()); },
     // A level the site's code draws as the row is pressed and takes away again on the way back (Aruwant: a new block
     // beside the menu's own, 2026-12-28) is copied while it stands, with where it stood; `twin` says which part of the
     // copy stands for which part of the page.
     twin: new Map(), kept: new Map(),
     keep(k) {
-      L.kept.set(k, L.fresh(L.a, L.els.get(k)).map((e) => {
+      L.follow(); const had = L.kept.get(k); if (had?.length && had.every((x) => L.live.get(x.c)?.isConnected)) return;
+      L.kept.set(k, L.fresh(L.a).map((e) => {
         const c = e.cloneNode(true), from = [e, ...e.querySelectorAll('*')], to = [c, ...c.querySelectorAll('*')];
-        from.forEach((x, i) => { L.twin.set(x, to[i]); for (const a of [...to[i].attributes]) if (/^data-pv-/.test(a.name)) to[i].removeAttribute(a.name); });
+        from.forEach((x, i) => { L.twin.set(x, to[i]); L.live.set(to[i], x); for (const a of [...to[i].attributes]) if (/^data-pv-/.test(a.name)) to[i].removeAttribute(a.name); });
         for (const x of c.querySelectorAll('script')) x.remove();
-        return { e, c, par: e.parentElement, next: e.nextSibling };
+        return { e, c, par: e.parentElement, next: e.nextElementSibling };
       }));
     },
     // Into the page at the end, hidden as interact.mjs hides what a press adds. -> the parts
     place(k) {
-      return (L.kept.get(k) || []).filter((x) => x.par.isConnected).map((x) => {
+      return (L.kept.get(k) || []).map((x) => ({ ...x, par: L.saved(x.par), next: x.next && L.saved(x.next) })).filter((x) => x.par).map((x) => {
         const n = x.e.isConnected ? x.e : x.c; if (n === x.c) x.par.insertBefore(n, x.next && x.next.parentNode === x.par ? x.next : null);
         if (!n.hasAttribute('data-pv-hide')) n.setAttribute('data-pv-hide', n.style.getPropertyValue('display') + (n.style.getPropertyPriority('display') ? '!' : ''));
         n.style.setProperty('display', 'none', 'important'); return n;
       });
     },
     // Controls showing now, those further down a menu that scrolls too.
-    now(root) { return [...(root || document).querySelectorAll(CTRL)].filter(shows).map((e) => [L.ref(e), text(e)]); },
+    now(root) { L.follow(); return [...(root || document).querySelectorAll(CTRL)].filter(shows).map((e) => [L.ref(e), text(e)]); },
     menuOf(trigger, before) {
       const had = new Set(before), l = [...document.querySelectorAll(CTRL)].filter((e) => !had.has(L.ref(e)) && shows(e) && !trigger.contains(e) && !e.closest('main,#main,#MainContent,[role=main]'));
       return l.length >= 3 ? l : null;
@@ -85,7 +109,7 @@ export const LEVELS_INIT = () => {
         const h = e.getAttribute('href'); return e.localName === 'a' && (h === null || /^(#|javascript:)/.test(h.trim()));
       });
     },
-    bring(k) { const e = L.els.get(k); if (!e || !e.isConnected || !shows(e)) return null; const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) e.scrollIntoView({ block: 'center', behavior: 'instant' }); return hit(e) ? point(e) : null; },
+    bring(k) { L.follow(); const e = L.els.get(k); if (!e || !e.isConnected || !shows(e)) return null; const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) e.scrollIntoView({ block: 'center', behavior: 'instant' }); return hit(e) ? point(e) : null; },
   };
   // A press never leaves the page, whatever the row links to; the site's own code has answered by now.
   L.stay = (ev) => { const a = ev.composedPath().find((x) => x.localName === 'a' && x.hasAttribute('href')); if (a && !/^(#|javascript:)/.test(a.getAttribute('href').trim())) ev.preventDefault(); };
@@ -121,7 +145,8 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   await page.route('**/*', stay).catch(() => {});
   try {
     for (let i = 0; i < acts.length && out.menus < MAX_MENUS && !late(); i++) {
-      const d = acts[i]; if (d.k !== 'c' || (d.add || []).length) continue;
+      const d = acts[i]; if (d.k !== 'c' || ((d.add || []).length && ruleOff('menuDrawn'))) continue;
+      await page.evaluate((ids) => { window.__pvLv.roots = ids.map((id) => document.querySelector(`[data-pv-at="${id}"]`)).filter(Boolean); }, d.add || []);
       const trig = await page.evaluate((id) => { const e = document.querySelector(`[data-pv-at="${id}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return r.width && r.top >= -5 && r.top < 220 && r.width < innerWidth * 0.5 ? window.__pvLv.ref(e) : null; }, d.t[0]);
       if (!trig) continue;
       const before = await showing();
@@ -138,15 +163,15 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         const reach = async () => { for (const p of q.path) if (!(await press(p))) return false; return true; };
         if (!(await reach())) { skip('not reached'); await shut(); if (!(menu = await open())) break; continue; }
         const at0 = await showing();
-        await page.evaluate(() => { window.__pvLv.a = window.__pvLv.snap(); });
+        await page.evaluate((k) => window.__pvLv.mind(k), q.row);
         out.rows++;
         if (!(await press(q.row))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!(menu = await open())) break; continue; }
-        const r = await page.evaluate((k) => { const L = window.__pvLv, b = L.snap(), row = L.els.get(k); L.b = b; return { ch: L.diff(L.a, b, row), fresh: L.fresh(L.a, row).length }; }, q.row);
+        const r = await page.evaluate(() => { const L = window.__pvLv, b = L.snap(); return { ch: L.diff(L.a, b), fresh: L.fresh(L.a).length }; });
         const keep = () => page.evaluate((k) => window.__pvLv.keep(k), q.row);
         const at1 = await showing(), more = at1.filter((x) => !at0.includes(x));
-        const deeper = q.path.length ? [] : await page.evaluate(([l, row]) => { // (Of the menu, that is: a strip of quotes moving behind it brings its own buttons in. Tote Label, 2026-12-28.)
-          const L = window.__pvLv, s = L.scope(L.els.get(row)), drawn = L.fresh(L.a, L.els.get(row)); // (Nor of a level drawn as the row is pressed: the next time it is another block.)
-          return L.rows(l).filter((k) => s.contains(L.els.get(k)) && !drawn.some((e) => e.contains(L.els.get(k)))); }, [more, q.row]);
+        const deeper = q.path.length ? [] : await page.evaluate(([l, off]) => { // (Of the menu, that is: a strip of quotes moving behind it brings its own buttons in. Tote Label, 2026-12-28.)
+          const L = window.__pvLv, s = L.sc, drawn = off ? L.fresh(L.a) : [];
+          return L.rows(l).filter((k) => s.contains(L.els.get(k)) && !drawn.some((e) => e.contains(L.els.get(k)))); }, [more, ruleOff('menuDrawn')]);
         let u = null;
         if (!more.length || !(r.ch.length || r.fresh)) skip('nothing opened'); else if (r.fresh > 4) skip('drawn anew');
         else {
@@ -177,7 +202,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     const D = JSON.parse(el.textContent); let n = 0, top = 0; for (const e of document.querySelectorAll('[data-pv-at]')) top = Math.max(top, +e.getAttribute('data-pv-at') || 0);
     const S = window.__pvActs; if (S) S.n = Math.max(S.n, top + 1);
     const mark = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S ? S.n++ : ++top)); return e.getAttribute('data-pv-at'); };
-    const id = (k) => { let e = L.els.get(k); if (e && !e.isConnected) e = L.twin.get(e); return e && e.isConnected ? mark(e) : null; };
+    const id = (k) => { const e = L.els.get(k) && L.saved(L.els.get(k)); return e ? mark(e) : null; };
     const byRow = {};
     for (const f of found) {
       const up = f.path.length ? byRow[`${f.i}|${f.path[f.path.length - 1]}`] : D[f.i]; if (!up || !(Object.keys(f.changes).length || (L.kept.get(f.row) || []).length)) continue;
