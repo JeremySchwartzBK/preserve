@@ -323,6 +323,25 @@ export const rowStarts = () => {
   return out;
 };
 
+// Rows of small like parts (a slideshow's dots, or numbers): how many stand in each, by the nearest
+// part with an id and their order in it.
+export const dotRows = () => {
+  const out = [], nth = new Map();
+  for (const p of document.body.querySelectorAll('div,ul,ol,nav,p,span')) {
+    const k = p.children; if (k.length < 2 || k.length > 80) continue;
+    const t = k[0].tagName; let ok = true; const names = [];
+    for (const e of k) {
+      const r = e.getBoundingClientRect(), n = (e.getAttribute('aria-label') || e.textContent || '').replace(/\s+/g, ' ').trim();
+      if (e.tagName !== t || r.width < 2 || r.height < 2 || r.width > 48 || r.height > 48 || e.querySelector('img,svg,video') || (!e.hasAttribute('aria-label') && /\p{L}/u.test(n))) { ok = false; break; }
+      names.push(n);
+    }
+    if (!ok || !k[0].checkVisibility({ visibilityProperty: true })) continue;
+    const id = p.closest('[id]')?.id || '', i = nth.get(id) || 0; nth.set(id, i + 1);
+    out.push({ key: id + '#' + i, names, y: Math.round(p.getBoundingClientRect().top + scrollY) });
+  }
+  return out;
+};
+
 // Words standing in the page outside its own parts (header, main, footer, sections), and every word the page holds, seen
 // or not: what an app or a captcha service put at the end of the body.
 export const looseWords = () => {
@@ -378,6 +397,7 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
       const two = new Map((await page.evaluate(rowStarts).catch(() => [])).map((x) => [x.key, x.first]));
       m.rows = one.filter((x) => x.first && two.get(x.key) === x.first);
     }
+    if (otherPlatform() && !ruleOff('dotsDoubled')) m.dots = await page.evaluate(dotRows).catch(() => null);
     if (otherPlatform() && !ruleOff('leftOverParts')) m.words = await page.evaluate(looseWords).catch(() => null);
     if (!isCopy) {
       const drawn = await framesDrawn(page); let i = 0;
@@ -428,6 +448,14 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     const gone = p.words.filter((t) => !live.words.all.includes(t)), len = (l) => l.join('').length;
     if (len(gone) < 8 || len(gone) < len(p.words) / 2) continue;
     out['left-over-part'].push({ at: { blockId: p.id, label: gone[0].slice(0, 60), pageY: p.y }, detail: `${where}“${gone.slice(0, 2).join(' ').slice(0, 60)}” shows in the Preserve and not on the live page` });
+  }
+  // A row of dots that stands twice over: DLG International Trading's best sellers had 22 dots for 11, the old ones put
+  // back beside the redrawn ones, and the check passed it (Shopify, 2026-12-28). Exactly twice, with the same names in
+  // the same order both times over: a slideshow with more or fewer pages is not this. PRESERVE_OFF=dotsDoubled
+  for (const l of live.dots || []) {
+    const c = (copy.dots || []).find((x) => x.key === l.key), n = l.names.length; if (!c || c.names.length !== 2 * n) continue;
+    if (!l.names.every((x, i) => c.names[i] === x && c.names[i + n] === x)) continue;
+    out['left-over-part'].push({ at: { blockId: l.key.replace(/#\d+$/, ''), label: 'slideshow dots', pageY: c.y }, detail: `${where}a slideshow's row of ${n} dots shows twice in the Preserve` });
   }
   // Sections where some words differ (contact details we replace, live edits): rows there size around other words.
   const reworded = new Set();

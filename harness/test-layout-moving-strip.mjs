@@ -37,8 +37,12 @@ const starts = (l, c) => compareLayout(l, c)['row-starts-elsewhere'].length;
 assert.equal(starts(row('tee'), row('sock')), 1, 'a row three along'); assert.equal(starts(row('tee'), row('tee')), 0);
 assert.equal(starts(row('tee'), row('sock', ['sock', 'mug', 'tee', 'cap', 'coat'])), 0, 'a shuffled list has no first item to compare');
 // Words at the end of the body that the live page holds nowhere: a captcha's notice (Mycurestore, 2026-12-27).
-const page = (loose) => ({ blocks: {}, overlaps: {}, words: { loose: [{ words: loose, y: 900, id: 'x' }], all: 'privacy terms skip to content '.repeat(10) } });
-const left = (w) => compareLayout(page([]), page(w))['left-over-part'].length;
+const loosePage = (loose) => ({ blocks: {}, overlaps: {}, words: { loose: [{ words: loose, y: 900, id: 'x' }], all: 'privacy terms skip to content '.repeat(10) } });
+const left = (w) => compareLayout(loosePage([]), loosePage(w))['left-over-part'].length;
 assert.equal(left(['protected by hcaptcha', 'privacy', 'terms']), 1, 'the notice is reported'); assert.equal(left(['skip to content']), 0, 'words the live page holds are not');
+// A slideshow's row of dots that stands twice over (DLG International Trading, 2026-12-28).
+const dots = (n) => ({ blocks: {}, overlaps: {}, dots: [{ key: 's#0', names: n, y: 0 }] }), two = (l, c) => compareLayout(dots(l), dots(c))['left-over-part'].length;
+assert.equal(two(['1', '2', '3'], ['1', '2', '3', '1', '2', '3']), 1, 'the doubled row is reported');
+assert.equal(two(['1', '2', '3'], ['1', '2', '3']), 0); assert.equal(two(['1', '2', '3'], ['1', '2', '3', '4', '5', '6']), 0, 'a slideshow with more pages is not a doubled row');
 console.log('layout-moving-strip: ok');
 process.exit(0);
