@@ -1488,7 +1488,7 @@ let claimShown = null;  // the claim page on screen: background redraws leave it
 // a Team owner share both; only the words differ.
 function claimWords(g) {
   const site = (() => { try { return new URL(g.site).hostname.replace(/^www\./, ''); } catch { return g.site || ''; } })();
-  const title = g.title || site;
+  const title = (g.title || site).replace(/\.+$/, '');   // a title ending in a period ("Minaa B.") ends the sentence once
   const left = Math.max(1, Math.ceil((new Date(g.expires_at) - Date.now()) / 864e5));
   const when = left <= 31 ? `in the next ${left === 1 ? 'day' : `${left < 10 ? ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][left] : left} days`}`
     : `by ${new Date(g.expires_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}`;

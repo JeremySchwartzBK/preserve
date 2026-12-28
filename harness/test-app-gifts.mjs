@@ -65,7 +65,7 @@ await page.goto(link, { waitUntil: 'load' }); await sleep(1000);
 assert.match(await page.evaluate(() => location.hash), /^#\/copy\//, 'claimed link opens their Preserve');
 // Made for you (outreach): the short claim page, then Look first with the claim bar, then claiming from the bar.
 await page.goto(base + '/?demo#/claim/madeforyou', { waitUntil: 'load' }); await sleep(1000);
-assert.match(await text(), /Harbor & Pine Studio, we preserved Minaa B\. for you\./, 'made-for-you heading');
+assert.match(await text(), /Harbor & Pine Studio, we preserved Kosa Artist Residency for you\./, 'made-for-you heading');
 assert.match(await text(), /Claim it in the next 14 days\. After that the offer ends\./, '14 days to claim');
 await shot('claim-made-for-you.png');
 await page.getByText('Look first').click(); await sleep(800);
