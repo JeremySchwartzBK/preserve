@@ -6409,7 +6409,7 @@ function afterCanvasStills() {
 export async function shadowStills(page, outDir, prof, info) {
   const keep = otherPlatform() && !ruleOff('shadowKept');
   await page.evaluate(slottedHelper);
-  const [n, kept] = await page.evaluate(async ([keep, marker, slots, outer, partsLive, partsWhole]) => {
+  const [n, kept] = await page.evaluate(async ([keep, marker, slots, outer, partsLive, partsWhole, partsRoot]) => {
     let i = 0; const kept = [];
     let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch {}
     // The page's own rules for the named pieces of a sealed part (".drawer::part(content) {…}"): the copy's stylesheet
@@ -6435,6 +6435,10 @@ export async function shadowStills(page, outDir, prof, info) {
       // played: Mackage's phone menu is the window less "--menu-offset-top", written as it opens; saved as it stood at
       // rest it was the whole window tall and its foot hung below the screen (Shopify, 2026-12-28). PRESERVE_OFF=shadowPartsLive
       const live = new Set(), held = []; if (partsLive) for (const d of acts) for (const id in d.ch || {}) { const n = Object.keys(d.ch[id].s || {}).filter((x) => x.startsWith('--')); if (n.length && document.querySelector(`[data-pv-at="${id}"]`)?.contains(el)) n.forEach((x) => live.add(x)); }
+      // And one the site keeps on the page's root by script, which the copy keeps there too: the height of the bar of
+      // announcements the copy leaves out is nought there, and Mackage's menu veil, saved with the height it had, began
+      // 45 px under the header (Shopify, 2026-12-28). PRESERVE_OFF=shadowPartsRoot
+      if (partsRoot) for (const x of document.documentElement.style) if (x.startsWith('--') && getComputedStyle(el).getPropertyValue(x).trim() === document.documentElement.style.getPropertyValue(x).trim()) live.add(x);
       const cs = getComputedStyle(el), val = (t) => { for (let k = 0; k < 6 && t.includes('var('); k++) t = t.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)/g, (m, name, other) => { const v = cs.getPropertyValue(name).trim(); if (live.has(name) && !held.some((h) => h[0] === name)) { held.push([name, `@@${held.length}@@`]); } const h = held.find((x) => x[0] === name); if (h) { h[2] = v || (other !== undefined ? other : ''); return h[1]; } return v || (other !== undefined ? other : m); }); for (const h of held) t = t.split(h[1]).join(h[2] ? `var(${h[0]}, ${h[2]})` : `var(${h[0]})`); return t; };
       // A shorthand that names a variable, with one of its longhands set again after it ("background: rgb(var(--background));
       // background-image: var(--gradient)"), reads back from the browser with every other longhand empty: those are
@@ -6523,7 +6527,7 @@ export async function shadowStills(page, outDir, prof, info) {
       el.setAttribute('data-preserve-still', `${i++}`);
     }
     return [i, kept];
-  }, [keep, otherPlatform() && !ruleOff('stillNotMarker'), !ruleOff('shadowSlotted'), !ruleOff('shadowParts'), !ruleOff('shadowPartsLive'), !ruleOff('shadowPartsWhole')]);
+  }, [keep, otherPlatform() && !ruleOff('stillNotMarker'), !ruleOff('shadowSlotted'), !ruleOff('shadowParts'), !ruleOff('shadowPartsLive'), !ruleOff('shadowPartsWhole'), !ruleOff('shadowPartsRoot')]);
   if (kept.length) (info.shadowKept ||= {})[prof] = kept;
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });
