@@ -241,9 +241,10 @@ export function emailPage({ preview, hi, blocks, button, link, signoff, footer, 
   const p = (t) => `<p style="margin:0 0 16px">${escHtml(t)}</p>`;
   const render = (list) => list.map((b) => (Array.isArray(b)
     ? `<ul style="margin:0 0 16px;padding-left:22px">${b.map((t) => `<li style="margin:0 0 6px">${t && t.href ? `<a href="${escHtml(t.href)}" style="color:#1d1d1b">${escHtml(t.text)}</a>${t.after ? escHtml(t.after) : ''}` : escHtml(t)}</li>`).join('')}</ul>`
+    : b && b.href ? `<p style="margin:0 0 16px;font-size:14px"><a href="${escHtml(b.href)}" style="color:#6b6b66">${escHtml(b.text)}</a></p>`
     : p(b))).join('\n');
   const body = render(blocks);
-  const asText = (list) => list.map((b, i) => (Array.isArray(b) ? b.map((t) => (t && t.text ? `- ${t.text}${t.after || ''}${t.href ? `: ${t.href}` : ''}` : `- ${t}`)).join('\n') : b) + (Array.isArray(list[i + 1]) ? '\n' : '\n\n')).join('');
+  const asText = (list) => list.map((b, i) => (Array.isArray(b) ? b.map((t) => (t && t.text ? `- ${t.text}${t.after || ''}${t.href ? `: ${t.href}` : ''}` : `- ${t}`)).join('\n') : b && b.href ? `${b.text}: ${b.href}` : b) + (Array.isArray(list[i + 1]) ? '\n' : '\n\n')).join('');
   const lines = asText(blocks);
   // after: blocks below the button (a list of addresses, say), before the sign-off.
   const text = `${hi}\n\n${lines}${button ? `${button}: ${link}\n\n` : ''}${asText(after)}${signoff.join('\n')}\n${footer ? `\n${footer}\n` : ''}`;

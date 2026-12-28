@@ -36,6 +36,8 @@ assert.match(m.text, /We compared the seven client sites in your portfolio with 
 assert.match(m.text, /One has already been redesigned\. We’ve included the URL at the bottom of this email\./);
 assert.match(m.text, /Four live sites still match your screenshots\./);
 assert.match(m.text, /The site that has changed:\n- Harbor \(redesigned\): https:\/\/harbor\.com\//);
+assert.match(m.text, /We couldn’t compare two; the full report says why\./);
+assert.match(m.text, /See the full report: https:\/\/preserve\.studio\/report\/abc/); assert.match(m.html, /See the full report/);
 assert.match(m.text, /on the waitlist/); assert.doesNotMatch(m.text, /\$/, 'no price');
 assert.match(m.text, /The Preserve Team/); assert.match(m.html, /asked for a portfolio audit/);
 m = auditEmail({ secret: 'x', portfolio: 'a.co', counts: { redesigned: 2, gone: 1, intact: 1 }, projects: [{ client: 'G', liveUrl: 'https://g.com/', category: 'gone' }] });
@@ -54,9 +56,9 @@ assert.deepEqual(marked, [], 'not marked when the send fails');
 
 // With the audit's Preserve: the claim button, the 14 days, no waitlist line.
 m = auditEmail({ secret: 'abc', portfolio: 'dee.studio', counts: { intact: 3 }, preserve_copy: 'k1', preserve_title: 'Bloom Bakery | Home', preserve_url: 'https://bloom.com/' }, { preserveLink: 'https://app/?ready=t' });
-assert.match(m.text, /We’ve made a Preserve of Bloom Bakery for you, which you can review and claim below\./);
-assert.match(m.text, /\(You have 14 days to claim your Preserve\.\)/);
-assert.match(m.text, /Review and claim your Preserve: https:\/\/app\/\?ready=t/);
+assert.match(m.text, /We’ve made a Preserve of Bloom Bakery for you, which you can review and accept below\./);
+assert.match(m.text, /\(You have 14 days to accept your Preserve\.\)/);
+assert.match(m.text, /Review and accept your Preserve: https:\/\/app\/\?ready=t/);
 assert.doesNotMatch(m.text, /waitlist/);
 
 // Jeremy's review: an email with a signed link; the page; a choice only by POST.

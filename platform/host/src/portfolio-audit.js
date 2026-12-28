@@ -47,6 +47,7 @@ export async function requestAudit(req, env, { sql, f = fetch }) {
 // email per report, sent from the minute check once audit_settings.emails_from is set; reports approved before then
 // are never emailed. The report link is the site's /report/<secret> page.
 export const REPORT = 'https://preserve.studio/report/';
+export const REPORT_LINK = true;    // the small "See the full report" link at the bottom of the results email
 export const PRIVATE_BETA = true;   // the audit is the beta waitlist sign-up; false once Preserve is open to all
 const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const num = (n) => (n < 10 ? WORDS[n] : String(n));
@@ -71,17 +72,20 @@ export function auditEmail(row, { beta = PRIVATE_BETA, preserveLink = null } = {
     blocks.push(`${cap(parts.join(' and '))}. We’ve included the ${lost === 1 ? 'URL' : 'URLs'} at the bottom of this email.`);
   }
   if (match) blocks.push(match === 1 ? 'One live site still matches your screenshots.' : `${cap(num(match))} live sites still match your screenshots.`);
+  // Sites we couldn't compare, so the numbers add up; the report says why for each.
+  if (unclear) blocks.push(unclear === 1 ? 'We couldn’t compare one; the full report says why.' : `We couldn’t compare ${num(unclear)}; the full report says why.`);
   const made = row.preserve_copy && preserveLink;
   if (made) {
-    blocks.push(`We’ve made a Preserve of ${siteOf(row.preserve_title, row.preserve_url)} for you, which you can review and claim below. You can also create an interactive tour that will give prospective clients a better sense of the strategic insights and creative decisions that went into the final product.`);
-    blocks.push('(You have 14 days to claim your Preserve.)');
+    blocks.push(`We’ve made a Preserve of ${siteOf(row.preserve_title, row.preserve_url)} for you, which you can review and accept below. You can also create an interactive tour that will give prospective clients a better sense of the strategic insights and creative decisions that went into the final product.`);
+    blocks.push('(You have 14 days to accept your Preserve.)');
   } else if (beta) blocks.push('Preserve is in private beta. You’re on the waitlist, and we’ll email you as soon as it opens to everyone.');
   // The redesigned and gone sites, by name, with their addresses.
   const lostList = (row.lost || (row.projects || []).filter((p) => ['redesigned', 'gone'].includes(p.category)).map((p) => ({ client: p.client, url: p.liveUrl, category: p.category })))
     .filter((p) => p.url).map((p) => ({ text: p.client || hostOf(p.url), after: p.category === 'gone' ? ' (no longer live)' : ' (redesigned)', href: p.url }));
   const after = lostList.length ? [lostList.length === 1 ? 'The site that has changed:' : 'The sites that have changed:', lostList] : [];
+  if (REPORT_LINK && row.secret) after.push({ text: 'See the full report', href: REPORT + row.secret });
   const preview = lost ? `${cap(num(lost))} of your client sites ${lost === 1 ? 'has' : 'have'} changed since launch.` : 'See each live site beside your screenshot.';
-  return { subject, ...emailPage({ preview, hi: 'Hello,', blocks, after, button: made ? 'Review and claim your Preserve' : null, link: made ? preserveLink : null,
+  return { subject, ...emailPage({ preview, hi: 'Hello,', blocks, after, button: made ? 'Review and accept your Preserve' : null, link: made ? preserveLink : null,
     signoff: ['The Preserve Team'], footer: 'You’re getting this because you asked for a portfolio audit at preserve.studio.' }) };
 }
 
