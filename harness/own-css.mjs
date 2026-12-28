@@ -860,7 +860,7 @@ async function layoutCss(base, stage, layout, report) {
             const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} }, out = {};
             const px = Object.values(d.ch).flatMap((c) => Object.entries(c.s || {})).filter(([n, v]) => n.startsWith('--') && /^[\d.]+px$/.test(String(v[1]).trim())).map(([, v]) => parseFloat(v[1]));
             for (const [k, was, own] of cand) { const e = document.querySelector(`[data-pz="${k}"]`); if (!e) continue; const top = e.getBoundingClientRect().top + scrollY, gap = was - top;
-              if (gap > (own ? -1 : 1) && gap <= 160 && px.some((x) => Math.abs(x - was) <= 2)) out[k] = Math.round(100 * top) / 100; }
+              if (gap > (own ? -1 : 1) && gap <= 160 && (gap <= 1 || px.some((x) => Math.abs(x - was) <= 2))) out[k] = Math.round(100 * top) / 100; }
             return out; }, [i, cand]).catch(() => ({})) : {};
           // The same written straight onto the menu as a number ("max-height: 743px", the window less the header's foot):
           // the script puts it back as it was on the phone recorded. Where that number is all that keeps a wide pinned
