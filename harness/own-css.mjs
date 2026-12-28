@@ -467,6 +467,8 @@ async function layoutCss(base, stage, layout, report) {
     // PRESERVE_OFF=sidesOverLogical (see cascade in the engine)
     if (otherPlatform() && !ruleOff('sidesOverLogical')) await page.evaluate(() => { window.__ocSidesOver = true; });
     if (otherPlatform() && !ruleOff('hoverChangedOnly')) await page.evaluate(() => { window.__ocHoverChanged = true; });
+    // PRESERVE_OFF=hoverIndex (see hoverIndex in the engine)
+    if (otherPlatform() && !ruleOff('hoverIndex')) await page.evaluate(() => { window.__ocHoverIndex = true; });
     // PRESERVE_OFF=spriteVars (see spriteParts in the engine)
     if (otherPlatform() && !ruleOff('spriteVars')) await page.evaluate(() => { window.__ocSpriteVars = true; });
     await page.addScriptTag({ content: ENGINE });

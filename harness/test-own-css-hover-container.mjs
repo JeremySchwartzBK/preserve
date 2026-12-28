@@ -25,5 +25,19 @@ try {
   assert.equal(wide.display, 'flex', 'in a card 310 px wide the button stays when the picture is pointed at: ' + JSON.stringify(wide));
   assert.equal(wide.opacity, '1', 'and shows, by the rule outside the container query: ' + JSON.stringify(wide));
   assert.equal(narrow.display, 'none', 'in a card 60 px wide the rule holds: ' + JSON.stringify(narrow));
+  // Read once for all the parts (hoverIndex), every part gives what it gives read afresh: rules at rest, ":not(:hover)",
+  // a sibling's hover, media rules, !important, a pseudo-element and a variable set by the hover (Minimad Things'
+  // 16,700 rules ran the step out of its twenty minutes, 2026-12-28).
+  await page.setContent(`<style>
+:root{--c:red} .m a{color:var(--c);opacity:.5} .m a:hover{--c:blue;opacity:1} .m:hover a:not(:hover){opacity:.2} .m a:hover ~ i{color:green!important} .m i{color:gray}
+.m a::after{content:"x";width:0} .m a:hover::after{width:9px} @media (max-width:500px){.m a:hover{color:pink}} @media (min-width:900px){.m a:hover b{font-weight:300}} .box{container-type:inline-size}
+@container (max-width:200px){.m:hover b{display:none}}
+</style><div class="m" data-pz=1><a data-pz=2>one<b data-pz=3>b</b></a><a data-pz=4>two</a><i data-pz=5>i</i><div class="box" style="width:100px" data-pz=6><b data-pz=7>c</b></div></div>`);
+  await page.evaluate(() => { delete window.__oc; window.__ocHoverChanged = true; });
+  await page.addScriptTag({ content: ENGINE });
+  const all = (ix) => page.evaluate((ix) => { window.__ocHoverIndex = ix; window.__oc.hoverTargets(400); const o = {}; for (const t of [1, 2, 3, 4, 5, 6, 7]) o[t] = Object.entries(window.__oc.captureHover(t)).sort(); return o; }, ix);
+  const afresh = await all(false), once = await all(true);
+  assert.deepEqual(once, afresh);
+  assert.ok(JSON.stringify(once[2]).includes('green') && JSON.stringify(once[1]).includes('none') && JSON.stringify(once[2]).includes('9px'), 'the hovers are there at all: ' + JSON.stringify(once));
   console.log('own-css hover container: ok');
 } finally { await b.close(); }
