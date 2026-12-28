@@ -95,6 +95,12 @@ try {
   const said = (l, c) => compareBehavior({ ...live, menus: l }, { ...good, menus: c }, 'desktop')['dropdown-broken'];
   assert.ok(/menu 2/.test(said(both, one)[0]?.detail) && !/menu 1/.test(said(both, one)[0].detail), 'the one shut in the copy is named');
   assert.deepEqual([said(both, both), said(one, both), said(both, {}), said(null, one)], [[], [], [], []], 'alike, live shut, no such item, not looked at: nothing said');
+  // One that opens on both, in the corner of the copy's window instead of under its link, is found too (Little Big Bikes).
+  const { strayHeaderMenus } = await import('./header-menus.mjs');
+  assert.deepEqual(strayHeaderMenus({ guide: [30, 31, 32], faqs: [30, 31], about: [] }, { guide: [0, 1, 2], faqs: [31, 32], about: [] }), ['guide']);
+  const stray = (l, c) => compareBehavior({ ...live, menuPlaces: l }, { ...good, menuPlaces: c }, 'desktop')['menu-misplaced'];
+  assert.ok(/guide/.test(stray({ guide: [30, 31] }, { guide: [0, 1] })[0]?.detail));
+  assert.deepEqual([stray({ guide: [30, 31] }, { guide: [31, 36] }), stray({ guide: [30, 31] }, {}), stray(undefined, { guide: [0, 1] })], [[], [], []], 'overlapping, missing or not looked at: nothing said');
   console.log('top bar held: ok');
 } finally { await browser.close(); srv.close(); }
 process.exit(0);

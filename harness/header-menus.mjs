@@ -7,8 +7,9 @@ const MAX_ITEMS = 12;
 // At least this many of the 42 looked-at points must be newly covered on the live page before it counts as a menu.
 export const MENU_POINTS = 2;
 
-// { words of the item: points of the window that a part of the header newly covers while it is hovered }
-export async function probeHeaderMenus(page) {
+// { words of the item: points of the window that a part of the header newly covers while it is hovered }, and in
+// "places" which of the points those are.
+export async function probeHeaderMenus(page, places = {}) {
   await page.evaluate(() => scrollTo(0, 0)); await page.mouse.move(700, 885); await sleep(900);
   const items = await page.evaluate((max) => {
     const out = [], said = new Set();
@@ -37,7 +38,8 @@ export async function probeHeaderMenus(page) {
   for (const [t, x, y] of items) {
     await page.mouse.move(700, 885); await sleep(350);
     await page.mouse.move(x, y, { steps: 5 }); await sleep(800);
-    out[t] = (await grid()).filter((v, k) => v[0] !== rest[k][0] && v[1] && !rest[k][1]).length;
+    places[t] = (await grid()).flatMap((v, k) => (v[0] !== rest[k][0] && v[1] && !rest[k][1] ? [k] : []));
+    out[t] = places[t].length;
   }
   await page.mouse.move(700, 885); await sleep(350);
   return out;
@@ -46,4 +48,11 @@ export async function probeHeaderMenus(page) {
 // The items whose menu opens on the live page and shows nothing in the copy. An item the copy doesn't have is not judged here.
 export function lostHeaderMenus(live, copy) {
   return Object.entries(live || {}).filter(([t, n]) => n >= MENU_POINTS && copy?.[t] === 0).map(([t]) => t);
+}
+
+// The items whose menu opens on both pages, but nowhere near the same place: not one looked-at point in common. Little
+// Big Bikes' first menu opened in the corner of the window instead of under its link, and "it opens" was all that was
+// asked (Shopify, 2026-12-28). PRESERVE_OFF=headerMenuPlace
+export function strayHeaderMenus(live, copy) {
+  return Object.entries(live || {}).filter(([t, a]) => a.length >= MENU_POINTS && copy?.[t]?.length >= MENU_POINTS && !a.some((k) => copy[t].includes(k))).map(([t]) => t);
 }

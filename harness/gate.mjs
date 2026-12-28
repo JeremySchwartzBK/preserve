@@ -110,6 +110,7 @@ const BEHAVIOR_TEXT = {
   'section-backdrop-differs': 'a section has a different background colour than on the live page',
   'top-bar-not-held': 'a bar that stays at the top of the window as the live page scrolls goes away with the page here',
   'dropdown-broken': 'a header menu that opens on the live page doesn\u2019t open',
+  'menu-misplaced': 'a header menu opens in another place than on the live page',
   'menu-row-dead': 'a row of the opened phone menu opens more on the live page, and nothing here',
   'top-bar-missing': 'the header shows as the live page opens, and not here',
   'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
