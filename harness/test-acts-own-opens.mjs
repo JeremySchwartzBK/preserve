@@ -70,6 +70,50 @@ try {
   await copy.click('#b2'); await sleep(600);
   assert.equal(await open(), 'Ask a question', 'the second button opens its own form');
 
+  // A menu button of the builder's own on a template our menu stand-in does not know (60-site test, 2026-12-27): in
+  // a bar pinned to the bottom of a phone screen, it opens a tray by a class on the page, hides, and a close button of
+  // the template's own shows beside where it was, outside both the bar and the tray. It is pressed ("own-menu"), kept
+  // with that close button, and both work in the copy. PRESERVE_OFF=pressOwnMenu
+  const MENU = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>
+body{margin:0;font:16px sans-serif} main{height:1600px;background:#cde}
+#bar{position:fixed;left:0;right:0;bottom:0;height:60px;background:#fff;display:flex;align-items:center}
+#navToggleMobile{display:block;width:110px;height:20px;margin-left:20px;background:#234} body.nav-open #navToggleMobile{visibility:hidden}
+#navCloseToggle{position:fixed;left:20px;bottom:20px;width:26px;height:20px;background:#a22;display:none;z-index:9} body.nav-open #navCloseToggle{display:block}
+#tray{position:fixed;left:0;top:0;right:0;bottom:60px;background:#fff;transform:translateX(-100%)} body.nav-open #tray{transform:none}
+#tray a{display:block;padding:20px}</style></head><body><main>Words</main>
+<div id="tray"><a href="/about">About</a><a href="/services">Services</a><a href="/contact">Contact</a></div>
+<label id="navCloseToggle" class="nav-toggle-close-label"></label>
+<div id="bar"><a id="navToggleMobile" class="nav-toggle-label nav-toggle-label--mobile"></a></div>
+<script src="https://static1.squarespace.com/static/site.js"></script></body></html>`;
+  const MENU_OWN = `document.getElementById('navToggleMobile').addEventListener('click', function () { document.body.classList.add('nav-open'); });
+document.getElementById('navCloseToggle').addEventListener('click', function () { document.body.classList.remove('nav-open'); });`;
+  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+  const runMenu = async () => {
+    const ctx = await browser.newContext(phone);
+    await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: MENU }));
+    await ctx.route('https://static1.squarespace.com/static/site.js', (r) => r.fulfill({ contentType: 'text/javascript', body: MENU_OWN }));
+    await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage();
+    await page.goto('https://site.test/'); await sleep(400);
+    return { page, rec: await recordInteractions(page, 'mobile') };
+  };
+  const m = await runMenu();
+  assert.equal(m.rec.kept, 1, 'the menu button is pressed and kept: ' + JSON.stringify(m.rec));
+  assert.ok(m.rec.states[0].u.close, 'with the close button the template shows in its place: ' + JSON.stringify(m.rec));
+  let mh = await m.page.evaluate(() => '<!doctype html>' + document.documentElement.outerHTML);
+  mh = mh.replace(/<script src="https:\/\/static1\.squarespace\.com\/static\/site\.js"><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>');
+  const mc = await (await browser.newContext(phone)).newPage();
+  await mc.setContent(mh); await sleep(300);
+  const links = () => mc.evaluate(() => [...document.querySelectorAll('#tray a')].filter((a) => { const r = a.getBoundingClientRect(); return r.right > 0 && r.left < innerWidth; }).length);
+  assert.equal(await links(), 0, 'the menu is closed at rest');
+  await mc.tap('#navToggleMobile'); await sleep(600);
+  assert.equal(await links(), 3, 'a tap on the menu button opens the menu in the copy');
+  await mc.tap('#navCloseToggle'); await sleep(600);
+  assert.equal(await links(), 0, 'and a tap on the close button closes it');
+  process.env.PRESERVE_OFF = 'pressOwnMenu';
+  const moff = await runMenu(); delete process.env.PRESERVE_OFF;
+  assert.equal(moff.rec.candidates, 0, 'with the rule off the menu button is not pressed: ' + JSON.stringify(moff.rec));
+
   process.env.PRESERVE_OFF = 'pressOwnOpens';
   const off = await run(); delete process.env.PRESERVE_OFF;
   assert.equal(off.rec.candidates, 0, 'with the rule off none is pressed: ' + JSON.stringify(off.rec));

@@ -260,6 +260,11 @@ export const TIMED_PART_RECTS = () => document.documentElement.hasAttribute('dat
 // Starts from the saved stop. Stays put with reduced motion and while our own tools read the copy.
 // A page with more than one round (data-pv-tparts.more; each part says which with g) gets a clock for each, and the
 // root names each round's stop on its own attribute (data-pv-tps1 for the second round, and so on).
+// A press on a part of the round that is a button and is "the one" at exactly one stop (a dot lit for its slide, a
+// tab that is current) goes to that stop, and a button beside the parts that names a direction (next, right, prev,
+// left) steps the round; the clock starts again from there. The round went by itself in the copy and its dots and
+// arrows did nothing (an older template's own slideshow; 60-site test, Jeremy's review, 2026-12-27). Rounds of three
+// stops or more for the dots: with two, either part is "the one" at one stop. PRESERVE_OFF=tpartsPress
 export const TPARTS_SCRIPT = `<script id="preserve-tparts">(function(){
 var still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var root=document.documentElement,c0;try{c0=JSON.parse(root.getAttribute('data-pv-tparts'))}catch(x){return}
@@ -278,5 +283,12 @@ if(p.p){var u=src(e,p,cur);if(u&&e.getAttribute('src')!==u)e.setAttribute('src',
 if(cur===cur0)root.removeAttribute(name);else root.setAttribute(name,String(cur));fill()}
 function arm(){clearTimeout(t);if(still||window.__pvStill)return;ahead();t=setTimeout(function(){if(!document.hidden)set(cur+1);arm()},c.dt[cur]||c.dt[0]||5000)}
 (window.__pvTpR=window.__pvTpR||[]).push({n:n,parts:P.map(function(q){return q[0]}),step:function(d){set(cur+d);arm()}});
+if(!window.__pvNoTpPress){var one=function(p){var hit=-1,k,j;for(k=0;k<n;k++){var o=0;for(j=0;j<n;j++)if(j!==k&&p.s[j].join(' ')!==p.s[k].join(' '))o++;if(o===n-1){var same=1,a=p.s[(k+1)%n].join(' ');for(j=0;j<n;j++)if(j!==k&&p.s[j].join(' ')!==a)same=0;if(same){if(hit>=0)return -1;hit=k}}}return hit};
+var box=null;P.forEach(function(q){if(!box)box=q[0].parentElement;while(box&&!box.contains(q[0]))box=box.parentElement});
+var BTN='button,[role=button],[role=tab],a:not([href]),a[href="#"]';
+document.addEventListener('click',function(e){var b=e.target&&e.target.closest&&e.target.closest(BTN);if(!b)return;
+for(var i=0;i<P.length;i++)if(P[i][0]===b||b.contains(P[i][0])){var k=n>2?one(P[i][1]):-1;if(k>=0){e.preventDefault();set(k);arm()}return}
+if(!box||box===document.body||box===root||!box.contains(b))return;var w=((b.getAttribute('aria-label')||'')+' '+(b.className&&b.className.baseVal!==undefined?b.className.baseVal:b.className||'')).toLowerCase();
+var d=/next|right|forward/.test(w)?1:/prev|left|back/.test(w)?-1:0;if(d){e.preventDefault();set(cur+d);arm()}},true)}
 if(!still&&!window.__pvStill)fill();arm()}
 run(c0,0);(c0.more||[]).forEach(function(c,i){run(c,i+1)})})();</script>`;

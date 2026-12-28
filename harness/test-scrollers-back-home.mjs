@@ -44,5 +44,24 @@ try {
   assert.equal(on.hov, 300, 'and the pointer then brings the second picture, as on arrival');
   const off = await run('rowsBackHome');
   assert.notEqual(off.x, 0, 'with the rule off the row is left moved on (the test sees what it means to): ' + JSON.stringify(off));
+  // A carousel the site moves itself (a transform on a list that could also scroll): the recorder presses its
+  // "next" arrow to see whether the row scrolls, the list steps on instead, and the press is undone with the back
+  // arrow, for the page and for the site's own count. With PRESERVE_OFF=arrowOwnUndo it was left a step in.
+  const OWN = `<!doctype html><html><head><style>body{margin:0}.wrap{width:800px;margin:60px;position:relative}.view{overflow:hidden}
+.list{overflow-x:scroll;white-space:nowrap;transition:transform .3s;scrollbar-width:none}.list>*{display:inline-block;width:25%;height:200px}.pager{position:absolute;top:-34px;width:28px;height:28px;background:#000;cursor:pointer}</style></head><body>
+<div class="wrap"><span class="summary-carousel-pager-prev pager" role="button" aria-label="Previous" style="right:40px"></span><span class="summary-carousel-pager-next pager" role="button" aria-label="Next" style="right:0"></span>
+<div class="view"><div class="list" id="list" style="transform: translateX(0%);">${Array.from({ length: 12 }, (_, i) => `<div style="background:hsl(${i * 30},60%,60%)"></div>`).join('')}</div></div></div><div style="height:1500px"></div>
+<script>var at=0;function go(d){at=Math.max(0,Math.min(2,at+d));document.getElementById('list').style.transform='translateX('+(-100*at)+'%)'}
+document.querySelector('.summary-carousel-pager-next').addEventListener('click',function(){go(1)});document.querySelector('.summary-carousel-pager-prev').addEventListener('click',function(){go(-1)})</script></body></html>`;
+  const own = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    await page.setContent(OWN); await page.waitForTimeout(400);
+    await recordScrollers(page, { watchMs: 1500, drag: false }); await page.waitForTimeout(500);
+    const end = await page.evaluate(() => [document.getElementById('list').style.transform, window.at]);
+    await page.close(); delete process.env.PRESERVE_OFF; return end;
+  };
+  assert.deepEqual(await own(), ['translateX(0%)', 0], 'the carousel is left on its first cards, page and site alike');
+  assert.equal((await own('arrowOwnUndo'))[1], 1, 'with the rule off it is left a step in (the test sees what it means to)');
   console.log('rows are left where the recorder found them: ok');
 } finally { await browser.close(); }
