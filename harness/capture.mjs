@@ -1379,7 +1379,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest, markFirst]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1899,6 +1899,14 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // Where the others are evenly paced it takes theirs. Yellowbox's photo strip rests three seconds on each of its
       // three stops, and the copy hurried through one of them in 1.4 (2026-12-28). PRESERVE_OFF=firstRest
       if (firstRest && auto && !inst && dt.length >= 3) { const o = dt.filter((x, i) => i !== 1 && x > 0); if (o.length >= 2 && Math.min(...o) >= auto * 0.8 && Math.max(...o) <= auto * 1.3 && dt[1] < auto * 0.8) dt[1] = auto; }
+      // Stopped by the clock or the count before any state came again exactly (a picture that loads late, words held in
+      // another stage: each lap looks a little different), while the site itself marks which slide is current: where that
+      // mark has gone round, differently for every slide of a lap and the same way once more, the last lap is the round.
+      // SoccerMaxx's fourteen slides, thirty states without a repeat on a busy machine: no round, so no dots (rule pickByMark).
+      if (markFirst && !res.stop && !res.skip && !auto) {
+        const C = states.map(curOf), L = C.length, n = L - 1 - C.lastIndexOf(C[L - 1], L - 2);
+        if (C[L - 1] && n >= 3 && n < L && L >= n * 2 && new Set(C.slice(L - n)).size === n && C.slice(L - n).every((c, i) => c && c === C[L - 2 * n + i])) { res.stop = 'round by its own mark'; res.join = L - n; }
+      }
       res.steps = states.length;
       if (res.skip || states.length < 2) { tObs.disconnect(); if (cObs) cObs.disconnect(); continue; }
       // "Previous" once, from the first slide to the last and forward again, where the walk came round to the first.
@@ -2073,13 +2081,18 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           const toks = (v) => v[0].split(/\s+/).filter(Boolean);
           const goes = new Set(); for (let k = 1; k < rec.length; k++) rec[k].forEach((v, i) => { const now = toks(v); for (const t of toks(rec[k - 1][i])) if (!now.includes(t)) goes.add(t); });
           const cset = (x) => x.map((v) => toks(v).filter((t) => goes.has(t)).sort().join(' '));
-          const which = (s) => { const k = states.findIndex((x) => same(s, x)); if (k >= 0) return k; const a = cset(s);
+          // (Only once the pressed picker wears the mark itself: read before the site has moved it, it names the slide before.)
+          const marked = (b) => !!b && b.matches('[aria-current="true"],[aria-current="page"],[aria-current="step"],[aria-selected="true"]');
+          const which = (s, b) => { const k = states.findIndex((x) => same(s, x)); if (k >= 0) return k; if (markFirst && marked(b)) { const c = byCur(s); if (c >= 0) return c; } const a = cset(s);
             const d = states.map((x) => cset(x).filter((c, i) => c !== a[i]).length), m = Math.min(...d);
             return d.filter((v) => v === m).length === 1 ? d.indexOf(m) : byCur(s); };
           // Nothing matched, or two steps matched alike: hidden parts keep a different leftover look by the way the
           // slides were gone through (words that left upwards or have not come yet), and a second round holds every
           // slide twice. Where the site itself marks what is current, differently for every slide, that mark names the
           // step, in the round the copy goes on with (rule wordsBeside; SoccerMaxx's phone dots, 2026-12-26).
+          // That mark is asked before the likeness of the class names: a slide still sliding in on a busy machine was
+          // nearest to its neighbour, two dots landed on one slide, and all fourteen did nothing in the copy (the same
+          // store again, 2026-12-28; rule pickByMark).
           const byCur = (s) => { if (!wordsBeside) return -1; const c = curOf(s), C = states.map(curOf), n = new Set(C).size;
             if (!c || n < 2 || n !== (round || states.length)) return -1; const k = C.findIndex((x, i) => x === c && i >= (res.join || 0)); return k >= 0 ? k : C.indexOf(c); };
         if (picks) {
@@ -2087,7 +2100,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // (One that plays by itself and changes in stages is given the same rest after a press as after a step: read
           // too soon, Lucid Motors' hero dots each looked like the slide before, and none was kept; custom-built sites,
           // round 5, 2026-12-23.)
-          const pressAll = async (rest) => { const o = []; for (const b of picks) { b.click(); await sleep(rest); if (inst) await idle(); o.push(which(whole ? await calm(1300) : await settle())); } return o; };
+          const pressAll = async (rest) => { const o = []; for (const b of picks) { b.click(); await sleep(rest); if (inst) await idle(); o.push(which(whole ? await calm(1300) : await settle(), b)); } return o; };
           const good = (o) => new Set(o.filter((k) => k >= 0)).size - (o.filter((k) => k >= 0).length - new Set(o.filter((k) => k >= 0)).size);
           at.push(...await pressAll(400));
           // (Where some matched nothing or two landed on one slide, all are pressed once more with three times the rest,
@@ -2364,7 +2377,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn'), otherPlatform() && !ruleOff('autoFoundArrows'), otherPlatform() && !ruleOff('firstRest')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn'), otherPlatform() && !ruleOff('autoFoundArrows'), otherPlatform() && !ruleOff('firstRest'), otherPlatform() && !ruleOff('pickByMark')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -2680,7 +2693,11 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide, heldToo, outerFirst]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide, heldToo, outerFirst, thinToo]) => {
+    // A line drawn by its stroke is as thin as it likes: its box leaves the stroke's own width out. SoccerMaxx's hand-drawn
+    // underline was 6 px tall on a phone and passed over, simply there in the copy; on a desktop it was wide enough to
+    // be kept (Shopify, 2026-12-28). Not Squarespace until a site check. PRESERVE_OFF=thinDrawn
+    const thin = (e, r) => { if (!thinToo || !(e instanceof SVGGeometryElement) || Math.max(r.width, r.height) < 24) return false; const c = getComputedStyle(e); return c.stroke !== 'none' && c.strokeDasharray !== 'none' && parseFloat(c.strokeDashoffset) !== 0; };
     // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
     // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
     // Squarespace until a site check.)
@@ -2719,7 +2736,7 @@ export async function scrollReveals(page) {
       // the page reaches them, then faded in as they widened; simply there in the copy, an entrance held as lost on
       // the phone, 2026-12-26. Not Squarespace until a site check. PRESERVE_OFF=revealShutToo)
       const shut = shutToo && !gone && (e.style.width === '0px' || e.style.height === '0px') && parseFloat(e.style.opacity) < 0.05 && (e.textContent || '').trim() !== '';
-      const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && !shut && (gone || !unloaded))) continue;
+      const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && !shut && !thin(e, r) && (gone || !unloaded))) continue;
       if (gone) {
         if (ownOf(e, own) || getComputedStyle(e.parentElement).display === 'none') continue;
         e.setAttribute('data-preserve-rv', String(k++)); e.setAttribute('data-preserve-rvg', ''); last = Math.max(last, r.top + scrollY);
@@ -2767,7 +2784,7 @@ export async function scrollReveals(page) {
       k = 300;
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo'), otherPlatform() && !ruleOff('marqueeWide'), otherPlatform() && !ruleOff('revealHeldInside'), otherPlatform() && !ruleOff('revealOuterFirst')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo'), otherPlatform() && !ruleOff('marqueeWide'), otherPlatform() && !ruleOff('revealHeldInside'), otherPlatform() && !ruleOff('revealOuterFirst'), otherPlatform() && !ruleOff('thinDrawn')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).

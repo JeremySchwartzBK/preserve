@@ -1433,6 +1433,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // What changes by itself, first, so it doesn't count.
     await start(); const sya = await page.evaluate(() => scrollY).catch(() => 0); const a = await shot(); await sleep(500); const b = await shot(); await stop(false); await markNoise();
     await start();
+    // Where the bars the control sits in end, as the press starts: a theme that writes its header's foot into a setting
+    // as its menu opens (Shopify's own free themes: "--header-bottom-position") measures it then and there, so the copy
+    // does too. Glacier's phone menu was sized by the foot the header had part way down the page, and at the top, under
+    // its message strip, it ran 55 px past the window (Shopify, 2026-12-28; st.feet below, build.mjs ACT_SCRIPT).
+    // Every platform but Squarespace. PRESERVE_OFF=barFoot
+    if (c.k === 'c' && otherPlatform() && !ruleOff('barFoot')) await page.evaluate((i) => { const L = window.__pvBars = []; const t = document.querySelector(`[data-preserve-ic~="${i}"]`);
+      for (let e = t && t.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { const r = e.getBoundingClientRect(); if (r.width >= innerWidth * 0.8 && r.height >= 24 && r.height <= innerHeight * 0.4 && r.bottom > 0 && r.bottom <= innerHeight * 0.5) L.push([e, r.bottom]); } }, c.i).catch(() => {});
     const films0 = c.k === 'c' && otherPlatform() && !ruleOff('filmControls') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.paused)).catch(() => null) : null;
     const fp0 = films0 ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.hasAttribute('data-pv-fplay'))).catch(() => null) : null;
     // (Which of them could be seen before the press: a film that only shows once the press has opened the window it
@@ -1941,6 +1948,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         for (const [tag, p] of window.__pvLast.swap || []) if (p.isConnected) for (const x of p.children) if (x.tagName === tag && !window.__pvLast.fresh.includes(x)) { const s0 = x.getAttribute('style'); ch.push([id(x), { style: [s0, (s0 ? s0.replace(/;?\s*$/, '; ') : '') + 'display: none !important'] }]); }
         const tags = Object.fromEntries(window.__pvLast.ch.map(([e]) => [e.getAttribute('data-pv-at'), e.tagName.toLowerCase()]));
         if (window.__pvShared) for (const n of window.__pvLast.fresh) { const d = (window.__pvLast.ch.find(([e]) => e === n) || [])[1], w = d && d.style && /(?:^|;)\s*display\s*:\s*([a-z-]+)/i.exec(d.style[1] || ''); if (w && w[1] !== 'none') n.__pvShown = w[1]; }
+        let feet = null;
+        if (kind === 'c') for (const [x, d] of ch) for (const m of d.style && window.__pvBars && window.__pvBars.length ? (d.style[1] || '').matchAll(/(?:^|;)\s*(--[\w-]+)\s*:\s*([\d.]+)px\s*(?=;|$)/g) : []) {
+          const bar = window.__pvBars.find(([e, y]) => e.isConnected && Math.abs(y - +m[2]) <= 1); if (bar && !(d.style[0] || '').includes(m[0].replace(/^;?\s*/, ''))) ((feet ||= {})[x] ||= {})[m[1]] = id(bar[0]);
+        }
         const added = window.__pvLast.fresh.map((n) => { S.hold.push(n); return S.hold.length - 1; });
         const cb = document.querySelector('[data-preserve-close]'); const close = cb ? id(cb) : null; if (cb) cb.removeAttribute('data-preserve-close');
         // Other links that name the same address open the same thing (a row that repeats its cards).
@@ -1970,7 +1981,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         // (custom-built sites, round 1, 2026-12-22).
         const N = window.__pvMarks;
         if (N) { const had = new Set(N.map((m) => m.e)); for (const e of document.body.querySelectorAll('[data-pv-at]')) if (!had.has(e)) N.push(window.__pvNote(e)); }
-        return { t: id(t), k: kind, ch, sc, added, tags, close, also, own, re, set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
+        return { t: id(t), k: kind, ch, sc, added, tags, close, also, own, re, ...(feet ? { feet } : {}), set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
       }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib, !ruleOff('pressMoves'), SHOP && !ruleOff('movesToPage')]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
@@ -2127,6 +2138,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       const o = (ch[id] ||= {});
       if (x.c) o.c = x.c; if (x.s) o.s = { ...(o.s || {}), ...x.s }; if (x.a) o.a = { ...(o.a || {}), ...x.a };
     }
+    // A setting the press measured off the bar it sits in: f = the setting -> that bar, measured again at each press.
+    for (const id in s.feet || {}) for (const k in s.feet[id]) if (ch[id] && ch[id].s && ch[id].s[k]) (ch[id].f ||= {})[k] = s.feet[id][k];
     // Where a hover left a box scrolled inside itself: x = [left, top] at rest, [left, top] while pointed at.
     for (const [id, a, b] of s.sc || []) (ch[id] ||= {}).x = [a[0], a[1], b[0], b[1]];
     if (!Object.keys(ch).length && !s.added.length) continue;

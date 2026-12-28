@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
-import { GOTO_SCRIPT } from './build.mjs';
+import { GOTO_SCRIPT, ACT_SCRIPT } from './build.mjs';
 import { scrollDirection } from './capture.mjs';
 
 const SITE = `<!doctype html><html><head><style>html{scroll-behavior:smooth}body{margin:0;font:16px sans-serif}
@@ -75,5 +75,33 @@ section{height:900px;border-top:1px solid #999}button{width:160px;height:44px}.p
   assert.ok(/hidden/.test(kept.data), 'the tab itself is still recorded: ' + kept.rec);
   assert.ok(!/bar-hidden/.test(kept.data), 'the header keeps its own look when the tab is pressed: ' + kept.data.slice(0, 600));
   assert.ok(/bar-hidden/.test(old.data), 'with the rule off the tab takes the header along (the fault): ' + old.data.slice(0, 600));
+  // A header under a message strip that leaves with the page writes where it ends into a setting as its menu opens, and
+  // the menu is the window less that. Recorded part way down, the copy measures it again at each press (Glacier Gaming,
+  // Shopify, 2026-12-28; interact.mjs barFoot, build.mjs ACT_SCRIPT).
+  const FOOT = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#strip{height:50px;background:#123}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5}
+#m{display:none;position:absolute;top:100%;left:0;width:300px;height:calc(100vh - var(--foot, 100px));background:#dde}#h.open #m{display:block}#b{width:60px;height:60px}section{height:900px;border-top:1px solid #999}</style></head><body>
+<div id="strip">Free shipping</div><header id="h"><button id="b" aria-label="Menu">=</button><div id="m"><a href="#a">Shop</a></div></header><section>One</section><section>Two</section><section>Three</section>
+<script src="https://theme.test/foot.js"></script></body></html>`;
+  const FOOTJS = `document.addEventListener('DOMContentLoaded', function () { var h = document.getElementById('h'), r = document.documentElement;
+  document.getElementById('b').addEventListener('click', function () { if (h.classList.toggle('open')) r.style.setProperty('--foot', parseInt(h.getBoundingClientRect().bottom) + 'px'); else r.style.removeProperty('--foot'); }); });`;
+  for (const off of ['', 'barFoot']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: FOOT }));
+    await c.route('https://theme.test/foot.js', (r) => r.fulfill({ contentType: 'text/javascript', body: FOOTJS }));
+    await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(400);
+    await p.evaluate(() => { const s = document.getElementById('strip'); s.style.marginTop = '-50px'; });   // the strip is out of the way while the press is recorded
+    const rec = await recordInteractions(p, 'desktop');
+    await p.evaluate(() => document.getElementById('strip').removeAttribute('style')); await p.evaluate(PUT_BACK_TAPS);
+    const html = (await p.content()).replace(/<script src="https:\/\/theme\.test\/foot\.js"><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>'); await c.close();
+    const q = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage(); await q.setContent(html); await sleep(200);
+    const foot = () => q.evaluate(() => Math.round(document.getElementById('m').getBoundingClientRect().bottom));
+    await q.click('#b'); await sleep(300);
+    assert.equal(await foot(), off ? 850 : 800, (off || 'at the top') + ' ' + JSON.stringify(rec));
+    if (!off) { await q.click('#b'); await sleep(200); await q.evaluate(() => scrollTo(0, 400)); await sleep(200); await q.click('#b'); await sleep(300); assert.equal(await foot(), 800, 'and with the strip scrolled away'); }
+    await q.context().close();
+  }
+  delete process.env.PRESERVE_OFF;
   console.log('acts press scroll: ok');
 } finally { await browser.close(); }

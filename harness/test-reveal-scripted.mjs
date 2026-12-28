@@ -42,5 +42,18 @@ assert.ok(s0.fig < 0.2 && s0.ring > 300, 'below the window each waits at its sta
 for (const id of ['fig', 'h', 'ring']) { await c.evaluate((id) => document.getElementById(id).scrollIntoView({ block: 'center' }), id); await sleep(1600); }
 const s1 = await st();
 assert.ok(s1.fig === 1 && (s1.h === 'none' || /matrix\(1, 0, 0, 1/.test(s1.h)) && s1.ring === 0, 'scrolled to, each plays to its end: ' + JSON.stringify(s1));
+// A drawn line thinner than 8 px (its box leaves the stroke's own width out) is one too, off Squarespace: SoccerMaxx's
+// hand-drawn underline on a phone (Shopify, 2026-12-28; rule thinDrawn).
+{
+  const plat = process.env.PRESERVE_PLATFORM; process.env.PRESERVE_PLATFORM = 'shopify';
+  for (const off of ['', 'thinDrawn']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await p.setContent(`<!doctype html><style>body{margin:0}.gap{height:1400px}#l{opacity:0;stroke-dasharray:1;stroke-dashoffset:1}.in #l{animation:d .8s forwards}@keyframes d{0%{opacity:0;stroke-dashoffset:1}1%{opacity:1}100%{opacity:1;stroke-dashoffset:0}}</style><div class="gap"></div><h2 id="t">Soccer<svg width="120" height="20" viewBox="0 0 120 20" fill="none" stroke="#c00"><path id="l" pathLength="1" stroke-width="5" d="M2 10c40-4 80-4 116-1"/></svg></h2><div class="gap"></div><script>new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting)x.target.classList.add('in')})},{threshold:.5}).observe(document.getElementById('t'))</script>`); await sleep(200);
+    await scrollReveals(p);
+    assert.equal(await p.evaluate(() => document.getElementById('l').hasAttribute('data-pv-reveal')), !off, 'the thin drawn line ' + (off || 'is kept')); await p.close();
+  }
+  delete process.env.PRESERVE_OFF; if (plat === undefined) delete process.env.PRESERVE_PLATFORM; else process.env.PRESERVE_PLATFORM = plat;
+}
 await browser.close(); srv.close();
 console.log('reveal scripted: ok');
