@@ -621,6 +621,28 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       if (process.env.PV_DEBUG_SCROLL && k.includes(process.env.PV_DEBUG_SCROLL)) { const { writeFileSync } = await import('node:fs'); [a, a2, b].forEach((x, i) => writeFileSync(`/tmp/pvscroll-${isCopy ? 'copy' : 'live'}-${i}.png`, PNG.sync.write(x))); console.log('PVSCROLL', JSON.stringify({ k, r1, r2, y1, d, rect, dx, dy, back })); }
       out.scroll[k] = { idle: r3(changed(a, a2, rect)), scrolled: r3(changed(a, b, rect, dx, dy)), ...(back != null ? { back } : {}) };
     }
+    // A big picture the page uncovers as it scrolls (a box over half the window, cut down by a rectangle that opens): how
+    // far the cut runs between nothing and all as the page passes. My Cure Store's split screen kept its second picture
+    // cut to a sliver in the copy, the first lay over both screens, and the copy passed: a section taller than the
+    // window is pictured at its start only (Shopify working set, 2026-12-28). Not Squarespace until a site check there.
+    // PRESERVE_OFF=scrollCutCheck
+    if (otherPlatform() && !ruleOff('scrollCutCheck')) out.cuts = await page.evaluate(async () => {
+      const shown = (e) => { const c = getComputedStyle(e).clipPath, w = e.offsetWidth, h = e.offsetHeight, px = (v, whole) => (v.endsWith('%') ? parseFloat(v) / 100 * whole : parseFloat(v)); if (!w || !h) return null;
+        let m = /^inset\(([^)]*?)( round .*)?\)$/.exec(c), t, r, b, l;
+        if (m) { const v = m[1].trim().split(/\s+/); if (v.some((x) => !/^-?[\d.e-]+(px|%)?$/.test(x))) return null; t = px(v[0], h); r = px(v[1] ?? v[0], w); b = px(v[2] ?? v[0], h); l = px(v[3] ?? v[1] ?? v[0], w); }
+        else if ((m = /^polygon\(([^)]*)\)$/.exec(c))) { const q = m[1].split(',').map((x) => x.trim().split(/\s+/)); if (q.length !== 4 || q.some((x) => x.length !== 2 || x.some((v) => !/^-?[\d.e-]+(px|%)?$/.test(v)))) return null; const xs = q.map((x) => px(x[0], w)), ys = q.map((x) => px(x[1], h)); t = Math.min(...ys); b = h - Math.max(...ys); l = Math.min(...xs); r = w - Math.max(...xs); }
+        else return null;
+        const k = (v) => Math.max(0, v); return Math.max(0, w - k(l) - k(r)) * Math.max(0, h - k(t) - k(b)) / (w * h); };
+      const seen = new Map(), H = document.documentElement.scrollHeight - innerHeight, step = Math.max(150, Math.round(innerHeight / 3));
+      for (let y = 0, n = 0; y <= H && n < 90; y += step, n++) {
+        scrollTo({ top: Math.max(0, y - 4), behavior: 'instant' }); await new Promise((r) => setTimeout(r, 40)); scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 160));
+        for (const e of document.querySelectorAll('main *, section *, [id*="section"] *')) { if (e.offsetWidth < innerWidth * 0.6 || e.offsetHeight < innerHeight * 0.6) continue; const q = e.getBoundingClientRect(); if (q.bottom < 0 || q.top > innerHeight) continue;
+          const v = shown(e), was = seen.get(e); if (v == null && !was) continue; const x = v ?? 1; seen.set(e, was ? [Math.min(was[0], x), Math.max(was[1], x), was[2]] : [x, x, window.__preserveAnchor ? window.__preserveAnchor(e) : null]); }
+      }
+      scrollTo({ top: 0, behavior: 'instant' }); const by = {};
+      for (const [e, [lo, hi, at]] of seen) { const u = e.closest('[data-pv-unit]')?.getAttribute('data-pv-unit') || at?.blockId; if (u && !(by[u]?.run > hi - lo)) by[u] = { run: Math.round((hi - lo) * 100) / 100, hi: Math.round(hi * 100) / 100, at }; }
+      return by;
+    }).catch(() => null);
     // A before-and-after picture, dragged on both sides with the recorder's own gesture: Little Big Bikes' stood still in
     // a copy that passed, its section being mostly still when dragged from side to side (Shopify working set,
     // 2026-12-27). Platforms other than Squarespace. PRESERVE_OFF=compareDragCheck
@@ -701,6 +723,8 @@ export function compareBehavior(live, copy, layout) {
   // Gone two screens down on both, back after a few steps up on the live page alone.
   if (otherPlatform() && !ruleOff('topBarBack') && live.top?.tall && copy.top?.tall && live.top.back && !copy.top.down && copy.top.back === false) lost['top-bar-not-back'].push({ at: live.top.at || { blockId: 'el:header' }, detail: `a bar ${live.top.h} px tall comes back at the top of the window when the live page is scrolled up again, none does in the copy` });
   // Links and buttons in the live page's header as it opens, not one of them in the copy's.
+  // (Only where the copy keeps the part cut down: one shown whole, or not cut at all there, is another matter.)
+  if (otherPlatform() && !ruleOff('scrollCutCheck')) for (const k in live.cuts || {}) { const l = live.cuts[k], c = copy.cuts?.[k]; if (l.run >= 0.5 && c && c.run < l.run / 3 && c.hi < 0.5) lost['scroll-effect-lost'].push({ at: l.at || at(k), detail: `${k}: a big picture is uncovered as the page scrolls on the live page (${Math.round(l.run * 100)}% of it), not in the copy (${Math.round(c.run * 100)}%)` }); }
   if (otherPlatform() && !ruleOff('topBarMissing') && live.atTop && copy.atTop && live.atTop.n >= 2 && copy.atTop.n === 0) lost['top-bar-missing'].push({ at: live.atTop.at || { blockId: 'el:header' }, detail: `the header shows ${live.atTop.n} links, buttons and marks as the live page opens, none as the copy does` });
   if (otherPlatform() && !ruleOff('topBarStays') && live.top && live.top.tall && !live.top.any && copy.top?.held && copy.top.tall) lost['top-bar-stays'].push({ at: copy.top.at || { blockId: 'el:header' }, detail: `a bar ${copy.top.h} px tall stays at the top of the window as the copy scrolls down, none does on the live page` });
   // A bar the live page shows near its top and takes away further down (the stock Shopify bar: gone going down, back

@@ -28,5 +28,21 @@ try {
   assert.equal(rec.leftOpen, 1, 'the layer could not be closed: ' + JSON.stringify(rec).slice(0, 300));
   const left = await page.evaluate(() => { const d = document.querySelector('.dim'); return d && [d.checkVisibility(), d.hasAttribute('data-pv-leftopen')]; });
   assert.deepEqual(left, [false, true], 'it stays in the page, hidden and marked');
+  // A menu the site's framework takes out late once the pointer goes is waited for and kept, not hidden for good
+  // (Lucid Motors, 2026-12-28). Platforms other than Squarespace.
+  const LATE = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}header{height:60px;background:#eee}.nav{display:inline-block;padding:20px}.drawer{position:absolute;top:60px;left:0;width:600px;height:200px;background:#cde}.gap{height:2000px}</style></head>
+<body><header><a class="nav" href="/gravity" role="button">Gravity</a></header><div class="gap"></div>
+<script>var n=document.querySelector('.nav'),d=null,t=0;n.addEventListener('mouseenter',function(){clearTimeout(t);if(d)return;d=document.createElement('div');d.className='drawer';d['__reactFiber$x']={};d.innerHTML='<a href="/a">Explore</a> <a href="/b">Design</a> <a href="/c">Range</a>';document.querySelector('header').appendChild(d)});
+n.addEventListener('mouseleave',function(){t=setTimeout(function(){if(d){d.remove();d=null}},5200)});</script></body></html>`;
+  const late = async (off) => {
+    process.env.PRESERVE_PLATFORM = 'any'; if (off) process.env.PRESERVE_OFF = 'leaveLate';
+    const c2 = await browser.newContext({ viewport: { width: 1280, height: 800 } }); await c2.route('https://late.test/**', (r) => r.fulfill({ contentType: 'text/html', body: LATE })); await c2.addInitScript(LISTEN_INIT);
+    const p2 = await c2.newPage(); await p2.goto('https://late.test/'); await sleep(400);
+    const r2 = await recordInteractions(p2, 'desktop'); delete process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_OFF; await c2.close();
+    return [(r2.states || []).length, r2.leftOpen || 0];
+  };
+  const [on, was] = await Promise.all([late(false)]).then(async ([x]) => [x, await late(true)]);
+  assert.deepEqual(on, [1, 0], 'the menu is kept as a hover: ' + JSON.stringify([on, was]));
+  assert.equal(was[0], 0, 'without the rule it is lost: ' + JSON.stringify(was));
 } finally { await browser.close(); }
 console.log('acts-left-open: ok');

@@ -1663,6 +1663,15 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
           }).catch(() => null);
           const out = free || { x: -2, y: Math.round(vh / 2) };
           await page.mouse.move(out.x, out.y, { steps: 3 }); undo.leave = await closed();
+          // A menu the site's framework drew for the hover is taken out by the site a moment after the pointer goes, later
+          // on a busy machine than the wait above. Taken for one that never closes, it was hidden for good and lost:
+          // Lucid Motors' "Gravity" menu (custom-built sites, round 13, 2026-12-28). While such a part still shows it
+          // is waited for, up to three seconds more. Other platforms. PRESERVE_OFF=leaveLate
+          if (!undo.leave && otherPlatform() && !ruleOff('leaveLate')) {
+            const showing = () => page.evaluate(() => (window.__pvLast ? window.__pvLast.added : []).some((n) => n.isConnected && Object.keys(n).some((k) => (k.startsWith('__') || k.startsWith('$$')) && !k.startsWith('__pv')) && n.checkVisibility({ visibilityProperty: true, opacityProperty: true }))).catch(() => false);
+            const t1 = Date.now(); while (Date.now() - t1 < 3000 && await showing()) await sleep(250);
+            if (Date.now() - t1 > 200 && !(await showing())) undo.leave = await closed();
+          }
           if (!undo.leave) { const btn = await findClose(); if (btn) { await press(btn); undo.close = await closed(); } }
           await page.mouse.move(away.x, away.y);
         }
