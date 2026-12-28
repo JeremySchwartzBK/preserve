@@ -106,6 +106,19 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
     assert.equal(await tap('Boards'), 'Main Boards Decks Wheels Shoes', 'a list folds out inside the drawn level'); assert.equal(await tap('Main'), 'Shop Lines Gifts');
     assert.equal(await tap('Lines'), 'Alpha Beta'); await q.locator('menu-row.up').filter({ visible: true }).tap(); await q.waitForTimeout(150); assert.ok(await q.getByText('Gifts').filter({ visible: true }).count(), 'a bare arrow of the site\'s own making leads back'); assert.equal(await tap('Lines'), 'Alpha Beta'); assert.equal(await tap('='), ''); assert.equal(await tap('='), 'Shop Lines Gifts', 'and opens on its first level again');
   }
+  // A menu whose list the site made once and brings out again at each press (Primitive Skate): the page keeps that very
+  // list, hidden by our recording of the first press, and it is looked at without our hiding.
+  for (const off of ['', 'levelsUnhide']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}#sub{display:none}#sub.out{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><div data-pv-at="3" data-pv-hide="" style="display:none !important"><button id="shop">Shop</button><div id="sub"><a href="/a">Alpha</a><a href="/b">Beta</a></div><a href="/g">Gifts</a><a href="/n">News</a></div></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: ['3'], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');document.querySelector('#shop').onclick=()=>document.querySelector('#sub').classList.toggle('out')</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://again.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://again.test/');
+    const out = await recordMenuLevels(p); assert.deepEqual([out.menus, out.kept], off ? [0, 0] : [1, 1], off + JSON.stringify(out));
+    assert.equal(await p.evaluate(() => document.querySelector('[data-pv-at="3"]').style.cssText), 'display: none !important;', 'and is hidden again afterwards');
+    delete process.env.PRESERVE_OFF; await p.context().close();
+  }
   // A theme whose first press on a row, right after its menu opened again, is taken back at once (the last level's shutting
   // ends only then): pressed twice, each row and the list inside it are kept. The menu's own box says it is open too.
   {

@@ -195,7 +195,18 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       if (!trig) continue;
       await clear();
       let before = await showing();
-      const open = async () => { if (!(await press(trig))) return null; return page.evaluate(([k, b]) => { const L = window.__pvLv, l = L.menuOf(L.els.get(k), b); return l && l.map((e) => L.ref(e)); }, [trig, before]); };
+      const look = () => page.evaluate(([k, b]) => { const L = window.__pvLv, l = L.menuOf(L.els.get(k), b); return l && l.map((e) => L.ref(e)); }, [trig, before]);
+      // Where the press shows nothing, the site may have brought out the very list our recording of the first press left in
+      // the page, hidden: our hiding is taken off while the menu stands (putBack writes it again). Primitive Skate's
+      // phone menu was passed over, its "Shop" and "Collections" dead (Shopify, 2026-12-28). PRESERVE_OFF=levelsUnhide
+      const unhide = () => page.evaluate((ids) => { let n = 0; for (const id of ids) { const e = document.querySelector(`[data-pv-at="${id}"][data-pv-hide]`); if (!e || e.style.getPropertyPriority('display') !== 'important') continue;
+        const [v, i] = [e.getAttribute('data-pv-hide').replace(/!$/, ''), /!$/.test(e.getAttribute('data-pv-hide'))]; e.style.removeProperty('display'); if (v) e.style.setProperty('display', v, i ? 'important' : ''); n++; } return n; }, d.add || []);
+      const open = async () => {
+        if (!(await press(trig))) return null;
+        let l = await look();
+        if (!l && (d.add || []).length && !ruleOff('levelsUnhide') && await unhide()) { await sleep(250); l = await look(); if (l) out.unhid = (out.unhid || 0) + 1; }
+        return l;
+      };
       const shut = async () => { await page.keyboard.press('Escape').catch(() => {}); await sleep(500); if (!same(await showing(), before)) { await press(trig); } await putBack(); await sleep(300); };
       let menu = await open();
       if (!menu) { await shut(); if (await clear()) { before = await showing(); menu = await open(); if (!menu) await shut(); } }
