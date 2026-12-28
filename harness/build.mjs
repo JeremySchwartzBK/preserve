@@ -479,6 +479,10 @@ var root=sw.parentElement||sw;
 var dots=[].slice.call(sw.querySelectorAll('.swiper-pagination-bullet'));if(!dots.length&&cfg.id!=null)dots=[].slice.call(document.querySelectorAll('[data-pv-swiper-dot="'+cfg.id+'"]'));
 // A counter ("3 / 7") beside or inside the row follows the slide on show.
 var frac=sw.querySelector('.swiper-pagination-current')||(root.querySelectorAll('[data-pv-swiper]').length<2?root.querySelector('.swiper-pagination-current'):null);
+// So does a number the site's own code kept in step, and a line that fills while a slide stands (swiper-count.mjs).
+function beside(q){return [].slice.call((root.querySelectorAll('[data-pv-swiper]').length<2?root:sw).querySelectorAll(q))}
+var nums=beside('[data-pv-swn]'),lines=beside('[data-pv-swf]').map(function(e){try{return[e,JSON.parse(e.getAttribute('data-pv-swf')),null]}catch(x){return null}}).filter(Boolean),lt=0;
+function fill(){if(reduce||window.__pvStill||!cfg.autoplay||gone())return;lines.forEach(function(l){if(l[2])l[2].cancel();try{l[2]=l[0].animate(l[1].k,{duration:l[1].d,fill:'forwards'})}catch(x){}})}
 var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),tD=tpl(dots,function(e){return e.classList.contains('swiper-pagination-bullet-active')});
 if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};
 var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false,FA=[];
@@ -515,6 +519,7 @@ if(!still){wr.style.transitionDuration=d+'ms';wr.style.transform=V?'translate3d(
 else if(!fan){wr.style.transform='translate3d(0px,0px,0px)'}
 if(autoH){fitH();wr.style.transitionDuration=d+'ms'}
 if(frac){var fn=String(ri(ac)+1);if(frac.textContent.trim()!==fn)frac.textContent=fn}
+nums.forEach(function(e){var v=String(ri(ac)+1);while(v.length<+e.getAttribute('data-pv-swn'))v='0'+v;if(e.textContent.trim()!==v)e.textContent=v});
 var on=ri(ac)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')});flowLay()}
 // A carousel the site set to glide without pause (data-pv-swiper "flow"): the row moves at an even pace, one slide's
 // width in the time the site gave a slide, and each slide that has left on one side comes round again on the other,
@@ -530,6 +535,7 @@ sl.forEach(function(e){var f=(e.offsetLeft+e.offsetWidth-x0)/P;if(f>=1)return;va
 FA.push(e.animate([{transform:'translate3d(0px,0px,0px)',easing:'step-end',offset:0},{transform:to,offset:f},{transform:to,offset:1}],T))});
 FA.forEach(function(a){a.currentTime=k*T.duration})}
 var snap=0;function go(i){if(gone())return;var last=auto?lastA():Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
+if(lines.length){clearTimeout(lt);lt=setTimeout(fill,reduce?0:speed)}
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));quiet();draw(false)},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
@@ -564,7 +570,7 @@ sw.addEventListener('dragstart',function(e){e.preventDefault()});
 var timer=null;function restart(){if(!cfg.autoplay||reduce||window.__pvStill)return;clearInterval(timer);timer=setInterval(function(){if(!document.hidden)go(cur+spg)},+cfg.autoplay+(reduce?0:speed))}
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)});
 if(window.ResizeObserver){var lw=sw.clientWidth;new ResizeObserver(function(){var w=sw.clientWidth;if(w!==lw){lw=w;clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)}}).observe(sw)}
-draw(false);restart();
+draw(false);restart();fill();
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){draw(false)});
 addEventListener('load',function(){draw(false)});document.addEventListener('DOMContentLoaded',gone);
 });

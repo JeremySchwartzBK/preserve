@@ -185,7 +185,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     window.__pvLv.mend();
     const L = window.__pvLv, LAZY = new RegExp(src, fl);
     for (const [e, was] of L.rest) { if (!e.isConnected) continue; for (const a of [...e.attributes]) if (!/^(data-pv-|data-preserve)/.test(a.name) && !(a.name in was) && !(LAZY.test(a.name) && /^(img|source)$/.test(e.localName))) e.removeAttribute(a.name);
-      for (const a in was) if (e.getAttribute(a) !== was[a] && !(LAZY.test(a) && /^(img|source)$/.test(e.localName))) e.setAttribute(a, was[a]);
+      for (const a in was) if (a !== '::words' && e.getAttribute(a) !== was[a] && !(LAZY.test(a) && /^(img|source)$/.test(e.localName))) e.setAttribute(a, was[a]);
       if (e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && e.checked !== ('checked' in was)) e.checked = 'checked' in was; }
   }, [LAZY_ATTR.source, LAZY_ATTR.flags]);
   // A press the site answers by going to another page is held back at the request, and the page stays.
