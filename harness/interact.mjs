@@ -2161,13 +2161,17 @@ export function hoverRestMarks(acts) {
   }
   return [...seen.values()].filter((s) => s.ok).map((s) => [s.t, s.n, [...s.open]]);
 }
+// Run in the page, once now and once more as the last thing before the page is written down: putting our presses back
+// (PUT_BACK_TAPS) comes in between, and what it holds as "before the first press" can itself be a menu still open from
+// the pointer step before it, so it wrote the mark back on (the same store again, 2026-12-28).
+export const HOVER_MARKS_OFF = () => {
+  let n = 0;
+  for (const [t, a, open] of window.__pvHoverMarks || []) for (const e of document.querySelectorAll(`[data-pv-at="${t}"]`)) if (e.hasAttribute(a) && open.includes(e.getAttribute(a))) { e.removeAttribute(a); n++; }
+  return n;
+};
 // Takes them off the page as it is saved; the number taken off.
 export async function hoverMarksOff(page) {
   const acts = await page.evaluate(() => { try { return JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch { return []; } });
   const list = hoverRestMarks(acts); if (!list.length) return 0;
-  return page.evaluate((list) => {
-    let n = 0;
-    for (const [t, a, open] of list) for (const e of document.querySelectorAll(`[data-pv-at="${t}"]`)) if (e.hasAttribute(a) && open.includes(e.getAttribute(a))) { e.removeAttribute(a); n++; }
-    return n;
-  }, list);
+  return page.evaluate(`(window.__pvHoverMarks = ${JSON.stringify(list)}, (${HOVER_MARKS_OFF})())`);
 }

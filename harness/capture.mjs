@@ -12,7 +12,7 @@ import { slottedHelper, PROFILES, launch, sleep, nudgeSize, phoneRootClip, unhol
 import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES, markStreamVideos, streamsSeen, streamVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
-import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED, hoverMarksOff, noteCurrent } from './interact.mjs';
+import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED, hoverMarksOff, HOVER_MARKS_OFF, noteCurrent } from './interact.mjs';
 import { recordHoverScrub } from './hover-scrub.mjs';
 import { recordCompareDrag } from './compare-drag.mjs';
 import { recordRowDots } from './row-dots.mjs';
@@ -4461,7 +4461,7 @@ export async function scrollDirection(page) {
     // up brought no header back (Tote Label, Lobie, Contourkin's phone page, copies the check passed; 2026-12-28).
     // The class names it has then and not at the top go with it, and the ones it lost: its background, its words'
     // colour and its room hang off them. Read down the page after some steps up. Other platforms. PRESERVE_OFF=dirHolds
-    const hold = {};
+    const hold = {}, goneCls = {};
     if (holds && picked.some((i) => at0[i].free)) {
       const y1 = scrollY; await go(y1, y1 - 300, 50); await wait(600);
       for (const i of picked) {
@@ -4469,6 +4469,7 @@ export async function scrollDirection(page) {
         const now = [...e.classList]; hold[i] = { top: c.top, z: c.zIndex, on: now.filter((x) => !at0[i].cls.includes(x)), off: at0[i].cls.filter((x) => !now.includes(x)), ...(flips.has(e) ? { flip: 1 } : {}) };
       }
       await go(y1 - 300, y1, 50); await wait(500);
+      for (const i of picked) if (hold[i]) goneCls[i] = [...els[i].classList];
     }
     // How far down the page must be before going down counts: from the top, a little at a time. (Back to the top a
     // step at a time where one jump up is not taken as going up, as above.)
@@ -4488,6 +4489,10 @@ export async function scrollDirection(page) {
       const t2 = els.map((e) => lookOf(e).join('|'));
       if (picked.some((i) => t2[i] !== top[i])) { top = t2; walkTop = true; }
     }
+    // A name it wears while away, and no longer wears now that it stands at the top, is not how it rests there: read at
+    // the start with its slide out only just begun, it was still in the window and passed for at rest (the same store's
+    // next copy). With dirRestAway.
+    if (restAway) for (const i of picked) if (hold[i] && goneCls[i]) hold[i].off = hold[i].off.filter((x) => !goneCls[i].includes(x) || els[i].classList.contains(x));
     for (let y = 10; y <= 400 && yMin.some((v) => v == null); y += 10) {
       scrollTo(0, y); await wait(120);
       picked.forEach((i, j) => { if (yMin[j] == null && lookOf(els[i]).join('|') !== top[i]) yMin[j] = y - 10; });
@@ -8291,7 +8296,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     if (info.rowPlaces?.[prof]) info.rowPlaces[prof].kept = await markRowPlaces(page);
     if (otherPlatform() && !ruleOff('hoverMarksOff')) { const hm = await hoverMarksOff(page).catch(() => 0); if (hm) (info.hoverMarksOff ||= {})[prof] = hm; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);

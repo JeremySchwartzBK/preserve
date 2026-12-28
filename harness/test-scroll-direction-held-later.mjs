@@ -82,6 +82,16 @@ try {
     assert.equal(h.off.includes('away'), !!off, (off || 'rule on') + ': the names it has at the top ' + JSON.stringify(h)); assert.ok(h.off.includes('clear'));
     await page.close();
   }
+  // The same with its slide out only just begun as the recorder starts: still in the window, not at rest all the same.
+  for (const off of ['', 'dirRestAway']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } }); await page.setContent(base.replace('transition:transform .3s ease', 'transition:transform .3s ease 1s')); await sleep(400);
+    await page.evaluate(() => { const s = document.getElementById('sec'); s.classList.add('away'); setTimeout(() => { s.style.transitionDelay = '0s'; }, 900); });
+    const got = await scrollDirection(page); assert.equal(got.kept, 1);
+    const h = await page.evaluate(() => JSON.parse(document.getElementById('sec').getAttribute('data-pv-dir')).hold);
+    assert.equal(h.off.includes('away'), !!off, (off || 'rule on') + ', slide just begun: ' + JSON.stringify(h)); assert.ok(h.off.includes('clear'));
+    await page.close();
+  }
   delete process.env.PRESERVE_OFF;
   console.log('scroll direction, held later: ok');
 } finally { await browser.close(); }
