@@ -2905,7 +2905,10 @@ var o=new MutationObserver(set),w={attributes:true,attributeFilter:['class','sty
 // shutOwnWindows marks it) opens in the copy from its own button only. A small script of the owner's that the copy
 // keeps may be the very one that brought it up: Mackage's sets its sign-up window's style five seconds after load, and
 // the shut window stood open over the whole desktop page (2026-12-28). While the window is as it was saved, a change to
-// it that no press on its button (or key) came just before is put back. Other platforms only. PRESERVE_OFF=ownShutHeld
+// it that no press on its button (or key) came just before is put back. (Not while the styles step sets each state
+// itself, __pvReads. The check's own looks are held like a visitor's: they were not at first, and the window stood
+// open in its photographs at 1024 and 1728, "64.9% of the first screen differs".) Other platforms only.
+// PRESERVE_OFF=ownShutHeld
 export const OWN_SHUT_SCRIPT = `<script id="preserve-own-shut">(function(){
 [].forEach.call(document.querySelectorAll('[data-pv-ownshut][id]'),function(w){
 var N=['style','class','open','hidden','aria-hidden','inert'],at=-1e9,shut=true,id=CSS.escape(w.id);
@@ -2915,7 +2918,7 @@ function press(e){var t=e.target;if(e.type==='keydown'||(t&&t.closest&&(w.contai
 addEventListener('click',press,true);addEventListener('keydown',press,true);
 new MutationObserver(function(){var now=look(),same=now.every(function(v,i){return v===rest[i]});
 if(same){shut=true;return}
-if(!shut||window.__pvStill)return;
+if(!shut||window.__pvReads)return;
 if(performance.now()-at<1500){shut=false;return}
 N.forEach(function(n,i){if(now[i]!==rest[i]){if(rest[i]===null)w.removeAttribute(n);else w.setAttribute(n,rest[i])}});
 }).observe(w,{attributes:true,attributeFilter:N});

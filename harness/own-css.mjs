@@ -234,7 +234,7 @@ export async function splitBack(file, layout, report, { final = false } = {}) {
   const browser = await launch();
   try {
     const ctx = await browser.newContext({ ...PROFILES[layout].context });
-    await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
+    await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; window.__pvReads = true; });
     await wholeVarUrls(ctx);
     const page = await ctx.newPage();
     await page.goto(`http://127.0.0.1:${srv.address().port}/${path.basename(file)}`, { waitUntil: 'load', timeout: 60000 });
@@ -411,7 +411,7 @@ async function layoutCss(base, stage, layout, report) {
     // Our slideshow script holds still (no autoplay) while states are recorded.
     // Our liquid-image stand-in off: it hides the picture under its drawing, and that hiding would be written into the
     // copy's own styles (Xanadu's orbit logo went blank, 58-site re-run 2026-11-28).
-    await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
+    await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; window.__pvReads = true; });
     await wholeVarUrls(ctx);
     // The owner's kept code runs in this page as it does in the copy. Code that moves a class name along every few
     // seconds (a headline whose last word changes) did so while the looks were being read: the look at rest was read

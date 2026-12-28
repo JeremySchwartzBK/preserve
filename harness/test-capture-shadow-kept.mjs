@@ -85,11 +85,14 @@ document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')
   await assert.rejects(drawer('ownWindowShut', TIMED), /the press is recorded/, 'that rule off: the press is not seen'); delete process.env.PRESERVE_OFF;
   // A small script of the owner's that the copy keeps may be what brings it up: it stays shut until its button is pressed.
   { const { OWN_SHUT_SCRIPT } = await import('./build.mjs');
-    const run2 = async (guard) => { const c = await b.newPage({ viewport: { width: 800, height: 600 } });
-      await c.setContent(`<body><button id="o" aria-controls="w">sign up</button><div id="w" data-pv-ownshut style="display: none;">window</div>${guard}<script>const w=document.getElementById('w');setTimeout(()=>{w.style.display='contents';w.setAttribute('open','')},150);document.getElementById('o').onclick=()=>{setTimeout(()=>w.style.display='block',50)};addEventListener('keydown',()=>w.style.display='none')</script></body>`);
+    const run2 = async (guard, flag) => { const c = await b.newPage({ viewport: { width: 800, height: 600 } });
+      await c.setContent(`<body><button id="o" aria-controls="w">sign up</button><div id="w" data-pv-ownshut style="display: none;">window</div>${flag ? `<script>window.${flag}=true</script>` : ''}${guard}<script>const w=document.getElementById('w');setTimeout(()=>{w.style.display='contents';w.setAttribute('open','')},150);document.getElementById('o').onclick=()=>{setTimeout(()=>w.style.display='block',50)};addEventListener('keydown',()=>w.style.display='none')</script></body>`);
       const st = () => c.evaluate(() => w.style.display + (w.hasAttribute('open') ? ' open' : '')); await c.waitForTimeout(400); const got = [await st()];
       await c.click('#o'); await c.waitForTimeout(200); got.push(await st()); await c.keyboard.press('Escape'); await c.waitForTimeout(100); got.push(await st()); await c.close(); return got; };
     assert.deepEqual(await run2(OWN_SHUT_SCRIPT), ['none', 'block', 'none'], 'the owner\'s timer does not open it; its button does');
+    // The check's own looks are held the same; only the styles step, which sets each state itself, is let through.
+    assert.equal((await run2(OWN_SHUT_SCRIPT, '__pvStill'))[0], 'none', 'nor while the check looks');
+    assert.equal((await run2(OWN_SHUT_SCRIPT, '__pvReads'))[0], 'contents open', 'the styles step sets states itself');
     assert.equal((await run2(''))[0], 'contents open', 'without the script it comes up by itself'); }
   // The copy's stylesheet has nothing for the named pieces of a sealed part: the page's rules for them travel inside it
   // (Element Matcha's phone menu, 2026-12-28), variables, media rules and rules hung on [open] with them.
