@@ -681,9 +681,16 @@ async function main() {
   async function runDraft(d) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), `draft-${d.copy_id}-`));
     try {
-      const existing = await sql(`select coalesce(meta->>'title', '') as title, body from copy_pin where copy_id = ${lit(d.copy_id)} and kind = 'tour' and block_id is not null order by sort, created_at`);
+      const existing = await sql(`select coalesce(meta->>'title', '') as title, body, coalesce((select g.path from copy_page g where g.copy_id = copy_pin.copy_id and g.page_id = copy_pin.page_id), '') as page from copy_pin where copy_id = ${lit(d.copy_id)} and kind = 'tour' and block_id is not null order by sort, created_at`);
+      // Every page the latest version holds and the owner hasn't left out, home first (Jeremy, 2026-12-25: inner pages
+      // can carry Tour stops too; the draft judges whether and how to feature them).
+      const pages = await sql(`select g.page_id as id, g.path, coalesce(g.title, '') as title from copy_page g where g.copy_id = ${lit(d.copy_id)} and g.left_out_at is null
+        and (g.path = '' or exists (select 1 from copy_version v, jsonb_array_elements(v.pages) e where v.copy_id = g.copy_id and e->>'page_id' = g.page_id
+          and v.version = (select max(w.version) from copy_version w where w.copy_id = g.copy_id)))
+        order by (g.path <> ''), g.sort, g.created_at`);
       fs.writeFileSync(path.join(dir, 'source.txt'), d.source || '');
       fs.writeFileSync(path.join(dir, 'existing.json'), JSON.stringify(existing));
+      fs.writeFileSync(path.join(dir, 'pages.json'), JSON.stringify(pages));
       // The two upload slots (schema-tour-draft.sql): the voice copied into this ask, and the brief as text or PDF.
       const [up] = await sql(`select voice, brief, brief_name, encode(brief_pdf, 'base64') as brief_pdf from tour_draft where copy_id = ${lit(d.copy_id)}`);
       const extra = [];
@@ -696,7 +703,7 @@ async function main() {
       const beat = setInterval(() => sql(`update tour_draft set lease_until = now() + interval '600 seconds' where copy_id = ${lit(d.copy_id)} and worker_id = ${lit(WORKER)}`).catch(() => {}), 60e3);
       let stdout = '';
       const code = await new Promise((res) => {
-        const p = spawn('node', ['tour-draft.mjs', `${VIEW_BASE}/c/${d.copy_id}`, path.join(dir, 'out'), '--source', path.join(dir, 'source.txt'), '--existing', path.join(dir, 'existing.json'), '--review', review, ...extra],
+        const p = spawn('node', ['tour-draft.mjs', `${VIEW_BASE}/c/${d.copy_id}`, path.join(dir, 'out'), '--source', path.join(dir, 'source.txt'), '--existing', path.join(dir, 'existing.json'), '--review', review, '--pages', path.join(dir, 'pages.json'), ...extra],
           { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: jobEnv() });
         ctl.child = p;
         const kill = setTimeout(() => stopChild(ctl), 15 * 60e3);
@@ -713,7 +720,7 @@ async function main() {
       const intro = draft.intro;
       const rows = [
         `(${lit(d.copy_id)}, ${page}, 'tour-draft', null, null, null, ${lit(intro.body)}, ${lit(JSON.stringify({ intro: true, title: intro.title, goals: intro.goals, basis: intro.basis }))}::jsonb, 0, ${tail})`,
-        ...draft.stops.map((s, i) => `(${lit(d.copy_id)}, ${page}, 'tour-draft', ${lit(s.blockId)}, ${+s.x}, ${+s.y}, ${lit(s.body)}, ${lit(JSON.stringify({ title: s.title, goal: s.goal, layouts: { desktop: { blockId: s.blockId, x: +s.x, y: +s.y }, mobile: s.mobile } }))}::jsonb, ${i + 1}, ${tail})`),
+        ...draft.stops.map((s, i) => `(${lit(d.copy_id)}, ${lit(s.pageId || d.page_id || null)}, 'tour-draft', ${lit(s.blockId)}, ${+s.x}, ${+s.y}, ${lit(s.body)}, ${lit(JSON.stringify({ title: s.title, goal: s.goal, layouts: { desktop: { blockId: s.blockId, x: +s.x, y: +s.y }, mobile: s.mobile } }))}::jsonb, ${i + 1}, ${tail})`),
       ];
       await sql(`insert into copy_pin (copy_id, page_id, kind, block_id, x, y, body, meta, sort, created_by, version) values ${rows.join(',\n')};
         update tour_draft set state = 'done', finished_at = now(), worker_id = null, lease_until = null, error = null, meta = ${lit(JSON.stringify(draft.meta || {}))}::jsonb where copy_id = ${lit(d.copy_id)};`);
