@@ -6334,8 +6334,9 @@ function afterCanvasStills() {
 export async function shadowStills(page, outDir, prof, info) {
   const keep = otherPlatform() && !ruleOff('shadowKept');
   await page.evaluate(slottedHelper);
-  const [n, kept] = await page.evaluate(async ([keep, marker, slots, outer]) => {
+  const [n, kept] = await page.evaluate(async ([keep, marker, slots, outer, partsLive]) => {
     let i = 0; const kept = [];
+    let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch {}
     // The page's own rules for the named pieces of a sealed part (".drawer::part(content) {…}"): the copy's stylesheet
     // is written from what the page's ordinary elements look like, and has nothing for these. They are written into the
     // part, with the values of the style variables they name as they stand on its element. Element Matcha's phone menu
@@ -6355,7 +6356,11 @@ export async function shadowStills(page, outDir, prof, info) {
     const STATE = /:not\(\[[^\]]*\]\)|\[(?:open|active|inert|hidden|aria-[\w-]+|data-(?:open|active|state))[^\]]*\]|:(?:hover|focus(?:-within|-visible)?|open)\b/g;
     const fromPage = (el) => {
       if (!partRules.length) return '';
-      const cs = getComputedStyle(el), val = (t) => { for (let k = 0; k < 6 && t.includes('var('); k++) t = t.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)/g, (m, name, other) => { const v = cs.getPropertyValue(name).trim(); return v || (other !== undefined ? other : m); }); return t; };
+      // A value a press writes on the part or on a box around it stays by name, so the piece follows when the press is
+      // played: Mackage's phone menu is the window less "--menu-offset-top", written as it opens; saved as it stood at
+      // rest it was the whole window tall and its foot hung below the screen (Shopify, 2026-12-28). PRESERVE_OFF=shadowPartsLive
+      const live = new Set(), held = []; if (partsLive) for (const d of acts) for (const id in d.ch || {}) { const n = Object.keys(d.ch[id].s || {}).filter((x) => x.startsWith('--')); if (n.length && document.querySelector(`[data-pv-at="${id}"]`)?.contains(el)) n.forEach((x) => live.add(x)); }
+      const cs = getComputedStyle(el), val = (t) => { for (let k = 0; k < 6 && t.includes('var('); k++) t = t.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*(?:\([^()]*\)[^()]*)*))?\)/g, (m, name, other) => { const v = cs.getPropertyValue(name).trim(); if (live.has(name) && !held.some((h) => h[0] === name)) { held.push([name, `@@${held.length}@@`]); } const h = held.find((x) => x[0] === name); if (h) { h[2] = v || (other !== undefined ? other : ''); return h[1]; } return v || (other !== undefined ? other : m); }); for (const h of held) t = t.split(h[1]).join(h[2] ? `var(${h[0]}, ${h[2]})` : `var(${h[0]})`); return t; };
       let out = '';
       for (const q of partRules) {
         const on = (q.host.match(STATE) || []).join(''), bare = q.host.replace(STATE, '').replace(/([\s>+~])$/, '$1*').trim() || '*';
@@ -6434,7 +6439,7 @@ export async function shadowStills(page, outDir, prof, info) {
       el.setAttribute('data-preserve-still', `${i++}`);
     }
     return [i, kept];
-  }, [keep, otherPlatform() && !ruleOff('stillNotMarker'), !ruleOff('shadowSlotted'), !ruleOff('shadowParts')]);
+  }, [keep, otherPlatform() && !ruleOff('stillNotMarker'), !ruleOff('shadowSlotted'), !ruleOff('shadowParts'), !ruleOff('shadowPartsLive')]);
   if (kept.length) (info.shadowKept ||= {})[prof] = kept;
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });

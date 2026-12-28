@@ -906,6 +906,11 @@ async function layoutCss(base, stage, layout, report) {
               if (gap > 1) { if (n === 'height') continue; const was = e.style.maxHeight; e.style.setProperty('max-height', 'none', 'important'); const free = e.getBoundingClientRect().height; e.style.setProperty('max-height', was); if (free < H - b.top - 1) continue; }
               (out[id] ||= {})[n] = b.top > 0.5 ? `calc(100dvh - ${Math.round(100 * b.top) / 100}px)` : '100dvh';
             }
+            // And a setting a sealed part's own piece is measured by ("100dvh - var(--menu-offset-top)", Mackage), taken
+            // while the announcement bar stood over the header: where the piece ends short by just that, the setting is the piece's top.
+            for (const id in d.ch) { const e = document.querySelector(`[data-pv-at="${id}"]`); if (!e || !e.shadowRoot) continue;
+              for (const n in d.ch[id].s || {}) { const m = n.startsWith('--') && /^([\d.]+)px$/.exec(String(d.ch[id].s[n][1] || '').trim()); if (!m) continue;
+                for (const x of e.shadowRoot.querySelectorAll('*')) { const b = x.getBoundingClientRect(), gap = +m[1] - b.top; if (b.height > H * 0.5 && Math.abs(b.height - (H - +m[1])) <= 1.5 && gap > 1 && gap <= 160 && b.top >= -1) { (out[id] ||= {})[n] = `${Math.round(100 * Math.max(0, b.top)) / 100}px`; break; } } } }
             return out; }, i).catch(() => ({}));
           if (Object.keys(own).length) actTall[i] = own;
           for (const k in less) dd[k][''] = dd[k][''].map(([pk, pv, im]) => (lessThan([pk, pv]) !== null ? [pk, `calc(100dvh - ${less[k]}px)`, im] : [pk, pv, im]));

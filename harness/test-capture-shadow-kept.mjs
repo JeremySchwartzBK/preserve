@@ -84,6 +84,13 @@ document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')
   const bare = async (off) => drawer(off, PARTS, (h) => h.replace(/<style data-pv-own="1">.*?<\/style>/s, '<style>side-drawer:not([open]){display:none}</style>'));
   assert.deepEqual(await bare(), ['shut', 'in its box', 'shut', 'shut'], 'the page\'s rules for its pieces are kept with it');
   assert.deepEqual(await bare('shadowParts'), ['shut', 'no box'], 'that rule off: no box');
+  // A piece measured by a value the press writes on the element ("100% less --top") follows it (Mackage's phone menu,
+  // 2026-12-28): at rest the value is not there, and the piece was saved the whole window tall.
+  const LESS = PARTS.replace('.drawer[open]::part(box){height:100%}', '.drawer[open]::part(box){height:calc(200% - var(--top, 0px))}').replace("this.style.display='contents'", "this.style.display='contents';this.style.setProperty('--top','600px')");
+  assert.ok(LESS.split('--top').length === 3, 'the page writes it');
+  const less = (off) => drawer(off, LESS, (h) => h.replace(/<style data-pv-own="1">.*?<\/style>/s, '<style>side-drawer:not([open]){display:none}</style>'));
+  assert.deepEqual((await less()).slice(0, 2), ['shut', 'in its box'], 'a value written by the press sizes the piece');
+  assert.deepEqual((await less('shadowPartsLive')).slice(0, 2), ['shut', 'no box'], 'that rule off: twice as tall');
   assert.deepEqual(await drawer('shadowOpened'), ['shut', 'no box'], 'that rule off: the content opens with no box, as before');
   console.log('capture shadow kept: ok');
 } finally { await b.close(); fs.rmSync(out, { recursive: true, force: true }); }
