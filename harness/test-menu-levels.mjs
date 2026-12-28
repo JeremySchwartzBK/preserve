@@ -117,6 +117,22 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
     const on = await run(), off = await run('levelsAgain');
     assert.ok(!on.error, on.error); assert.equal(on.kept, 4, JSON.stringify(on)); assert.ok(off.kept < 4, JSON.stringify(off));
   }
+  // A row that leads down the same page: the site shuts its menu as it goes there, so the copy does; a site that leaves
+  // its menu open is left so.
+  for (const shuts of [true, false]) {
+    const src = (code) => `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0}#box{position:fixed;top:60px;left:0;width:100%;height:400px;background:#fff;display:none}#box.open{display:block}#box a{display:block;height:40px}</style></head><body>
+<button id="burger" data-pv-at="1" style="width:50px;height:50px">=</button><div id="box" data-pv-at="2"><a href="/all">All</a><a href="#boards" class="go">Boards</a><a href="/story">Story</a></div><main><div style="height:1500px">Top</div><section id="boards" style="height:1500px">Our boards</section></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">ACTS</script>${code}</body></html>`;
+    const acts = JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }]);
+    const site = src(`<script>const x=document.querySelector('#box');document.querySelector('#burger').onclick=()=>x.classList.toggle('open');${shuts ? "document.querySelector('.go').addEventListener('click',()=>x.classList.remove('open'));" : ''}</script>`).replace('ACTS', acts);
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://jump.test/**', (r) => r.fulfill({ contentType: 'text/html', body: site })); await p.goto('http://jump.test/');
+    const o = await recordMenuLevels(p); assert.ok(!o.error, o.error); const kept = await p.evaluate(() => document.getElementById('preserve-acts-data').textContent); await p.close();
+    assert.deepEqual(o.jumps, shuts ? [0] : undefined, JSON.stringify(o)); assert.equal(JSON.parse(kept)[0].u.jump, shuts ? 1 : undefined);
+    fs.writeFileSync(path.join(dir, 'jump.html'), src(ACT_SCRIPT).replace('ACTS', kept));
+    const q = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await q.goto('file://' + path.join(dir, 'jump.html')); await q.locator('#burger').tap(); await q.waitForTimeout(150);
+    assert.ok(await q.locator('.go').isVisible(), 'the menu opens'); await q.locator('.go').tap(); await q.waitForTimeout(300);
+    assert.deepEqual([await q.locator('.go').isVisible(), await q.evaluate(() => scrollY > 1000)], [!shuts, true], 'the page goes there, the menu as on the site'); await q.close();
+  }
   // The check: rows that open more on the live page and nothing in a copy without the levels.
   const side = async (file, row) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + file); return pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, row); };
   fs.writeFileSync(f, page(code)); fs.writeFileSync(path.join(dir, 'without.html'), page(ACT_SCRIPT));

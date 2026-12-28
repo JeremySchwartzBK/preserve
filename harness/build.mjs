@@ -2264,6 +2264,8 @@ Object.keys(rests).forEach(function(id){var r=at(id);if(r&&D.some(function(o){re
 // and the check's next presses landed on the window, 2026-12-24. window.__pvNoEscAgain switches it off.)
 function hid(d){var y=at(d.t[0]);if(!y||window.__pvNoEscAgain)return false;var r=y.getBoundingClientRect();if(!r.width||r.bottom<0||r.top>innerHeight)return false;var x=document.elementFromPoint(Math.min(innerWidth-1,Math.max(0,r.left+r.width/2)),Math.min(innerHeight-1,Math.max(0,r.top+r.height/2)));return !!x&&x!==y&&!y.contains(x)&&!x.contains(y)&&inside(d,x)}
 document.addEventListener('keydown',function(e){if(e.key==='Escape')D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||hid(d)))set(i,0,1)})});
+// A menu the site shuts as one of its rows leads to a place on the same page (menu-levels.mjs, u.jump).
+if(D.some(function(d){return (d.u||{}).jump}))document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a||a.href.split('#')[0]!==location.href.split('#')[0]||(a.hash||'').length<2)return;D.forEach(function(d,i){if(on[i]&&(d.u||{}).jump&&(inside(d,a)||!a.closest('main,#main,#MainContent,[role=main],footer')))set(i,0,1)})},true);
 D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener('click',function(e){e.preventDefault();set(i,0,1)})});
 // (Also a press on the see-through layer a window lies on, where Escape closes it: the layer is part of what opened,
 // so a press on it counted as "inside", and on a phone, with no Escape key, a window could only be closed by its X.)

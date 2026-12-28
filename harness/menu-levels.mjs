@@ -250,18 +250,32 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         // Back to the menu as it opened, for the next row.
         if (!same(await showing(), shown)) { await shut(); if (!(menu = await open())) break; }
       }
+      // A row that leads to a place on this very page: whether the site shuts the menu as it goes there. Contour & Kin's
+      // "On-Body" does; in the copy the page went to the section with the menu still open over it (2026-12-28). One such
+      // row is pressed. PRESERVE_OFF=menuJump
+      if (menu && !ruleOff('menuJump') && !late()) {
+        const leads = (l) => page.evaluate((l) => l.find((k) => { const e = window.__pvLv.els.get(k); if (!e || e.localName !== 'a' || !e.hasAttribute('href')) return false;
+          const u = e.href.split('#'); if (u.length !== 2 || u[1].length < 1 || u[0] !== location.href.split('#')[0]) return false;
+          let to; try { to = document.getElementById(decodeURIComponent(u[1])); } catch {} return !!to && !to.closest('header,nav,dialog,[role=dialog]') && !to.contains(e) && to.checkVisibility(); }) ?? null, l);
+        const k = await leads(menu);
+        if (k !== null && await press(k)) {
+          const left = await showing(); if (menu.filter((x) => left.includes(x)).length <= menu.length * 0.2) out.jumps = [...(out.jumps || []), i];
+          await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await sleep(200);
+        }
+      }
       await shut();
     }
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
   await page.unroute('**/*', stay).catch(() => {});
   // Into the page's list of states, each hanging from the one it opens inside.
-  out.kept = await page.evaluate(async ([found, url0]) => {
+  out.kept = await page.evaluate(async ([found, url0, jumps]) => {
     const L = window.__pvLv, el = document.getElementById('preserve-acts-data'); if (location.href.split('#')[0] !== url0.split('#')[0] || !L) return 0;
     L.mend();
     const D = JSON.parse(el.textContent); let n = 0, top = 0; for (const e of document.querySelectorAll('[data-pv-at]')) top = Math.max(top, +e.getAttribute('data-pv-at') || 0);
     const S = window.__pvActs; if (S) S.n = Math.max(S.n, top + 1);
     const mark = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S ? S.n++ : ++top)); return e.getAttribute('data-pv-at'); };
     const id = (k) => { const e = L.els.get(k) && L.saved(L.els.get(k)); return e ? mark(e) : null; };
+    for (const i of jumps) (D[i].u ||= {}).jump = 1;
     const byRow = {};
     for (const f of found) {
       const up = f.path.length ? byRow[`${f.i}|${f.path[f.path.length - 1]}`] : D[f.i]; if (!up || !(Object.keys(f.changes).length || (L.kept.get(f.row) || []).length)) continue;
@@ -284,7 +298,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       const o = (changes[k] ||= {}); if (x.c) o.c = x.c; if (x.s) o.s = x.s; if (x.a) o.a = { ...(o.a || {}), ...x.a };
     }
     return { i: f.i, row: f.row, path: f.path, u: f.u, changes };
-  }), url0]).catch((e) => { out.error = String(e.message).split('\n')[0]; return 0; });
+  }), url0, out.jumps || []]).catch((e) => { out.error = String(e.message).split('\n')[0]; return 0; });
   await putBack().catch(() => {});
   await page.evaluate((y) => { document.getElementById('pv-levels-pass')?.remove(); const L = window.__pvLv; if (L) { removeEventListener('click', L.stay); removeEventListener('submit', L.noSend, true); delete window.__pvLv; } document.activeElement?.blur?.(); scrollTo({ top: y, behavior: 'instant' }); }, y0).catch(() => {});
   await page.mouse.move(-2, 300).catch(() => {});

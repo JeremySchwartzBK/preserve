@@ -2107,7 +2107,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (same) { same.t.push(s.t); continue; }
     data.push({ sig, k: s.k, t: [s.t, ...(s.also || [])], ch, add: s.added, u: s.u, what: s.what, seen: s.seen, ...(s.re && s.re.length ? { re: s.re } : {}) });
   }
-  const kept = await page.evaluate(([data, permanent, home]) => {
+  const kept = await page.evaluate(([data, permanent, home, leftNew]) => {
     const S = window.__pvActs; if (!S) return [];
     // A part a kept press moves that the site has since thrown away goes back where it stood. Tenn Travel's drawer is
     // shared: its menu button moves the menu in, its cart button the cart, and closing the cart after our presses wrote
@@ -2169,8 +2169,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     for (const p of holders) {
       if (p === document.body || p.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
       const kinds = new Set([...p.children].filter((c) => mine.has(c)).map(kind));
+      // (Also a part of a kind the page did not hold anywhere before our presses, that no kept state brought: Outpace's
+      // menu shares the strip at its foot with its search, which draws "View all products" there once it has results.
+      // The strip was empty as the page opened; in the copy the menu came up with that button over its last row
+      // (Shopify working set, 2026-12-28). Not Squarespace. PRESERVE_OFF=leftNewPart)
+      const stray = (c) => leftNew && window.__pvBase && window.__pvBaseSig && !window.__pvBase.has(c) && !c.hasAttribute('data-pv-at') && !c.querySelector('[data-pv-at]') && !window.__pvBaseSig.has(c.tagName + '.' + (c.getAttribute('class') || ''));
       for (const c of p.children) {
-        if (mine.has(c) || c.hasAttribute('data-pv-hide') || !kinds.has(kind(c))) continue;
+        if (mine.has(c) || c.hasAttribute('data-pv-hide') || !(kinds.has(kind(c)) || stray(c))) continue;
         c.setAttribute('data-pv-hide', c.style.getPropertyValue('display')); c.setAttribute('data-pv-left', ''); c.style.setProperty('display', 'none', 'important');
       }
     }
@@ -2178,7 +2183,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (!el) { el = document.createElement('script'); el.type = 'application/x-preserve-acts'; el.id = 'preserve-acts-data'; document.body.appendChild(el); }
     el.textContent = JSON.stringify(res);
     return res.map((r) => ({ k: r.k, triggers: r.t.length, changes: Object.keys(r.ch).length, added: r.add.length, u: r.u }));
-  }, [data, permanent, SHOP && !ruleOff('movedBackHome')]);
+  }, [data, permanent, SHOP && !ruleOff('movedBackHome'), otherPlatform() && !ruleOff('leftNewPart')]);
   out.kept = kept.length;
   out.states = kept.map((k, i) => ({ ...k, what: data[i].what, seen: data[i].seen }));
   { const n = await page.evaluate(() => (window.__pvTimerClicksOff ? window.__pvTimerClicksOff() : 0)).catch(() => 0); if (n) out.timerClicks = n; }

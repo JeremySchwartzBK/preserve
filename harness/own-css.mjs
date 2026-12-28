@@ -1005,6 +1005,34 @@ async function layoutCss(base, stage, layout, report) {
       report.states.acts = { states: nActs, shown, rules, dropped: dropActs.size };
     }
 
+    // Fold-out rows the browser itself opens (<details>), where no press of ours was kept for them: a row inside a menu
+    // that is shut, or one past the presses we record. Pressed in the copy such a row opened, and our stylesheet had
+    // only its shut look: the arrow of Guests on Earth's "Learn" stayed as it was, and MTR Studio's "Works" neither
+    // turned its arrow nor went bold (Shopify working set, 2026-12-28). All are shown open at once and what that does to
+    // the row itself is written on its "open"; of what it opens only what shows or hides it, never a size. Other
+    // platforms. PRESERVE_OFF=foldsOpen
+    if (otherPlatform() && !ruleOff('foldsOpen')) {
+      const folds = await page.evaluate(() => {
+        let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch {}
+        const ours = new Set(); for (const d of acts) for (const id in d.ch) if (d.ch[id].a && 'open' in d.ch[id].a) ours.add(id);
+        const out = {}; for (const e of document.querySelectorAll('details[data-pz]')) {
+          const s = e.querySelector(':scope > summary[data-pz]'); if (!s || e.open || e.hasAttribute('name') || ours.has(e.getAttribute('data-pv-at'))) continue;
+          out[e.getAttribute('data-pz')] = [s, ...s.querySelectorAll('[data-pz]')].map((x) => x.getAttribute('data-pz'));
+        } return out;
+      });
+      if (Object.keys(folds).length) {
+        const set = (on) => page.evaluate(([ks, on]) => { for (const k of ks) document.querySelector(`[data-pz="${k}"]`).toggleAttribute('open', on); }, [Object.keys(folds), on]);
+        await set(true); await sleep(60); const d = diffAll(rest, await capture()); await set(false);
+        const row = new Set(Object.values(folds).flat()), SHOWS = /^(opacity|visibility|transform|translate|scale|clip-path|pointer-events)$/, dd = {};
+        for (const i in d) {
+          if (folds[i] || row.has(i)) { dd[i] = d[i]; continue; }
+          if (!T.get(+i)?.up.some((a) => a !== +i && folds[a])) continue;
+          for (const ps in d[i]) { const l = d[i][ps].filter(([pk]) => SHOWS.test(pk)); if (l.length) (dd[i] ||= {})[ps] = l; }
+        }
+        addState('folds', dd, Object.fromEntries(Object.keys(folds).map((k) => [k, { open: [null, ''] }])));
+      }
+    }
+
     // Class names the owner's own code switches (its scripts stay in the copy and keep doing it): each element that
     // carries one, and the elements of the same kind beside it, shown with it switched, and the look written as rules
     // keyed on that class. Our stylesheet otherwise kept only the look at rest, so Breathpod's phone pictures and the
