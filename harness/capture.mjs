@@ -744,10 +744,18 @@ export function swiperMarksAtStart() {
   // the copy opened at that end again (the same row, 2026-12-28).
   const drawn = (w) => { const m = /translate(?:3d|X)?\(\s*(-?[\d.]+)px(?:\s*,\s*(-?[\d.]+)px)?/.exec((w.wrapperEl && w.wrapperEl.style.transform) || ''); return m ? +((w.params.direction === 'vertical' ? m[2] : m[1]) || 0) : +w.translate || 0; };
   for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) {
-    const w = el.swiper, p = w && w.params; if (!p || w.destroyed || p.loop || p.centeredSlides || p.virtual?.enabled || (p.autoplay && (p.autoplay === true || p.autoplay.enabled !== false))) continue;
-    const sl = w.slides && [...w.slides], on = sl ? sl.findIndex((e) => e.classList.contains('swiper-slide-active')) : -1;
-    if (on < 1 || +p.initialSlide > 0 || Math.abs(drawn(w)) > 1 || Math.abs((w.snapGrid && +w.snapGrid[0]) || 0) > 1 || typeof w.updateSlidesClasses !== 'function') continue;
-    try { w.activeIndex = 0; w.updateSlidesClasses(); n++; } catch {}
+    // (Or the whole row was written anew and has no code of its own any more, only our note of it.)
+    let w = el.swiper; if (!w) { try { const d = JSON.parse(el.getAttribute('data-pv-swiper')); w = { params: { direction: d.vert ? 'vertical' : '', effect: d.effect, loop: d.loop, autoplay: d.autoplay > 0 } }; } catch { w = null; } }
+    const p = w && w.params; if (!p || w.destroyed || p.loop || p.centeredSlides || p.virtual?.enabled || (p.autoplay && (p.autoplay === true || p.autoplay.enabled !== false))) continue;
+    // The slides are read from the page, not from the row's own list: putting our presses back can write the slides
+    // anew, the row's code still lists the old ones, and the marks it wrote went to slides no longer in the page (the
+    // same row a third time, desktop only). So the marks are also moved here by hand.
+    const box = w.wrapperEl && w.wrapperEl.isConnected ? w.wrapperEl : el.querySelector('.swiper-wrapper'); if (!box) continue;
+    const sl = [...box.children].filter((e) => e.classList.contains('swiper-slide')), on = sl.findIndex((e) => e.classList.contains('swiper-slide-active'));
+    if (on < 1 || +p.initialSlide > 0 || /fade|cube|flip|creative|cards/.test(p.effect || '') || Math.abs(drawn({ wrapperEl: box, params: p, translate: w.translate })) > 1 || Math.abs((w.snapGrid && +w.snapGrid[0]) || 0) > 1) continue;
+    try { w.activeIndex = 0; w.updateSlidesClasses(); } catch {}
+    if (!sl[0].classList.contains('swiper-slide-active')) sl.forEach((e, i) => { e.classList.toggle('swiper-slide-active', i === 0); e.classList.toggle('swiper-slide-next', i === 1); e.classList.remove('swiper-slide-prev'); });
+    n++;
   }
   return n;
 }

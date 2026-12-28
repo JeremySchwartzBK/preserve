@@ -30,11 +30,15 @@ try {
   const atSave = async (o) => { const page = await browser.newPage(); await page.setContent(html(false));
     await page.evaluate((o) => { const el = document.getElementById('a'), w = el.swiper, sl = [...el.querySelectorAll('.swiper-slide')]; Object.assign(w.params, { loop: !!o.loop });
       w.wrapperEl = el.firstElementChild; if (o.drawn != null) w.wrapperEl.style.transform = `translate3d(${o.drawn}px, 0px, 0px)`; Object.assign(w, { activeIndex: 2, translate: o.at, snapGrid: [0, 100, 200], slides: sl, updateSlidesClasses() { sl.forEach((e, i) => e.classList.toggle('swiper-slide-active', i === this.activeIndex)); } }); sl[2].classList.add('swiper-slide-active'); }, o);
+    if (o.bare) await page.evaluate(() => { const e = document.getElementById('a'); e.setAttribute('data-pv-swiper', JSON.stringify({ effect: 'slide', loop: false, autoplay: 0 })); e.outerHTML = e.outerHTML; });
+    if (o.anew) await page.evaluate(() => { const b = document.querySelector('.swiper-wrapper'); b.innerHTML = b.innerHTML; });
     await page.evaluate(swiperMarksAtStart); const on = await page.evaluate(() => [...document.querySelectorAll('.swiper-slide')].map((e) => +e.classList.contains('swiper-slide-active')).join('')); await page.close(); return on; };
   assert.equal(await atSave({ at: 0 }), '1000', 'at its start: the first is marked');
   assert.equal(await atSave({ at: -200 }), '0010', 'further along: left alone');
   assert.equal(await atSave({ at: -290, drawn: 0 }), '1000', 'drawn at its start while its code holds the far end: the first is marked');
   assert.equal(await atSave({ at: 0, drawn: -290 }), '0010', 'drawn further along: left alone');
+  assert.equal(await atSave({ at: 0, drawn: 0, anew: true }), '1000', 'its slides written anew, its code still lists the old ones: the first one in the page is marked');
+  assert.equal(await atSave({ at: 0, drawn: 0, bare: true }), '1000', 'the whole row written anew, with only our note of it left: the same');
   assert.equal(await atSave({ at: 0, loop: true }), '0010', 'a looping row: left alone');
   console.log('capture swiper first slide: ok');
 } finally { await browser.close(); }
