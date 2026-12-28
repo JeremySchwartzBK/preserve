@@ -773,6 +773,43 @@ async function main() {
     }
   }
 
+  // Free Portfolio Audit (schema-portfolio-audit.sql, harness/portfolio-audit.mjs): a stranger's portfolio address
+  // from the website form; every request the audit's browser makes is checked (harness/net-guard.mjs), and it gets
+  // none of our keys but the API's. A few minutes each, one at a time, beside everything else. Pictures go to R2
+  // under audits/<id>/ for the report page; the record keeps the result without them.
+  let portfolioMissing = false;
+  async function portfolioAudits() {
+    while (!stopping) {
+      let a = null;
+      try { [a] = await sql(`select * from claim_portfolio_audit(${lit(WORKER)}, 900)`); portfolioMissing = false; }
+      catch (e) { if (!portfolioMissing) log('portfolio audits unavailable', String(e.message).slice(0, 120)); portfolioMissing = true; }
+      if (!a) { if (once) return; await new Promise((s) => setTimeout(s, portfolioMissing ? 60e3 : 5000)); continue; }
+      const key = `portfolio:${a.id}`, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-'));
+      running.set(key, {}); lastBusy = Date.now();
+      const fail = (error, internal) => sql(`update portfolio_audit set state = 'failed', finished_at = now(), worker_id = null, lease_until = null, error = ${lit(error)}, internal = ${lit(String(internal || '').slice(0, 500))} where id = ${lit(a.id)}`);
+      try {
+        const why = await refuseAddress(a.portfolio);
+        if (why) { await fail('We can’t open that address. Use your portfolio’s public address.', why); log('portfolio audit refused', a.portfolio, why); continue; }
+        const { stdout } = await promisify(execFile)('node', ['portfolio-audit.mjs', a.portfolio, '--out', dir], { cwd: HARNESS, timeout: 12 * 60e3, env: jobEnv(), maxBuffer: 2e7 });
+        const out = JSON.parse(stdout.trim().split('\n').pop());
+        if (!out.ok) { await fail(out.error, out.internal); log('portfolio audit', a.portfolio, out.error); continue; }
+        for (const f of fs.readdirSync(dir).filter((n) => /^(launch|live)-\d+\.jpg$/.test(n))) await store.put(`audits/${a.id}/${f}`, fs.readFileSync(path.join(dir, f)), 'image/jpeg');
+        const result = { portfolio: out.portfolio, projects: out.projects.map((p) => ({ client: p.client, caseUrl: p.caseUrl, liveUrl: p.liveUrl, finalUrl: p.check?.finalUrl || null, platform: p.check?.platform || null, category: p.decision.category, reason: p.decision.reason, basis: p.decision.basis, launch: p.launch ? { file: p.launch.file, source: p.launch.source, device: p.launch.device, at: p.launch.at || null } : null, live: p.check?.file || null, look: p.look || null, second: p.second || null })), ms: out.ms };
+        await sql(`update portfolio_audit set state = case when (select review_first from audit_settings) then 'review' else 'ready' end, finished_at = now(), worker_id = null, lease_until = null,
+          result = ${lit(JSON.stringify(result))}::jsonb, counts = ${lit(JSON.stringify(out.counts))}::jsonb, cost = ${+out.cost || 0}, error = null where id = ${lit(a.id)}`);
+        log('portfolio audit', a.portfolio, JSON.stringify(out.counts), `$${out.cost}`, `${Math.round(out.ms / 1000)}s`);
+        // The audit's one Preserve (make_audit_preserve picks the site); its build joins the usual queue.
+        const [made] = await sql(`select make_audit_preserve(${lit(a.id)}) as copy`).catch((e) => { log('audit Preserve not made', String(e.message).slice(0, 120)); return []; });
+        if (made?.copy) log('audit Preserve queued', a.id, made.copy);
+      } catch (e) {
+        log('portfolio audit failed', a.portfolio, String(e.message).slice(0, 200));
+        if (a.tries >= 2) await fail('We couldn’t finish your audit. We’ve logged it and will look into it.', e.message).catch(() => {});
+        else await sql(`update portfolio_audit set state = 'queued', worker_id = null, lease_until = null where id = ${lit(a.id)}`).catch(() => {});
+      } finally { running.delete(key); lastBusy = Date.now(); fs.rmSync(dir, { recursive: true, force: true }); }
+      if (once) return;
+    }
+  }
+
   // Visitors' view: copies whose records changed (serving_outbox, filled by triggers) every few seconds, plus a full
   // pass every hour as a safety net. Capture retention every 15 minutes.
   // With several hosted runners, only the first does the upkeep; the host tells the others (lead=0 on /health, right
@@ -830,6 +867,6 @@ async function main() {
   }
 
   log('runner', WORKER, 'slots', SLOTS, 'pipeline', PIPELINE);
-  await Promise.all([upkeep(), drafts(), audits(), ...Array.from({ length: SLOTS }, slot)]);
+  await Promise.all([upkeep(), drafts(), audits(), portfolioAudits(), ...Array.from({ length: SLOTS }, slot)]);
   if (once) await syncServing();
 }

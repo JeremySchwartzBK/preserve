@@ -76,6 +76,9 @@ jobs:
       - name: Starting with just an email, and the ready email
         working-directory: platform/host
         run: node test-email-start.mjs
+      - name: Portfolio Audit form endpoint
+        working-directory: platform/host
+        run: node test-portfolio-audit.mjs
       - name: Email numbers (opens, clicks, unsubscribes)
         working-directory: platform/host
         run: node test-email-track.mjs
@@ -94,6 +97,9 @@ jobs:
       - name: Files shared by the pages of one copy
         working-directory: harness
         run: pip install -q fonttools==4.67.0 brotli==1.2.0 && node test-share-files.mjs
+      - name: Portfolio Audit safety checks and verdict rules
+        working-directory: harness
+        run: node test-portfolio-audit.mjs
       - name: Formulas in our own form
         working-directory: harness
         run: node test-own-forms.mjs
