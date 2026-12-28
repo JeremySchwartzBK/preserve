@@ -4,7 +4,7 @@
 // hero on phones, whose copy then stood on one slide while the live one went on, held at other widths (Shopify
 // working set, 2026-12-25). The move back now counts, and the watch goes on to the next one.
 // Made-up page: three slides, a change every 5 s, standing on the last slide when the watch begins.
-// Usage: node test-scrollers-wrap.mjs
+// Also a playing announcement line above a row that never moves. Usage: node test-scrollers-wrap.mjs
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 process.env.PRESERVE_PLATFORM = 'shopify';
@@ -32,13 +32,14 @@ try {
   assert.ok(a.list && a.list[0] && a.list[0].auto, 'the row is recorded as one that plays by itself: ' + JSON.stringify(a));
   assert.ok(Math.abs(a.list[0].auto - 5000) <= 250, 'its rhythm is the time between the move back and the next move: ' + JSON.stringify(a.list));
   assert.equal(a.list[0].autoBy, 'n:1', 'and it goes one slide at a time: ' + JSON.stringify(a.list));
-  const b = await run('rowWrapCounts,rowMovesTwice');
-  assert.ok(!(b.list && b.list[0] && b.list[0].auto), 'both rules off: not seen to play, as before: ' + JSON.stringify(b.list));
-  // A row that is nudged on once and then stands still for good does not play (Steeltown Garage's product row).
-  const NUDGE = PAGE.replace(/<script>.*<\/script>/s, `<script>setTimeout(function(){document.getElementById('show').scrollTo({left:900})},4500)</script>`);
-  assert.notEqual(NUDGE, PAGE);
-  const [c, d] = [await run(null, NUDGE), await run('rowMovesTwice', NUDGE)];
-  assert.ok(!(c.list && c.list[0] && c.list[0].auto), 'moved once: not one that plays: ' + JSON.stringify(c.list));
-  assert.ok(d.list && d.list[0] && d.list[0].auto, 'the rule off: read as playing, as before: ' + JSON.stringify(d.list));
+  const b = await run('rowWrapCounts');
+  assert.ok(!(b.list && b.list[0] && b.list[0].auto), 'the rule off: not seen to play, as before: ' + JSON.stringify(b.list));
+  // A one-line announcement row that plays, above a row of products that never moves: the rhythm is the bar's, though
+  // the bar is numbered after the products (Steeltown Garage, 2026-12-28).
+  const BAR = PAGE.replace('<div id="wrap"', `<section style="display:flex"><button aria-label="Previous Announcement" style="width:26px;height:26px"></button><div class="bar show" id="bar" style="width:450px">${[1, 2, 3].map((i) => `<div style="flex:0 0 450px;height:30px">Message ${i}</div>`).join('')}</div><button aria-label="Next Announcement" style="width:26px;height:26px"></button></section><div id="wrap"`)
+    .replace(/<script>.*<\/script>/s, `<script>(function(){var s=document.getElementById('bar'),i=0;setInterval(function(){i=(i+1)%3;s.scrollTo({left:i*450})},4000)})();</script>`);
+  const c = await run(null, BAR), of = (k) => (c.list || []).find((x) => x.kind === k);
+  assert.ok(of('div.bar') && Math.abs(of('div.bar').auto - 4000) <= 250, 'the bar is recorded as playing: ' + JSON.stringify(c.list));
+  assert.ok(!of('div.show')?.auto, 'the still row below is not: ' + JSON.stringify(c.list));
   console.log('scrollers wrap: ok');
 } finally { await browser.close(); }
