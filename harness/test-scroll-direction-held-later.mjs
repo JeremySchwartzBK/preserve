@@ -62,6 +62,16 @@ try {
     await wheel(12, -100); assert.deepEqual(await at(), start, name + ': at the top as it was saved');
     await page.close(); await v.close();
   }
+  // Left hidden at the top by an earlier step: that is not how it stands at rest (Contourkin's phone header, 2026-12-28).
+  for (const off of ['', 'dirRestAway']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } }); await page.setContent(base.replace('class="clear"', 'class="clear away"').replace('transition:transform .3s ease', 'transition:transform .3s ease;margin-top:0')); await sleep(400);
+    assert.equal((await scrollDirection(page)).kept, 1);
+    const h = await page.evaluate(() => JSON.parse(document.getElementById('sec').getAttribute('data-pv-dir')).hold);
+    assert.equal(h.off.includes('away'), !!off, (off || 'rule on') + ': the names it has at the top ' + JSON.stringify(h)); assert.ok(h.off.includes('clear'));
+    await page.close();
+  }
+  delete process.env.PRESERVE_OFF;
   console.log('scroll direction, held later: ok');
 } finally { await browser.close(); }
 process.exit(0);

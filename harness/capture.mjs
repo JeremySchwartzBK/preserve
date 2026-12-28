@@ -4293,7 +4293,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back, downSeen, holds]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back, downSeen, holds, restAway]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -4323,6 +4323,11 @@ export async function scrollDirection(page) {
       // by a class at the first step up and let go again going down (Mycurestore; dirHolds).
       if (holds) { const n1 = els.length; for (let y = y1 - 50; y >= y1 - 300; y -= 50) { scrollTo(0, y); await frame(); await frame(); } await wait(500); collect(); for (const e of els.slice(n1)) flips.add(e); }
       scrollTo(0, 0); await wait(500);
+      // A header that was away while the page stood at its top had not come to rest: an earlier step had left it hidden
+      // there, that was written down as how it stands at the top, and the copy opened without its header, the phone menu
+      // with it (Contourkin's phone page, 2026-12-28). Read again now that the page has come back up to its top.
+      // PRESERVE_OFF=dirRestAway
+      if (restAway) for (const [e, o] of base) if (o.foot <= 0) { const b = e.getBoundingClientRect(); if (b.bottom > 4) base.set(e, { free: !/fixed|sticky/.test(getComputedStyle(e).position), cls: [...e.classList], foot: Math.round(b.bottom) }); }
     }
     if (!els.length) return { held: 0, kept: 0 };
     // And the part a held part is there to carry: some themes hold an outer box at the window's top and slide the
@@ -4483,7 +4488,7 @@ export async function scrollDirection(page) {
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept, ...(walkTop ? { walkTop: true } : {}) };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth'), otherPlatform() && !ruleOff('dirDownSeen'), otherPlatform() && !ruleOff('dirHolds')]);
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth'), otherPlatform() && !ruleOff('dirDownSeen'), otherPlatform() && !ruleOff('dirHolds'), otherPlatform() && !ruleOff('dirRestAway')]);
   return r;
 }
 
