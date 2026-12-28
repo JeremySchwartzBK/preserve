@@ -3196,6 +3196,12 @@ export function openingsAtEnd(firstOnly = false, inlineToo = true) {
       if (!e && own) { const same = [...document.body.getElementsByTagName('*')].filter((x) => x.getAttribute('class') === own); if (same.length === 1) e = same[0]; } }
     if (!e) continue;
     // (At any depth: the start variant may hold the part at another depth than its own.)
+    // (A list that still stands on one of the part's holders is that holder's, and no other is given it. Six holders'
+    // lists are noted and eight are looked at: Little Cup Coffee's seventh, "flex flex-wrap ...", was given its photo
+    // frame's "flex ... overflow-clip aspect-[1/1]", and the words under the photo were cut off on the phone page;
+    // Shopify round 5, 2026-12-28. Other platforms. PRESERVE_OFF=openingsOneEach)
+    const oneEach = !window.__pvNoOpenOneEach, chain = [];
+    for (let h = e.parentElement, i = 0; h && h !== document.body && i < 8; h = h.parentElement, i++) chain.push(h.getAttribute('class') || '');
     for (let h = e.parentElement, i = 0; h && h !== document.body && i < 8; h = h.parentElement, i++) { const now = h.getAttribute('class') || '', k = now.trim().split(/\s+/)[0];
       // (Never a holder of the page's own frame: one that holds its main part or its footer, or is taller than two
       // windows. Oscar Health's page frame ("flex min-h-full flex-col", main above footer) was given a section's list
@@ -3211,7 +3217,7 @@ export function openingsAtEnd(firstOnly = false, inlineToo = true) {
       // ("relative mx-auto ...") and the hero was saved pale under white words; held-back custom sites,
       // 2026-12-26. Other platforms. PRESERVE_OFF=openingsSameDepth)
       const firstOf = (c) => c.trim().split(/\s+/)[0];
-      const cls = !k ? null : (sameDepth && up.includes(now)) ? now : (sameDepth && up[i] != null && firstOf(up[i]) === k) ? up[i] : up.find((c) => firstOf(c) === k);
+      const cls = !k ? null : (sameDepth && up.includes(now)) ? now : (sameDepth && up[i] != null && firstOf(up[i]) === k) ? up[i] : up.find((c) => firstOf(c) === k && !(oneEach && chain.includes(c)));
       if (cls != null && cls !== now) { h.setAttribute('class', cls); n++; } } }
   const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none' || v === '') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } const x = parseFloat(v); return /^-?[\d.]+(px)?$/.test(v) && !isNaN(x) ? String(Math.round(x * 1000) / 1000) : v.replace(/\s+/g, ''); };
   for (const e of document.querySelectorAll('[data-pv-reveal]')) {
@@ -8425,7 +8431,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
     // (And once more as the page is saved: putting pressed parts back home can write a part's look from before its
     // opening ended, as Petra Labs' Framer headline was, at 0.001, on a full capture though not on the step alone.)
-    if (otherPlatform() && !ruleOff('openingsAtEnd')) { await page.evaluate((off) => { window.__pvNoOpenSameDepth = off; }, ruleOff('openingsSameDepth')).catch(() => {}); const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
+    if (otherPlatform() && !ruleOff('openingsAtEnd')) { await page.evaluate(([off, each]) => { window.__pvNoOpenSameDepth = off; window.__pvNoOpenOneEach = each; }, [ruleOff('openingsSameDepth'), ruleOff('openingsOneEach')]).catch(() => {}); const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     if (info.rowPlaces?.[prof]) info.rowPlaces[prof].kept = await markRowPlaces(page);
     if (otherPlatform() && !ruleOff('hoverMarksOff')) { const hm = await hoverMarksOff(page).catch(() => 0); if (hm) (info.hoverMarksOff ||= {})[prof] = hm; }
