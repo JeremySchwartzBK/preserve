@@ -404,7 +404,12 @@ const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_ALT_MS = 370, MOTION_MIN
 // at the copy on a busy machine came after that, and they were held as an entrance lost (Shopify, 2026-12-27). A part
 // counts that was seen part way as well as at both ends: one that appears in one instant has not come in.
 export async function opensInView(browser, url, profileName, keys, { ms = 7000 } = {}) {
-  const top = keys.filter((k) => +(/^in:(\d+):/.exec(k) || [0, MOTION_ROWS])[1] < MOTION_ROWS), out = new Set(); if (!top.length) return out;
+  // (And parts at the foot of the first screen, watched the same way over the first few turns of the wheel: Ecostrong's
+  // product row starts just under the window on the live page and, with the announcement bar left out, just inside it in
+  // the copy, so it had come in there before the first look down the page, and was held as an entrance lost though it
+  // slides in on the first turn on both, 2026-12-28. PRESERVE_OFF=entranceEdge)
+  const edge = ruleOff('entranceEdge') ? 0 : 3;
+  const top = keys.filter((k) => +(/^in:(\d+):/.exec(k) || [0, 99])[1] < MOTION_ROWS + edge), out = new Set(); if (!top.length) return out;
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
   try {
     await ctx.addInitScript(() => {
@@ -420,16 +425,18 @@ export async function opensInView(browser, url, profileName, keys, { ms = 7000 }
     });
     const page = await ctx.newPage();
     await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(ms);
-    const cells = await page.evaluate(([rows, cols]) => {
+    const read = () => page.evaluate(([rows, cols]) => {
       const ch = Math.round(innerHeight / rows), cw = innerWidth / cols, out = [];
       for (const [e, m] of window.__pvOpens || []) {
         if (!e.isConnected) continue; const b = e.getBoundingClientRect(), s = getComputedStyle(e); if (b.width * b.height < 150 || s.visibility === 'hidden' || +s.opacity < 0.95) continue;
         if (!((m.o0 < 0.6 && m.part) || (m.ts.size >= 4 && s.transform !== m.t0))) continue;
-        out.push([Math.floor((b.top + scrollY + b.height / 2) / ch), Math.min(cols - 1, Math.max(0, Math.floor((b.left + b.width / 2) / cw)))]);
+        out.push([Math.floor((b.top + scrollY + b.height / 2) / ch), Math.min(cols - 1, Math.max(0, Math.floor((b.left + b.width / 2) / cw))), b.top + scrollY < innerHeight * 1.35 && b.top + scrollY > innerHeight * 0.8 ? 1 : 0, Math.floor((b.top + scrollY) / ch), Math.floor((b.bottom + scrollY) / ch)]);
       }
       return out;
     }, [MOTION_ROWS, MOTION_COLS]).catch(() => []);
-    for (const k of top) { const [, r, c] = k.split(':').map(Number); if (cells.some(([y, x]) => Math.abs(y - r) <= 1 && Math.abs(x - c) <= 1)) out.add(k); }
+    const cells = await read();
+    if (top.some((k) => +k.split(':')[1] >= MOTION_ROWS)) { for (let n = 0; n < 4; n++) { if (page.viewportSize().width > 700) { await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2); await page.mouse.wheel(0, 120); } else await page.evaluate(() => scrollBy({ top: 120, behavior: 'instant' })); await sleep(300); } await sleep(1500); cells.push(...(await read()).filter((x) => x[2])); }
+    for (const k of top) { const [, r, c] = k.split(':').map(Number); if (r < MOTION_ROWS ? cells.some(([y, x]) => Math.abs(y - r) <= 1 && Math.abs(x - c) <= 1) : cells.some(([, x, atEdge, y0, y1]) => atEdge && y0 <= r && y1 >= r && Math.abs(x - c) <= 1)) out.add(k); }
   } finally { await ctx.close().catch(() => {}); }
   return out;
 }

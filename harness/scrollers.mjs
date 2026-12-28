@@ -128,7 +128,7 @@ export async function pressArrows(page, autos = [], fromStart = false) {
       if (best < 0) return false;
       const e = boxes[best], dx = x1[best] - x0[best];
       if (sign && Math.sign(dx) !== sign) { put(e, x0[best]); return false; }
-      found.push({ box: best, button: +b.getAttribute('data-pv-scb'), dx: Math.round(dx * 10) / 10, w: e.clientWidth, step: Math.round(stepOf(e) * 10) / 10, end: e.scrollLeft >= e.scrollWidth - e.clientWidth - 2 || e.scrollLeft <= 1 });
+      found.push({ box: best, button: +b.getAttribute('data-pv-scb'), name: `${b.getAttribute('class') || ''} ${b.getAttribute('aria-label') || ''}`.slice(0, 200), ...(getComputedStyle(e).direction === 'rtl' ? { rtl: 1 } : {}), dx: Math.round(dx * 10) / 10, w: e.clientWidth, step: Math.round(stepOf(e) * 10) / 10, end: e.scrollLeft >= e.scrollWidth - e.clientWidth - 2 || e.scrollLeft <= 1 });
       return true;
     };
     try {
@@ -189,6 +189,23 @@ export function pressSize({ dx, w, step, end }) {
   // Stopped short by the row's end: a press goes a box's width, as far as the row allows.
   if (end && Math.abs(dx) < w * 0.9) return 'f:' + Math.sign(dx);
   return 'f:' + Math.round((dx / (w || 1)) * 1000) / 1000;
+}
+
+// An arrow its own name calls "next" that took the row back, or a "previous" that took it on, went round the row's end:
+// a row of two messages turning by its own timer stood on its second as "next" was pressed. Both of Steeltown Garage's
+// announcement arrows were saved as one step back, and on the first message neither did anything in the copy (phone,
+// 2026-12-28; on the desktop both as one step on). Such an arrow goes the way it says, by as much as the row's other
+// one or by one item, and the row goes round. Other platforms. PRESERVE_OFF=arrowSides
+export function sidesByName(marks) {
+  if (!otherPlatform() || ruleOff('arrowSides')) return marks;
+  const side = (m) => { const n = /(^|[^a-z])next/i.test(m.name || ''), p = /(^|[^a-z])prev(?!iew)/i.test(m.name || ''); return m.rtl || n === p ? 0 : n ? 1 : -1; };
+  const v = (m) => parseFloat(String(m.by).split(':')[1]) || 0;
+  return marks.map((m) => {
+    const d = side(m); if (!d || Math.sign(v(m)) !== -d) return m;
+    const mate = marks.find((o) => o !== m && o.box === m.box && side(o) && Math.sign(v(o)) === side(o));
+    const [kind, by] = mate ? [String(mate.by).split(':')[0], Math.abs(v(mate))] : [m.step ? 'n' : 'f', 1];
+    return { ...m, by: `${kind}:${d * by}`, loop: true };
+  });
 }
 
 // Marketing pop-ups (the copy drops them) are out of the way of the presses and the mouse drag while the rows are tried,
@@ -353,7 +370,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       }
       return out;
     }, [marked, cur === 2]).catch(() => []);
-    const marks = arrows.map((f) => ({ ...f, by: pressSize(f) }));
+    const marks = sidesByName(arrows.map((f) => ({ ...f, by: pressSize(f) })));
     res.list = await page.evaluate(([marks, drags, autos, curs]) => {
       const out = []; let id = 0;
       const boxes = [...document.querySelectorAll('[data-pv-scq]')];

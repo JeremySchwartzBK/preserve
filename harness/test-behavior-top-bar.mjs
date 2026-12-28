@@ -16,8 +16,8 @@ const html = (held, short) => `<!doctype html><html><head><meta name="viewport" 
 section{height:${short ? 300 : 900}px}section:nth-child(odd){background:#eee}</style></head><body>
 <div id="hd"><a href="/">Store</a></div>
 <section data-section-id="a"><p>One</p></section><section data-section-id="b"><p>Two</p></section><section data-section-id="c"><p>Three</p></section><section data-section-id="d"><p>Four</p></section><section data-section-id="e"><p>End</p></section>
-<script>${held === 2 ? "hd.style.cssText='position:fixed;top:0;left:0;right:0;transform:translateY(-100%)';hd.setAttribute('data-pv-dir','{}');hd.textContent='Store'" : held === 3 ? "addEventListener('scroll',function(){hd.classList.toggle('stuck',scrollY>810)},{passive:true})" : held === 5 ? "var y0=0;addEventListener('scroll',function(){var up=scrollY<y0;y0=scrollY;hd.style.cssText=up&&scrollY>0?'position:sticky;top:0':''},{passive:true})" : held === 4 ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck');hd.style.background='none';hd.style.pointerEvents='none';hd.firstElementChild.style.cssText=scrollY>1200?'display:block;transform:translateY(-100px)':''},{passive:true})" : held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
-for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1], ['lostdir', 2, 0], ['livelate', 3, 0], ['liveslid', 4, 0], ['liveback', 5, 0]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
+<script>${held === 2 ? "hd.style.cssText='position:fixed;top:0;left:0;right:0;transform:translateY(-100%)';hd.setAttribute('data-pv-dir','{}');hd.textContent='Store'" : held === 6 ? "hd.classList.add('stuck');hd.setAttribute('data-pv-dir','{}')" : held === 3 ? "addEventListener('scroll',function(){hd.classList.toggle('stuck',scrollY>810)},{passive:true})" : held === 5 ? "var y0=0;addEventListener('scroll',function(){var up=scrollY<y0;y0=scrollY;hd.style.cssText=up&&scrollY>0?'position:sticky;top:0':''},{passive:true})" : held === 4 ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck');hd.style.background='none';hd.style.pointerEvents='none';hd.firstElementChild.style.cssText=scrollY>1200?'display:block;transform:translateY(-100px)':''},{passive:true})" : held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
+for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1], ['lostdir', 2, 0], ['livelate', 3, 0], ['liveslid', 4, 0], ['liveback', 5, 0], ['dirstuck', 6, 0]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
 const srv = await serve(dir), base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
 try {
@@ -54,9 +54,15 @@ try {
     assert.equal(compareBehavior(goes, stays, 'mobile')['top-bar-stays'].length, 1, 'a bar the copy keeps showing where the live page took it away is found');
     assert.deepEqual(compareBehavior(goes, { ...stays, top: { ...stays.top, held: false, down: false } }, 'mobile')['top-bar-stays'], [], 'a copy that takes it away too passes');
     assert.deepEqual(compareBehavior({ ...goes, top: { ...goes.top, down: true } }, stays, 'mobile')['top-bar-stays'], [], 'a bar the live page still holds further down is not this');
+    // A copy that turns its bar with the scroll's direction is excused, unless the bar is still there after a few more
+    // steps down (Mycurestore, 2026-12-28).
+    const turns = { ...stays, top: { ...stays.top, dirAny: true } };
+    assert.deepEqual(compareBehavior(goes, turns, 'mobile')['top-bar-stays'], [], 'one jump does not tell which way it was going');
+    assert.equal(compareBehavior(goes, { ...turns, top: { ...turns.top, stepped: true } }, 'mobile')['top-bar-stays'].length, 1, 'still there after steps down');
     process.env.PRESERVE_OFF = 'topBarStaysDown'; assert.deepEqual(compareBehavior(goes, stays, 'mobile')['top-bar-stays'], [], 'rule off'); delete process.env.PRESERVE_OFF;
   }
   // A copy whose bar the capture saw turn with the scroll's direction, away at both depths (Altos Labs, 2026-12-24).
+  assert.equal((await probe('dirstuck', true)).top.stepped, true, 'a copy whose bar turns in name only still shows it after steps down');
   const ld = await probe('lostdir', true);
   assert.equal(ld.top.dir, true, 'the direction bar is seen: ' + JSON.stringify(ld.top));
   assert.deepEqual(compareBehavior(live, ld, 'desktop')['top-bar-not-held'], [], 'a bar that turns with the direction is not this finding');

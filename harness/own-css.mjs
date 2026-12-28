@@ -851,7 +851,7 @@ async function layoutCss(base, stage, layout, report) {
         // of the window's by the bar's height, the page showing under it. Where it ends short by just what a setting
         // written with it is too large by, it reaches the foot. Other platforms. PRESERVE_OFF=actsWindowTall
         if (otherPlatform() && !ruleOff('actsWindowTall')) {
-          const TALL = /^calc\(100dvh - ([\d.]+)px\)$/, cand = Object.keys(dd).flatMap((k) => (dd[k][''] || []).filter(([pk, pv]) => pk === 'height' && TALL.test(pv)).map(([, pv]) => [k, +TALL.exec(pv)[1]]));
+          const TALL = /^calc\(100dvh - \(?([\d.]+)px\)?\)$/, cand = Object.keys(dd).flatMap((k) => (dd[k][''] || []).filter(([pk, pv]) => pk === 'height' && TALL.test(pv)).map(([, pv]) => [k, +TALL.exec(pv)[1]]));
           const less = cand.length ? await page.evaluate(([i, cand]) => {
             const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} }, out = {};
             const px = Object.values(d.ch).flatMap((c) => Object.entries(c.s || {})).filter(([n, v]) => n.startsWith('--') && /^[\d.]+px$/.test(String(v[1]).trim())).map(([, v]) => parseFloat(v[1]));

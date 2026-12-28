@@ -516,13 +516,18 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       // And a few steps back up, the way a visitor scrolls: a header that is gone going down and comes back going up was
       // looked for by nothing here, and five stores whose copy never brought it back passed (Tote Label, Lobie,
       // Contourkin, Mycurestore, Little Cup; 2026-12-28). PRESERVE_OFF=topBarBack
+      // A copy that turns its bar with the scroll's direction is asked again after a few steps further down, the way a
+      // visitor scrolls: after the one jump its bar can still show where the live one has gone, but not after these.
+      // Mycurestore's copy, whose header never left, was excused for having such a bar (2026-12-28). PRESERVE_OFF=topBarStepped
+      let stepped = false; if (isCopy && b2 && !ruleOff('topBarStepped') && await page.evaluate(() => !!document.querySelector('[data-pv-dir]')).catch(() => false)) {
+        for (let k = 0; k < 5; k++) { await page.evaluate(() => scrollBy({ top: 100, behavior: 'instant' })); await sleep(80); } await sleep(900); stepped = !!(await bar(true)); }
       let up = null; if (!b2 && !ruleOff('topBarBack')) { for (let k = 0; k < 4; k++) { await page.evaluate(() => scrollBy({ top: -100, behavior: 'instant' })); await sleep(80); } await sleep(900); up = await bar(true); }
       const tall = await page.evaluate(() => document.documentElement.scrollHeight >= innerHeight * 3.2).catch(() => false);
       // (Whether the page holds a bar the capture saw turn with the scroll's direction: see compareBehavior.)
       const dir = await page.evaluate(() => [...document.querySelectorAll('[data-pv-dir]')].some((e) => /fixed|sticky/.test(getComputedStyle(e).position) && e.getBoundingClientRect().width >= innerWidth * 0.6)).catch(() => false);
       // (And whether it holds any part recorded as turning with the scroll's direction, wherever it sits.)
       const dirAny = await page.evaluate(() => !!document.querySelector('[data-pv-dir]')).catch(() => false);
-      out.top = { held: !!(b2 && (b1 || b3)), any: !!(b1 || b2), down: !!b2, tall, h: (b2 || b1 || up)?.h || 0, at: (b2 || b1 || up)?.at || null, dir, dirAny, back: !!up };
+      out.top = { held: !!(b2 && (b1 || b3)), any: !!(b1 || b2), down: !!b2, tall, h: (b2 || b1 || up)?.h || 0, at: (b2 || b1 || up)?.at || null, dir, dirAny, ...(stepped ? { stepped } : {}), back: !!up };
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(300);
     }
     for (const k of units) {
@@ -689,6 +694,6 @@ export function compareBehavior(live, copy, layout) {
   // holds no bar and the copy does. Not where the copy holds a part recorded as turning with the scroll's direction:
   // such a bar answers the way the page is scrolled, and after this one jump the copy's can still show where the live
   // one has gone, though under a wheel both hide alike (Hikeep, round 5). PRESERVE_OFF=topBarStaysDown
-  else if (otherPlatform() && !ruleOff('topBarStays') && !ruleOff('topBarStaysDown') && live.top && live.top.tall && live.top.any && live.top.down === false && copy.top?.held && copy.top.down && copy.top.tall && !copy.top.dirAny) lost['top-bar-stays'].push({ at: copy.top.at || { blockId: 'el:header' }, detail: `a bar ${copy.top.h} px tall stays at the top of the window two screens down the copy, where the live page has taken its bar away` });
+  else if (otherPlatform() && !ruleOff('topBarStays') && !ruleOff('topBarStaysDown') && live.top && live.top.tall && live.top.any && live.top.down === false && copy.top?.held && copy.top.down && copy.top.tall && (!copy.top.dirAny || copy.top.stepped)) lost['top-bar-stays'].push({ at: copy.top.at || { blockId: 'el:header' }, detail: `a bar ${copy.top.h} px tall stays at the top of the window two screens down the copy, where the live page has taken its bar away` });
   return lost;
 }

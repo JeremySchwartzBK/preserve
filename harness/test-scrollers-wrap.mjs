@@ -8,7 +8,15 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 process.env.PRESERVE_PLATFORM = 'shopify';
-const { recordScrollers } = await import('./scrollers.mjs');
+const { recordScrollers, sidesByName } = await import('./scrollers.mjs');
+{ // Two messages turning by a timer: "next" pressed on the second goes round to the first (Steeltown Garage's phone).
+  const m = (button, name, by, x = {}) => ({ box: 0, button, name, by, step: 300, ...x });
+  const by = (l) => sidesByName(l).map((x) => [x.by, !!x.loop].join());
+  assert.deepEqual(by([m(1, 'b carousel-prev Previous Announcement', 'n:-1'), m(2, 'b carousel-next Next Announcement', 'n:-1')]), ['n:-1,false', 'n:1,true'], 'next went round the end');
+  assert.deepEqual(by([m(1, 'b carousel-prev Previous', 'n:1'), m(2, 'b carousel-next Next', 'n:1')]), ['n:-1,true', 'n:1,false'], 'previous went round the start');
+  assert.deepEqual(by([m(1, 'prev', 'n:-2'), m(2, 'next', 'n:2'), m(3, 'swiper-prev-next next', 'n:-1'), m(4, 'next', 'n:-1', { rtl: 1 }), m(5, 'preview', 'n:1')]), ['n:-2,false', 'n:2,false', 'n:-1,false', 'n:-1,false', 'n:1,false'], 'arrows that go the way they say, or say both, or in a right-to-left row, stay');
+  process.env.PRESERVE_OFF = 'arrowSides'; assert.deepEqual(by([m(2, 'next', 'n:-1')]), ['n:-1,false'], 'rule off'); delete process.env.PRESERVE_OFF;
+}
 
 const PAGE = `<!doctype html><html><head><style>body{margin:0}
 .show{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;width:900px;scrollbar-width:none}.show>*{flex:0 0 900px;height:300px;scroll-snap-align:start}
