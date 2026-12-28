@@ -17,6 +17,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const LEVELS_INIT = () => {
   if (window.__pvLv) return;
   const OURS = /^(data-pv-|data-preserve)/, CTRL = 'a,button,summary,[role=button],[aria-expanded],[aria-controls]';
+  // An element of the site's own making that is a control in all but name: it takes the focus, shows the hand and holds
+  // no other control (Little Big Bikes' <drawer-menu-page-link tabindex="0">; its Back is a bare arrow with tabindex -1, 2026-12-28).
+  const homemade = (e) => !e.matches(CTRL) && !e.querySelector(CTRL) && (e.localName.includes('-') ? e.hasAttribute('tabindex') : e.getAttribute('tabindex') === '0' && getComputedStyle(e).cursor === 'pointer') && (text(e).length > 0 || !!e.querySelector('svg,img'));
   const attrs = (e) => { const o = {}; for (const a of e.attributes) if (!OURS.test(a.name)) o[a.name] = a.value; return o; };
   const text = (e) => ((e.innerText || '').trim() || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').slice(0, 60);
   const shows = (e) => {
@@ -44,7 +47,7 @@ export const LEVELS_INIT = () => {
     words(e) { return (e.textContent || '').replace(/\s+/g, ''); },
     pair(e, c) { L.twin.set(e, c); L.live.set(c, e); const a = [...e.children].filter((x) => x.localName !== 'script'), b = [...c.children].filter((x) => x.localName !== 'script'); a.forEach((x, i) => { if (b[i] && b[i].localName === x.localName) L.pair(x, b[i]); }); },
     follow() {
-      const kept = [...L.roots.map((c) => ({ c, par: c.parentElement })), ...[...L.kept.values()].flat()]; if (!kept.length) return;
+      const kept = [...L.roots, ...[...L.kept.values()].flat()]; if (!kept.length) return;
       for (const { c, par } of kept) {
         if (L.live.get(c)?.isConnected || !par) continue;
         const home = [par, L.live.get(par), L.live.get(L.twin.get(par))].find((x) => x && x.isConnected); if (!home) continue;
@@ -52,6 +55,8 @@ export const LEVELS_INIT = () => {
       }
       for (const [k, e] of L.els) if (!e.isConnected) { const n = L.live.get(L.twin.get(e)); if (n && n.isConnected) L.els.set(k, n); }
     },
+    // (Little Big Bikes empties the drawer as it opens, our kept copy with it: that goes back where it stood.)
+    mend() { for (const { c, par, next } of L.roots) if (!c.isConnected && par.isConnected) par.insertBefore(c, next && next.parentNode === par ? next : null); },
     // Where a part stands in the page as it is saved.
     saved(e) { const c = L.twin.get(e); return c && c.isConnected ? c : e && e.isConnected ? e : null; },
     // Before a row is pressed: the page as it is, and the part of it the row belongs to (the press can take the row away).
@@ -94,9 +99,9 @@ export const LEVELS_INIT = () => {
       });
     },
     // Controls showing now, those further down a menu that scrolls too.
-    now(root) { L.follow(); return [...(root || document).querySelectorAll(CTRL)].filter(shows).map((e) => [L.ref(e), text(e)]); },
+    now(root) { L.follow(); return [...(root || document).querySelectorAll(CTRL + ',[tabindex]')].filter((e) => (e.matches(CTRL) || homemade(e)) && shows(e)).map((e) => [L.ref(e), text(e)]); },
     menuOf(trigger, before) {
-      const had = new Set(before), l = [...document.querySelectorAll(CTRL)].filter((e) => !had.has(L.ref(e)) && shows(e) && !trigger.contains(e) && !e.closest('main,#main,#MainContent,[role=main]'));
+      const had = new Set(before), l = L.now().map(([k]) => L.els.get(k)).filter((e) => !had.has(L.ref(e)) && !trigger.contains(e) && !e.closest('main,#main,#MainContent,[role=main]'));
       return l.length >= 3 ? l : null;
     },
     rows(ids) {
@@ -104,7 +109,7 @@ export const LEVELS_INIT = () => {
         const n = [text(e), e.getAttribute('aria-label'), e.id, e.getAttribute('class'), e.getAttribute('aria-controls')].join(' ');
         if (/close|cart|search|\bbag\b|log ?in|account|country|currency|language|locali[sz]|subscribe|sign ?up|wishlist|back/i.test(n)) return false;
         // Every row that says it holds more, a bare button, a link to nowhere, or a link whose list item holds a list.
-        if (e.matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]')) return true;
+        if (e.matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]') || (homemade(e) && text(e))) return true;
         if (e.localName === 'button' || e.getAttribute('role') === 'button') return !e.closest('form');
         const h = e.getAttribute('href'); return e.localName === 'a' && (h === null || /^(#|javascript:)/.test(h.trim()));
       });
@@ -131,10 +136,12 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   const showing = () => page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
   // The same controls showing, but for a few: a slideshow turning beside the menu brings its own in and out.
   const same = (a, b) => { const s = new Set(a), n = b.filter((x) => s.has(x)).length, most = Math.max(a.length, b.length); return most - n <= Math.max(2, most * 0.08); };
+  // (One stray of five or more is something else on the page, a slideshow's dot.)
   // Back from a level: what it brought is gone and what stood there before shows.
-  const wentBack = (now, at0, more) => { const s = new Set(now); return more.filter((x) => s.has(x)).length <= more.length * 0.1 && at0.filter((x) => s.has(x)).length >= at0.length * 0.9; };
+  const wentBack = (now, at0, more) => { const s = new Set(now); return more.filter((x) => s.has(x)).length <= Math.max(more.length >= 5 ? 1 : 0, more.length * 0.1) && at0.filter((x) => s.has(x)).length >= at0.length * 0.9; };
   // Everything as it was at rest, by hand: the menu's own closing can leave a level open inside it.
   const putBack = () => page.evaluate(([src, fl]) => {
+    window.__pvLv.mend();
     const L = window.__pvLv, LAZY = new RegExp(src, fl);
     for (const [e, was] of L.rest) { if (!e.isConnected) continue; for (const a of [...e.attributes]) if (!/^(data-pv-|data-preserve)/.test(a.name) && !(a.name in was) && !(LAZY.test(a.name) && /^(img|source)$/.test(e.localName))) e.removeAttribute(a.name);
       for (const a in was) if (e.getAttribute(a) !== was[a] && !(LAZY.test(a) && /^(img|source)$/.test(e.localName))) e.setAttribute(a, was[a]); }
@@ -146,7 +153,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   try {
     for (let i = 0; i < acts.length && out.menus < MAX_MENUS && !late(); i++) {
       const d = acts[i]; if (d.k !== 'c' || ((d.add || []).length && ruleOff('menuDrawn'))) continue;
-      await page.evaluate((ids) => { window.__pvLv.roots = ids.map((id) => document.querySelector(`[data-pv-at="${id}"]`)).filter(Boolean); }, d.add || []);
+      await page.evaluate((ids) => { const L = window.__pvLv; for (const id of ids) { const c = document.querySelector(`[data-pv-at="${id}"]`); if (c && !L.roots.some((x) => x.c === c)) L.roots.push({ c, par: c.parentElement, next: c.nextElementSibling }); } }, d.add || []);
       const trig = await page.evaluate((id) => { const e = document.querySelector(`[data-pv-at="${id}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return r.width && r.top >= -5 && r.top < 220 && r.width < innerWidth * 0.5 ? window.__pvLv.ref(e) : null; }, d.t[0]);
       if (!trig) continue;
       const before = await showing();
@@ -183,7 +190,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
             const [says, back] = await page.evaluate((more) => { const L = window.__pvLv, l = more.map((k) => [k, L.els.get(k)]).filter(([, e]) => e.localName !== 'a' || !e.getAttribute('href') || /^#/.test(e.getAttribute('href')));
               const says = l.filter(([, e]) => /back|return|previous|prev\b|‹|←|zurück|retour|tilbage|terug|indietro|volver|voltar|戻|返回|뒤로|назад/i.test([e.innerText, e.getAttribute('aria-label'), e.getAttribute('class')].join(' ')));
               return [says.map((x) => x[0]), [...says, ...l.filter((x) => !says.includes(x)).sort((x, y) => x[1].getBoundingClientRect().top - y[1].getBoundingClientRect().top)].slice(0, 3).map((x) => x[0])]; }, more);
-            for (const b of back) if (await press(b)) { { const at2 = await showing(); if (wentBack(at2, at0, more)) { u = { by: [b] }; break; } if (!same(at2, at1)) break; } }
+            for (const b of back) if (await press(b)) { { let at2 = await showing(); if (!wentBack(at2, at0, more) && !same(at2, at1)) { await sleep(1000); at2 = await showing(); } if (wentBack(at2, at0, more)) { u = { by: [b] }; break; } if (!same(at2, at1)) break; } }
             if (!u && says.length) u = { by: says.slice(0, 1) }; // it says it leads back
           }
           found.push({ ...q, i, ch: r.ch, u: u || {} });
@@ -199,6 +206,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   // Into the page's list of states, each hanging from the one it opens inside.
   out.kept = await page.evaluate(async ([found, url0]) => {
     const L = window.__pvLv, el = document.getElementById('preserve-acts-data'); if (location.href.split('#')[0] !== url0.split('#')[0] || !L) return 0;
+    L.mend();
     const D = JSON.parse(el.textContent); let n = 0, top = 0; for (const e of document.querySelectorAll('[data-pv-at]')) top = Math.max(top, +e.getAttribute('data-pv-at') || 0);
     const S = window.__pvActs; if (S) S.n = Math.max(S.n, top + 1);
     const mark = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S ? S.n++ : ++top)); return e.getAttribute('data-pv-at'); };
