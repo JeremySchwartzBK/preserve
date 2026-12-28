@@ -2918,6 +2918,24 @@ function openOnFirst($) {
 // page of 34 sites used it) and the start-up call of its pop-up window, which only pages with a pop-up link need.
 // Not on the list: its mouse cursors, which have no player of ours yet.
 const ADDON_CODE = [/\bSK(SectionSlider|HorizontalScroll|ScrollEffects|SplitPadding|Lightbox)\b/, /\bsk_applyPresets\b/];
+// Does this code turn a slideshow the capture recorded (data-pv-gal, played by GALLERY_SCRIPT)? It asks for a part that
+// the recorded steps change, by a class of the site's own, writes to a style or a class, and has a timer.
+function drivesGallery($, t) {
+  if (t.length > 8000 || !/set(Interval|Timeout)\(/.test(t) || !/\.style\b|classList|className/.test(t)) return false;
+  const asks = (c) => new RegExp(`(querySelector(All)?\\(\\s*['"\`][^'"\`]*\\.|getElementsByClassName\\(\\s*['"\`])${c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(t);
+  let hit = false;
+  $('[data-pv-gal]').each((_, e) => {
+    if (hit) return; let g; try { g = JSON.parse($(e).attr('data-pv-gal')); } catch { return; }
+    if (!(g.auto > 0) || !Array.isArray(g.steps)) return;
+    const n = Math.max(0, ...g.steps.map((x) => (Array.isArray(x) ? x.length : 0)));
+    for (let j = 0; j < n && !hit; j++) {
+      const at = g.steps.map((x) => x && x[j]).filter(Array.isArray); if (new Set(at.map((x) => x.slice(0, 2).join('|'))).size < 2) continue;
+      const every = String(at[0][0] || '').split(/\s+/).filter((c) => c.length > 3 && at.every((x) => String(x[0] || '').split(/\s+/).includes(c)));
+      if (every.some(asks)) hit = true;
+    }
+  });
+  return hit;
+}
 // Does this code drive the round the capture recorded on parts of the page (timed-parts.mjs)? It names something
 // that changes in the round (a class name, two of the words, or one of a picture's photos) and one of the parts it
 // changes on (by a class the part always carries, its id, or an attribute of the site's own that it carries: AEO
@@ -3017,6 +3035,11 @@ function ownerScriptKind($, el, captured = CAPTURED) {
     let ours = false; try { $(m[1]).each((_, e) => { if ($(e).is('[data-pv-gal]') || $(e).find('[data-pv-gal]').length || $(e).closest('[data-pv-gal]').length) ours = true; }); } catch {}
     if (ours) return null;
   }
+  // Nor code that finds a recorded slideshow's moving parts by their class and moves them on its own timer: Rawls' hero
+  // was turned by the theme's five seconds and by our recorded rhythm, the two drifted apart, and after half a minute
+  // it stepped on and straight back (Shopify working set, 2026-12-28). Only code small enough to be about that
+  // slideshow alone. Other platforms only for now. PRESERVE_OFF=ownerSlides
+  if (otherPlatform() && !ruleOff('ownerSlides') && drivesGallery($, t)) return null;
   // The same for a class on the page's root that the code switches on a timer, when the capture recorded the round
   // (classCycles, data-pv-tcyc): our player switches it again (TCYC_SCRIPT) and our stylesheet's rules hang on our
   // player's mark. With the owner's code switching it too, the root carried two of the names at once, then none

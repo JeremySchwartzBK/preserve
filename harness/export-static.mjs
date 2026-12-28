@@ -45,7 +45,12 @@ let bytes = 0;
 function asset(abs) {
   abs = abs.split('#')[0];
   if (!memo.has(abs)) memo.set(abs, (async () => {
-    const get = (u) => fetch(u, { headers: { accept: 'image/webp,image/*,*/*;q=0.8', 'accept-encoding': 'identity' } }).catch(() => null);
+    // Asked for as the built page asks for it: a stylesheet on the site's own host names files on other hosts, and the
+    // capture server places those only under the build the asking page is of (server.mjs). Without that, the export's
+    // copy of the sheet kept "//cdn.shopify.com/..." as written and the clean-up took it out: the flag beside the
+    // country name on Murs du Temps (Shopify working set, 2026-12-28). Other platforms only for now. PRESERVE_OFF=cssAsked
+    const asker = otherPlatform() && !ruleOff('cssAsked') && abs.startsWith(base + '/') ? { referer: `${base}/${VARIANT}/desktop.html` } : {};
+    const get = (u) => fetch(u, { headers: { accept: 'image/webp,image/*,*/*;q=0.8', 'accept-encoding': 'identity', ...(u.startsWith(base + '/') ? asker : {}) } }).catch(() => null);
     // An owner upload named by the site's own Squarespace address (https://<site>.squarespace.com/s/logo.svg, littleripper
     // 2026-11-10): fetched from there now, displayable files only, like a same-site file the capture missed below.
     if (OWNER_UPLOAD.test(abs)) {

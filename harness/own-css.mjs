@@ -1279,7 +1279,7 @@ async function layoutCss(base, stage, layout, report) {
     // rules keyed on those marks are kept as written, since the new elements never get our classes. Strong Sites'
     // heading swaps a word each time its fade ends, and without the fade's rule it never ended (gap row 119, Dec 5).
     if (!ruleOff('ownerMarks')) {
-      const kept = await page.evaluate(() => {
+      const kept = await page.evaluate(([css, named]) => {
         const marks = new Set();
         for (const sc of document.querySelectorAll('script[data-pv-owner]')) {
           for (const m of sc.textContent.matchAll(/setAttribute\(\s*['"](data-[\w-]+)['"]/g)) marks.add(m[1]);
@@ -1290,15 +1290,29 @@ async function layoutCss(base, stage, layout, report) {
         if (!marks.size) return [];
         const re = new RegExp('\\[(' + [...marks].map((x) => x.replace(/[-]/g, '\\-')).join('|') + ')(?=[\\]=~|^$*\\s])');
         const out = [];
+        // The site's own named values are not kept in the copy, so a kept rule that uses one is written with what the
+        // name stands for on the part it reaches, its mark set or not. Tote Label's lit progress bar was
+        // "rgb(var(--color-foreground))" of nothing, so the first of three bars was not there (Shopify working set,
+        // 2026-12-28). A name the owner's code or a style attribute sets, or our own rules carry, stays a name. Other
+        // platforms only for now. PRESERVE_OFF=ownerMarkNames
+        const code = [...document.querySelectorAll('script[data-pv-owner]')].map((x) => x.textContent).join('\n');
+        const moves = (n) => code.includes(n) || css.includes(n + ':') || !!document.querySelector(`[style*="${n}"]`);
+        const mark = '\\[(?:' + [...marks].map((x) => x.replace(/[-]/g, '\\-')).join('|') + ')(?:[~|^$*]?=[^\\]]*)?\\]';
+        const reach = (sel) => { const bare = sel.replace(new RegExp(':not\\(\\s*' + mark + '\\s*\\)', 'g'), '').replace(new RegExp(mark, 'g'), '').replace(/::[\w-]+(\([^)]*\))?/g, ''); for (const q of [sel, bare]) { try { const e = document.querySelector(q); if (e) return e; } catch {} } return document.documentElement; };
+        const plain = (r) => {
+          let t = r.cssText; if (!/var\(/.test(t)) return t; const cs = getComputedStyle(reach(r.selectorText));
+          for (let k = 0; k < 6; k++) { const was = t; t = t.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (m, n, alt) => (moves(n) ? m : cs.getPropertyValue(n).trim() || (alt || '').trim() || m)); if (t === was) break; }
+          return t;
+        };
         const walk = (rs, wrap) => { for (const r of rs) {
           if (r.constructor.name === 'CSSMediaRule') { walk(r.cssRules, (t) => wrap(`@media ${r.media.mediaText}{${t}}`)); continue; }
           if (r.constructor.name === 'CSSSupportsRule') { walk(r.cssRules, (t) => wrap(`@supports ${r.conditionText}{${t}}`)); continue; }
           if (r.constructor.name !== 'CSSStyleRule' || !re.test(r.selectorText) || /url\(/.test(r.cssText)) continue;
-          out.push(wrap(r.cssText));
+          out.push(wrap(named ? plain(r) : r.cssText));
         } };
         for (const s of document.styleSheets) { let rs; try { rs = s.cssRules; } catch { continue; } walk(rs, (t) => t); }
         return out.slice(0, 200);
-      }).catch(() => []);
+      }, [css, otherPlatform() && !ruleOff('ownerMarkNames')]).catch(() => []);
       if (kept.length) css += kept.join('\n') + '\n';
       report.ownerMarkRules = kept.length;
     }

@@ -18,4 +18,14 @@ const $ = cheerio.load(`<body><h1>Hi</h1>${Object.entries(s).map(([id, t]) => `<
 const kind = Object.fromEntries(Object.keys(s).map((id) => [id, ownerScriptKind($, $('#' + id)[0], new Set())]));
 assert.deepEqual([kind.theme, kind.side, kind.star], [null, null, null], 'code that imports a module by a short name is dropped: ' + JSON.stringify(kind));
 assert.ok(kind.own && kind.words, 'code with no import is kept: ' + JSON.stringify(kind));
+// One driver for one slideshow: code that turns a recorded slideshow on its own timer is dropped, our player turns it
+// (Rawls' hero went on and straight back, 2026-12-28). Code that only touches the slideshow, or turns another, stays.
+const gal = (cls) => JSON.stringify({ id: 0, auto: 5000, steps: [0, 100, 200].map((x) => [[cls, `transform: translateX(-${x}%);`, '', 0]]) }).replace(/"/g, '&quot;');
+const turns = `const s=document.querySelector('.hero__slides');let i=0;setInterval(()=>{i=(i+1)%3;s.style.transform='translateX(-'+i*100+'%)'},5000)`;
+const judge = (cls, code) => { const $ = cheerio.load(`<body><section data-pv-gal="${gal(cls)}"><div class="${cls}"></div></section><script>${code}</script></body>`); return ownerScriptKind($, $('script')[0], new Set()); };
+process.env.PRESERVE_PLATFORM = 'shopify';
+assert.equal(judge('hero__slides', turns), null, 'the second driver goes');
+assert.ok(judge('news__slides', turns), 'code for another slideshow stays');
+assert.ok(judge('hero__slides', `document.querySelector('.hero__slides').style.outline='0'`), 'code with no timer stays');
+delete process.env.PRESERVE_PLATFORM;
 console.log('owner-code-bare-import: ok');
