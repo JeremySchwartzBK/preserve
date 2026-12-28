@@ -2038,6 +2038,23 @@ export function liftInert($) {
   return n;
 }
 
+// A height a press wrote that is exactly the window's as the page was recorded is the window's height, whatever window
+// the copy is opened in: many Shopify themes write it into a page setting as the phone menu opens
+// ("--viewport-height: 844px") or straight onto the menu, and on a taller phone the copy's menu stopped short with the
+// page showing beneath it (Ecostrong, and six more stores of the working set, 2026-12-28). Other platforms.
+// PRESERVE_OFF=actsWindowTall
+export function actsWindowTall($, H) {
+  const el = $('#preserve-acts-data'); let D, n = 0; try { D = JSON.parse(el.html() || '[]'); } catch { return 0; }
+  for (const d of D) for (const id in d.ch || {}) for (const [k, v] of Object.entries(d.ch[id].s || {})) {
+    if (!Array.isArray(v) || typeof v[1] !== 'string') continue;
+    const m = /^([\d.]+)px( !important)?$/.exec(v[1].trim()); if (!m) continue;
+    if (/height$/i.test(k) && +m[1] === H) v[1] = `100dvh${m[2] || ''}`; else if (/^--(.*-)?vh$/i.test(k) && Math.abs(+m[1] - H / 100) < 0.011) v[1] = `1dvh${m[2] || ''}`; else continue;
+    n++;
+  }
+  if (n) el.text(JSON.stringify(D));
+  return n;
+}
+
 export function dropCarouselArrowActs($) {
   const el = $('#preserve-acts-data'); let D; try { D = JSON.parse(el.html() || '[]'); } catch { return 0; }
   const keep = D.filter((d) => !(d.k === 'c' && (d.t || []).some((id) => $(`[data-pv-at="${id}"]`).is('[data-pv-swiper-next],[data-pv-swiper-prev]'))));
@@ -2348,6 +2365,21 @@ var d=a.getAttribute('data-pv-film-d');a.style.removeProperty('display');if(d)a.
 var v=a.querySelectorAll('video[data-pv-film-v]');for(var i=0;i<v.length;i++){try{var p=v[i].play();if(p&&p.catch)p.catch(function(){})}catch(_){}}
 },true);
 })();</script>`;
+
+// A header the player pins as the page moves is saved unpinned: the capture leaves the page at its top after a step up,
+// and a theme that only lets go on the next step down is saved with its "pinned" names still on, so the copy's header
+// stood over the page from the first pixel and never left (Mycurestore, 2026-12-28). The names each such part had before
+// the page had moved go back on it. Other platforms. PRESERVE_OFF=dirRestLooks
+export function dirRestLooks($) {
+  let n = 0;
+  $('[data-pv-dir]').each((_, e) => {
+    let h; try { h = JSON.parse($(e).attr('data-pv-dir')).hold; } catch { return; } if (!h) return;
+    const was = $(e).attr('class') || '';
+    for (const k of h.on || []) $(e).removeClass(k); for (const k of h.off || []) $(e).addClass(k);
+    if (($(e).attr('class') || '') !== was) n++;
+  });
+  return n;
+}
 
 // Parts held by the window that turn with the way the page is moving (capture.mjs scrollDirection, data-pv-dir): a
 // header that slides away on the way down and back on the way up. Going down past the noted depth plays the recorded
@@ -3431,6 +3463,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
       { const css = wbandCss($('[data-pv-wband]').map((_, e) => $(e).attr('data-pv-wband')).get()); if (css) $('head').append(`<style id="preserve-wbands">${css}</style>`); }
+      if (otherPlatform() && !ruleOff('dirRestLooks')) dirRestLooks($);
       if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
       if ($('html[data-pv-pdir],body[data-pv-pdir]').length) $('body').append(PDIR_SCRIPT);
       if ($('video[data-pv-vio]').length) $('body').append(VIO_SCRIPT);
@@ -3490,6 +3523,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       quietStateLocks($);
       if ($('#preserve-acts-data').length) {
         dropCarouselArrowActs($);
+        if (otherPlatform() && !ruleOff('actsWindowTall') && outName !== 'index.html') actsWindowTall($, PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.height);
         fixSharedAdds($);
         $('body').append(ACT_SCRIPT);
         if (otherPlatform() && !ruleOff('faintTapPass')) $('body').append(FAINT_TAP_SCRIPT);

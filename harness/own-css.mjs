@@ -846,6 +846,20 @@ async function layoutCss(base, stage, layout, report) {
             for (const n in s) if (n.indexOf('--') === 0 && s[n] && typeof s[n][1] === 'string' && /^-?[\d.]+(px|%|em|rem|vh|vw|s|ms|deg)$/.test(s[n][1].trim()) && parseFloat(s[n][1]) !== 0) (out[pz] ||= {})[s[n][1].trim()] = (out[pz][s[n][1].trim()] === undefined ? n : null); }
           return out; }, i).catch(() => ({}));
         for (const k in cv) if (dd[k]) for (const ps in dd[k]) dd[k][ps] = dd[k][ps].map(([pk, pv, im]) => (typeof pv === 'string' && cv[k][pv.trim()] ? [pk, `var(${cv[k][pv.trim()]})`, im] : [pk, pv, im]));
+        // A menu "as tall as the window less the header's foot" keeps that by its setting (build.mjs actsWindowTall), but
+        // the foot was measured while an announcement bar we leave out stood over the header, and the menu ended short
+        // of the window's by the bar's height, the page showing under it. Where it ends short by just what a setting
+        // written with it is too large by, it reaches the foot. Other platforms. PRESERVE_OFF=actsWindowTall
+        if (otherPlatform() && !ruleOff('actsWindowTall')) {
+          const TALL = /^calc\(100dvh - ([\d.]+)px\)$/, cand = Object.keys(dd).flatMap((k) => (dd[k][''] || []).filter(([pk, pv]) => pk === 'height' && TALL.test(pv)).map(([, pv]) => [k, +TALL.exec(pv)[1]]));
+          const less = cand.length ? await page.evaluate(([i, cand]) => {
+            const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} }, out = {};
+            const px = Object.values(d.ch).flatMap((c) => Object.entries(c.s || {})).filter(([n, v]) => n.startsWith('--') && /^[\d.]+px$/.test(String(v[1]).trim())).map(([, v]) => parseFloat(v[1]));
+            for (const [k, was] of cand) { const e = document.querySelector(`[data-pz="${k}"]`); if (!e) continue; const top = e.getBoundingClientRect().top + scrollY, gap = was - top;
+              if (gap > 1 && gap <= 160 && px.some((x) => Math.abs(x - was) <= 2)) out[k] = Math.round(100 * top) / 100; }
+            return out; }, [i, cand]).catch(() => ({})) : {};
+          for (const k in less) dd[k][''] = dd[k][''].map(([pk, pv, im]) => (pk === 'height' && TALL.test(pv) ? [pk, `calc(100dvh - ${less[k]}px)`, im] : [pk, pv, im]));
+        }
         if (Object.keys(ch).length) {
           const r0 = stateRules.length; if (actLog) actLog.n = i; addState(`act-${i}`, dd, ch);
           // A state our stylesheet can't draw is left out of the Preserve (the click or hover then does nothing, as

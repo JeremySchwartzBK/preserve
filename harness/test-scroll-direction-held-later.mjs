@@ -8,7 +8,12 @@ import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
 const { launch, sleep } = await import('./lib.mjs');
 const { scrollDirection } = await import('./capture.mjs');
-const { DIR_SCRIPT } = await import('./build.mjs');
+const { DIR_SCRIPT, dirRestLooks } = await import('./build.mjs');
+const cheerio = await import('cheerio');
+{ // saved with the pinned names still on (Mycurestore, 2026-12-28): they come off, the names it had at rest go back
+  const $ = cheerio.load(`<div class="bar is-stuck" data-pv-dir='${JSON.stringify({ dn: {}, up: {}, hold: { on: ['is-stuck'], off: ['at-top'] } })}'></div><div class="other is-stuck" data-pv-dir='{"dn":{},"up":{}}'></div>`);
+  assert.equal(dirRestLooks($), 1); assert.equal($('.bar').attr('class'), 'bar at-top'); assert.equal($('.other').attr('class'), 'other is-stuck');
+}
 const html = `<!doctype html><style>body{margin:0}.tall{height:5000px;background:linear-gradient(#fff,#ccd)}
 #sec{position:relative;height:80px;z-index:3;transition:transform .3s ease}#sec.stuck{position:sticky;top:0}#sec.away{transform:translateY(-100%)}#sec.seen{background:#fec}
 #sec span{display:inline-block;width:100px;height:30px}</style>

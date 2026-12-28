@@ -74,5 +74,28 @@ assert.equal(added, 260, 'a panel the hover adds opens to the height it was hand
 assert.deepEqual(tall, [300, 500, 200, 0], 'each menu opens the panel to its own height, and it closes: ' + JSON.stringify(tall));
 assert.deepEqual(place[0], ['200,32,200', '300,0,300'], 'each state puts the panel in its own place: ' + JSON.stringify(place));
 assert.notDeepEqual(place[1], place[0], 'the rule off: they mix, as before');
+// A phone menu the theme sizes by a page setting it writes from the window ("--viewport-height: 844px") less the
+// header's foot (Ecostrong, 2026-12-28): the copy's menu is the window's height in every window, and ends at its foot
+// although the header's foot was measured with an announcement bar, left out of the copy, still over it.
+{
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const { actsWindowTall } = await import('./build.mjs'); const cheerio = await import('cheerio');
+  const st = fs.mkdtempSync(path.join(os.tmpdir(), 'pvoat-')); fs.mkdirSync(path.join(st, 'a'));
+  const H = { desktop: 900, mobile: 844 };
+  for (const l of ['desktop', 'mobile']) {
+    const D = [{ k: 'c', t: ['b'], ch: { b: { a: { 'aria-expanded': ['false', 'true'] } }, r: { s: { '--viewport-height': [null, `${H[l]}px`], '--head': [null, '138px'], '--other-height': [null, '300px'] } } }, add: [], u: {} }];
+    const $ = cheerio.load(`<!doctype html><html data-pv-at="r"><head><style>body{margin:0}header{height:100px;position:relative;background:#036}header button{width:44px;height:44px}
+.dr{position:absolute;top:100%;left:0;width:100%;height:0;overflow:hidden;background:#fff}button[aria-expanded=true]~.dr{height:calc(var(--viewport-height,100dvh) - var(--head))}main{height:3000px;background:#ccc}</style></head><body>
+<header><button data-pv-at="b" aria-expanded="false">=</button><div class="dr"><p>menu</p></div></header><main>page</main><script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(D)}</script></body></html>`);
+    assert.equal(actsWindowTall($, H[l]), 1, 'the one setting that is the window');
+    const s = JSON.parse($('#preserve-acts-data').html())[0].ch.r.s; assert.equal(s['--viewport-height'][1], '100dvh'); assert.equal(s['--other-height'][1], '300px');
+    $('body').append(ACT_SCRIPT); fs.writeFileSync(path.join(st, `${l}.html`), $.html());
+  }
+  const r2 = await ownCss(st); for (const [l, x] of Object.entries(r2.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
+  const b2 = await launch(), feet = [];
+  for (const h of [700, 844, 1000]) { const q = await b2.newPage({ viewport: { width: 390, height: h } }); await q.goto('file://' + path.join(st, 'mobile.html')); await q.evaluate(() => window.__pvAct(0, 1)); await q.waitForTimeout(400); feet.push(await q.evaluate(() => Math.round(document.querySelector('header button ~ div').getBoundingClientRect().bottom))); }
+  await b2.close(); delete process.env.PRESERVE_PLATFORM;
+  assert.deepEqual(feet, [700, 844, 1000], 'the opened menu reaches the foot of every window');
+}
 console.log('own-css act var: ok');
 process.exit(0);

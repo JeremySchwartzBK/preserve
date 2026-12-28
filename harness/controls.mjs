@@ -231,6 +231,35 @@ async function open(browser, url, prof, isCopy) {
 }
 
 export { open as openForControls, FIND };
+
+// What a thin strip shows (a message bar at the top of the page: one line of words between two arrows), or null where
+// the arrow sits in no such strip. The part an arrow moves is looked for by its size, and nothing around such an arrow
+// is tall enough short of the page itself: its press was judged by the whole window, of which one line of words is
+// next to nothing, so Primitive Skate's arrows read "0.2%" on the live page, where they turn the message, and in a copy
+// where they did nothing, and the copy was passed (Shopify working set, 2026-12-28). The strip is read by its words
+// instead: those drawn in it, and where. Only where the part found is far taller than the window. PRESERVE_OFF=thinStrips
+export async function stripWords(c) {
+  return c.frame.evaluate(([n, part]) => {
+    const e = document.querySelector(`[data-pv-ctl="${n}"]`), p = document.querySelector(`[data-pv-cpart="${part}"]`);
+    if (!e || !p || p.getBoundingClientRect().height < 1.5 * innerHeight) return null;
+    let box = null;   // the nearest thin box that holds words
+    for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) { const q = a.getBoundingClientRect(); if (q.height >= 100) break; if (q.width >= 200 && q.height >= 16 && (a.innerText || '').replace(e.innerText || '', '').trim().length > 5) { box = a; break; } }
+    if (!box) return null;
+    const b = box.getBoundingClientRect(), out = [];
+    const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+    for (let t; (t = w.nextNode());) {
+      const s = t.data.trim(), x = t.parentElement; if (s.length < 3 || !x || x.closest('style, script, svg, button, [data-pv-ctl]:not([data-pv-cpart])')) continue;
+      const g = document.createRange(); g.selectNodeContents(t); const q = g.getBoundingClientRect(), mx = q.left + q.width / 2, my = q.top + q.height / 2;
+      if (!q.width || mx < b.left || mx > b.right || my < b.top || my > b.bottom) continue;
+      let o = 1; for (let a = x; a && a !== box.parentElement; a = a.parentElement) { const k = getComputedStyle(a); if (k.visibility === 'hidden') { o = 0; break; } o *= +k.opacity; }
+      if (o < 0.5) continue;
+      const hit = document.elementFromPoint(mx, my);
+      if (hit && box.contains(hit) && !hit.contains(x) && !x.contains(hit)) continue;   // another message lies over it
+      out.push(s.slice(0, 60));
+    }
+    return out.length ? { t: out.join(' | ') } : null;
+  }, [c.n, c.part]).catch(() => null);
+}
 export async function probeControls(browser, url, prof, { isCopy = false } = {}) {
   const out = { controls: {}, counts: {}, buy: [] };
   let ctx;
@@ -360,7 +389,9 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       const pk = `${c.fkey}|${c.part}|${c.kind === 'prev' ? 'next' : c.kind}`;
       if (c.kind === 'dot' && dotOf[pk] && dotOf[pk] !== c) continue;
       const rk = c.kind === 'dot' && dotKey[pk] ? dotKey[pk] : c.key;
-      if (clicks >= MAX_CLICKS || (perPart[pk] = (perPart[pk] || 0) + 1) > 1) continue;
+      // (Both arrows of a thin strip are tried: one of them can rest at its end.)
+      const strip = (c.kind === 'prev' || c.kind === 'next') && otherPlatform() && !ruleOff('thinStrips') && await stripWords(c);
+      if (clicks >= MAX_CLICKS || (perPart[pk] = (perPart[pk] || 0) + 1) > (strip ? 2 : 1)) continue;
       let h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); const p = await c.frame.$(`[data-pv-cpart="${c.part}"]`);
       if (!h || !p) continue;
       await p.scrollIntoViewIfNeeded().catch(() => {}); await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(800);
@@ -398,12 +429,25 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       // 2026-12-25). Counted on both sides: films in the part that are running and drawn. PRESERVE_OFF=filmStartCounts
       const running = () => ruleOff('filmStartCounts') ? 0 : c.frame.evaluate((n) => { const q = document.querySelector(`[data-pv-cpart="${n}"]`); return q ? [...q.querySelectorAll('video')].filter((v) => !v.paused && !v.ended && v.readyState >= 2 && v.currentTime > 0 && v.getBoundingClientRect().width >= 40).length : 0; }, c.part).catch(() => 0);
       const pl0 = await running();
+      const w0 = strip && await stripWords(c);
       await h.click({ timeout: 3000, force: true }).catch(() => {}); clicks++;
       const pics = []; let t = 0;
       for (const ms of TIMES) { await sleep(ms - t); t = ms; pics.push(await shot(page)); }
       if (page.url() !== before) { await page.goBack().catch(() => {}); await sleep(1500); }
       // (PV_DEBUG_PRESS=<part of a control's key or words>: the pictures before and after its press, to /tmp.)
       if (process.env.PV_DEBUG_PRESS && `${c.key} ${c.label}`.includes(process.env.PV_DEBUG_PRESS)) { const { writeFileSync } = await import('node:fs'); [b, ...pics].forEach((x, i) => writeFileSync(`/tmp/pvpress-${isCopy ? 'copy' : 'live'}-${i}.png`, PNG.sync.write(x))); console.log('PVPRESS', c.key, c.label, JSON.stringify(box)); }
+      // The strip's words, over two presses, and a third where one changed them and one did not: a strip that also
+      // turns by its own timer can do so in the middle of a press.
+      let words;
+      if (strip) {
+        const w1 = await stripWords(c), did = w0 && w1 ? [w0.t !== w1.t] : [];
+        for (let k = 0; k < 2 && did.length === k + 1 && (k === 0 || did[0] !== did[1]); k++) {
+          await sleep(600); const x = await stripWords(c);
+          await h.click({ timeout: 3000, force: true }).catch(() => {}); await sleep(700); const y = await stripWords(c);
+          if (x && y) did.push(x.t !== y.t);
+        }
+        if (did.length > 1) words = +(did.filter(Boolean).length >= 2);
+      }
       const after = changed(b, pics.at(-1), box), moved = Math.max(...pics.map((q) => changed(b, q, box)));
       const gap = Math.max(...pics.slice(0, -1).map((q) => bare(q, box))) - Math.max(bare(b, box), bare(pics.at(-1), box));
       // A press that starts the copy's stand-in player (build.mjs EMBED_SCRIPT: a Wistia, YouTube or Vimeo frame put in
@@ -418,7 +462,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       // live page (100%), not in the copy (0%)" for buttons that stop and start their films (Shopify round 5,
       // 2026-12-26). PRESERVE_OFF=filmStopCounts
       const stopped = pl1 < pl0 && !ruleOff('filmStopCounts') && /\b(play|pause)/i.test(c.label || '');
-      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 || pl1 > pl0 || stopped ? 1 : Math.max(after, moved)), gap: r3(gap), ...(away ? { away: true } : {}), ...(rk !== c.key ? { pressed: c.label } : {}) });
+      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 || pl1 > pl0 || stopped ? 1 : Math.max(after, moved)), gap: r3(gap), ...(words != null ? { words } : {}), ...(away ? { away: true } : {}), ...(rk !== c.key ? { pressed: c.label } : {}) });
       await page.keyboard.press('Escape').catch(() => {});
     }
   } catch (e) { out.error = String(e.message || e).slice(0, 300); }
@@ -461,6 +505,7 @@ export function compareControls(live, copy, prof) {
     // press reached nothing, which says nothing about the control (see "away" above).
     const part = (key) => key.split('|').slice(0, 3).join('|');
     if (c.away && c.reacted < CONTROL_REACT && Object.entries(copy.controls).some(([q, o]) => q !== k && part(q) === part(k) && !o.away && o.reacted >= CONTROL_REACT)) continue;
+    if (l.words === 1 && c.words === 0) { lost['control-does-nothing'].push({ at, detail: `${prof}: pressing ${l.kind} "${l.label}" in ${where(k)} brings another message on the live page, not in the copy` }); continue; }
     if (l.reacted != null && c.reacted != null && l.idle < 0.02 && l.reacted >= CONTROL_REACT && c.idle < 0.02 && c.reacted < l.reacted / 3)
       lost['control-does-nothing'].push({ at, detail: `${prof}: pressing ${l.kind} "${l.label}" in ${where(k)} moves it on the live page (${Math.round(l.reacted * 100)}%), not in the copy (${Math.round(c.reacted * 100)}%)` });
     // Where the live part itself shows bare background mid-move (a row of product cards on a plain backdrop), the
