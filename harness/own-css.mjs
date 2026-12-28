@@ -699,6 +699,14 @@ async function layoutCss(base, stage, layout, report) {
       await page.evaluate(() => { for (const [e, q, v] of (window.__hsWas || []).reverse()) if (v) e.style.setProperty(q, v); else e.style.removeProperty(q); window.__hsWas = null; });
     }
 
+    // And one that is pinned with other class names once the page has gone past it (capture.mjs scrollDirection, hold).
+    const heldBars = () => [...document.querySelectorAll('[data-pv-dir]')].map((e) => { try { return [e, JSON.parse(e.getAttribute('data-pv-dir')).hold]; } catch { return [e]; } }).filter(([, h]) => h && ((h.on || []).length || (h.off || []).length));
+    if (await page.evaluate(`(${heldBars})().length`)) {
+      await startObs();
+      await page.evaluate(`(${heldBars})().forEach(([e, h]) => { e.classList.remove(...(h.off || [])); e.classList.add(...(h.on || [])); })`);
+      const ch = await endObs(); addState('header-held-class', diffAll(rest, await capture()), ch); await revert(ch);
+    }
+
     // Galleries, carousels and slideshows: our player (build.mjs GALLERY_SCRIPT) replays the steps the capture recorded by
     // changing classes and attributes, so what each step looks like has to be in our stylesheet, for the slide and for
     // everything inside it (a fading slideshow marks the slide current and the picture inside it turns visible;
@@ -1405,6 +1413,7 @@ async function layoutCss(base, stage, layout, report) {
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
     // Carousels the real Swiper runs: the looks of their marks are rules now, so our stand-in must not swap look names.
     $('[data-pv-swiper]').each((_, el) => { if (realSwipers.includes($(el).attr('data-pv-swiper'))) $(el).attr('data-pv-states', '1'); });
+    $('[data-pv-dir]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-dir')); if (!c.hold) return; for (const k of ['on', 'off']) if (c.hold[k]) c.hold[k] = c.hold[k].map(rename); $(el).attr('data-pv-dir', JSON.stringify(c)); } catch {} });
     $('[data-pv-hscroll]').each((_, el) => { try { $(el).attr('data-pv-hscroll', JSON.stringify(JSON.parse($(el).attr('data-pv-hscroll')).map(([c, y]) => [c[0] === '@' || c[0] === '~' ? c : c[0] === '!' ? '!' + rename(c.slice(1)) : rename(c), y]))); } catch {} });
     // Comments ("This is Squarespace." and the like) carry nothing the copy needs.
     $('*').contents().add($.root().contents()).filter((_, n) => n.type === 'comment').remove();

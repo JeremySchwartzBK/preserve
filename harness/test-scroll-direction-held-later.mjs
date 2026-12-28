@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
 const { launch, sleep } = await import('./lib.mjs');
 const { scrollDirection } = await import('./capture.mjs');
+const { DIR_SCRIPT } = await import('./build.mjs');
 const html = `<!doctype html><style>body{margin:0}.tall{height:5000px;background:linear-gradient(#fff,#ccd)}
 #sec{position:relative;height:80px;z-index:3;transition:transform .3s ease}#sec.stuck{position:sticky;top:0}#sec.away{transform:translateY(-100%)}#sec.seen{background:#fec}
 #sec span{display:inline-block;width:100px;height:30px}</style>
@@ -28,6 +29,33 @@ try {
     assert.ok(d.dn.k.every((k) => Object.keys(k).every((p) => p === 'offset' || p === 'transform')), 'only the slide is played, not the background it keeps: ' + JSON.stringify(d.dn.k[0]));
     assert.ok(/-80\)/.test(d.dn.k[d.dn.k.length - 1].transform) && /none|, 0\)$/.test(d.up.k[d.up.k.length - 1].transform), 'away going down, back going up');
     assert.equal(await page.evaluate(() => scrollY), 0, 'the page is left at the top');
+  }
+  delete process.env.PRESERVE_OFF;
+  // The pinning and the class names that come with it are part of the record, and the copy, saved at the top with none of
+  // the site's code, brings the header back on the way up (Tote Label, Lobie; 2026-12-28).
+  const dark = '#sec.stuck{color:#111;background:#fec}#sec.clear{color:#fff}';
+  const base = html.replace('</style>', dark + '</style>').replace('<div id="sec">', '<div id="sec" class="clear">').replace("sec.classList.toggle('stuck',y>80);", "sec.classList.toggle('stuck',y>80);sec.classList.toggle('clear',y<=80);");
+  // One pinned only while the page goes up, and let go once it has slid out again (Mycurestore).
+  const flip = `<!doctype html><style>body{margin:0}.tall{height:5000px}#sec{height:80px;z-index:3}#sec.up{position:sticky;top:0}@keyframes i{from{transform:translateY(-100%)}}@keyframes o{to{transform:translateY(-100%)}}#sec.up{animation:i .2s}#sec.up.out{animation:o .2s forwards}</style>
+<div id="sec"><header>Site name</header></div><div class="tall"></div>
+<script>var y0=0;addEventListener('scroll',function(){var y=scrollY;if(y===y0)return;var down=y>y0;y0=y;if(y<=0){sec.className='';return}if(!down&&y>80){sec.className='up'}else if(down&&sec.className==='up'){sec.className='up out';setTimeout(function(){if(sec.className==='up out')sec.className=''},200)}});</script>`;
+  for (const [name, src, isFlip] of [['pinned from below the header on', base, false], ['pinned only on the way up', flip, true]]) {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } }); await page.setContent(src); await sleep(300);
+    const r = await scrollDirection(page); assert.equal(r.kept, 1, name + ': kept ' + JSON.stringify(r));
+    const h = await page.evaluate(() => JSON.parse(document.getElementById('sec').getAttribute('data-pv-dir')).hold);
+    assert.ok(h && h.top === '0px' && !!h.flip === isFlip && h.on.includes(isFlip ? 'up' : 'stuck'), name + ': the pinning is noted ' + JSON.stringify(h));
+    if (!isFlip) assert.ok(h.off.includes('clear'), 'and the class name it loses');
+    const saved = await page.evaluate((c) => { document.querySelectorAll('script').forEach((x) => x.remove()); document.getElementById('sec').className = c; return document.documentElement.outerHTML; }, isFlip ? '' : 'clear');
+    const v = await browser.newPage({ viewport: { width: 1200, height: 800 } }); await v.setContent('<!doctype html>' + saved.replace('</body>', DIR_SCRIPT + '</body>')); await v.mouse.move(600, 400);
+    const at = () => v.evaluate(() => { const e = document.getElementById('sec'), b = e.getBoundingClientRect(); return [Math.round(b.bottom), getComputedStyle(e).color, e.className]; });
+    const wheel = async (n, d) => { for (let i = 0; i < n; i++) { await v.mouse.wheel(0, d); await sleep(50); } await sleep(900); };
+    const start = await at();
+    await wheel(8, 100); assert.ok((await at())[0] <= 0, name + ': gone going down ' + (await at()));
+    await wheel(3, -100); const up = await at(); assert.equal(up[0], 80, name + ': back going up ' + up);
+    if (!isFlip) assert.equal(up[1], 'rgb(17, 17, 17)', 'in the look it has further down');
+    await wheel(3, 100); assert.ok((await at())[0] <= 0, name + ': gone again');
+    await wheel(12, -100); assert.deepEqual(await at(), start, name + ': at the top as it was saved');
+    await page.close(); await v.close();
   }
   console.log('scroll direction, held later: ok');
 } finally { await browser.close(); }

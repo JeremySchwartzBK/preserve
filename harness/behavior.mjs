@@ -494,11 +494,17 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           const p = getComputedStyle(e).position; if (p !== 'fixed' && p !== 'sticky') continue;
           const r = e.getBoundingClientRect(), s = getComputedStyle(e);
           if (r.top > 4 || r.bottom < 20 || r.width < innerWidth * 0.6 || r.height < 20 || r.height > innerHeight * 0.4) continue;
-          if (s.visibility === 'hidden' || +s.opacity < 0.5 || s.pointerEvents === 'none') continue;
+          if (s.visibility === 'hidden' || +s.opacity < 0.5 || (s.pointerEvents === 'none' && !empty)) continue;
           // (A holder left standing with everything in it gone from the window is no bar: Glacier's theme pins the holder
           // and slides the header out of it, so the live page read as holding its bar all the way down and the copy, whose
-          // header never left, passed, 2026-12-28. PRESERVE_OFF=topBarEmpty)
-          if (empty) { const parts = [...e.querySelectorAll('a,button,img,svg,input,summary')].map((x) => x.getBoundingClientRect()).filter((b) => b.width > 4 && b.height > 4); if (parts.length && !parts.some((b) => b.bottom > 6 && b.top < innerHeight && b.right > 0 && b.left < innerWidth)) continue; }
+          // header never left, passed, 2026-12-28. Only parts that are drawn count, not a shut menu's; and a holder that
+          // lets the pointer through is a bar while it holds parts that take it. PRESERVE_OFF=topBarEmpty)
+          if (empty) {
+            const parts = [...e.querySelectorAll('a,button,img,svg,input,summary')].filter((x) => x.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false).map((x) => [x, x.getBoundingClientRect()]).filter(([, b]) => b.width > 4 && b.height > 4);
+            const here = parts.filter(([, b]) => b.bottom > 6 && b.top < r.bottom && b.right > 0 && b.left < innerWidth);
+            if (parts.length && !here.length) continue;
+            if (s.pointerEvents === 'none' && !here.some(([x]) => getComputedStyle(x).pointerEvents !== 'none')) continue;
+          }
           if (!best || r.height > best[1]) best = [e, r.height];
         }
         return best ? { h: Math.round(best[1]), at: window.__preserveAnchor ? window.__preserveAnchor(best[0]) : null } : null;
@@ -507,12 +513,16 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 1.8), behavior: 'instant' })); await sleep(400);
       const b2 = await bar(late); let b3 = null;
       if (late && b2 && !b1) { await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 2.2), behavior: 'instant' })); await sleep(400); b3 = await bar(true); }
+      // And a few steps back up, the way a visitor scrolls: a header that is gone going down and comes back going up was
+      // looked for by nothing here, and five stores whose copy never brought it back passed (Tote Label, Lobie,
+      // Contourkin, Mycurestore, Little Cup; 2026-12-28). PRESERVE_OFF=topBarBack
+      let up = null; if (!b2 && !ruleOff('topBarBack')) { for (let k = 0; k < 4; k++) { await page.evaluate(() => scrollBy({ top: -100, behavior: 'instant' })); await sleep(80); } await sleep(900); up = await bar(true); }
       const tall = await page.evaluate(() => document.documentElement.scrollHeight >= innerHeight * 3.2).catch(() => false);
       // (Whether the page holds a bar the capture saw turn with the scroll's direction: see compareBehavior.)
       const dir = await page.evaluate(() => [...document.querySelectorAll('[data-pv-dir]')].some((e) => /fixed|sticky/.test(getComputedStyle(e).position) && e.getBoundingClientRect().width >= innerWidth * 0.6)).catch(() => false);
       // (And whether it holds any part recorded as turning with the scroll's direction, wherever it sits.)
       const dirAny = await page.evaluate(() => !!document.querySelector('[data-pv-dir]')).catch(() => false);
-      out.top = { held: !!(b2 && (b1 || b3)), any: !!(b1 || b2), down: !!b2, tall, h: (b2 || b1)?.h || 0, at: (b2 || b1)?.at || null, dir, dirAny };
+      out.top = { held: !!(b2 && (b1 || b3)), any: !!(b1 || b2), down: !!b2, tall, h: (b2 || b1 || up)?.h || 0, at: (b2 || b1 || up)?.at || null, dir, dirAny, back: !!up };
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 0.8), behavior: 'instant' })); await sleep(300);
     }
     for (const k of units) {
@@ -612,7 +622,7 @@ export const REACT = 0.04, DRAG_REACT = 0.1, SCROLL_REACT = 0.2;
 // Two plain backdrops count as different past this sum of channel differences (white to a light grey is under it).
 export const BACK_GAP = 120;
 export function compareBehavior(live, copy, layout) {
-  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [], 'section-backdrop-differs': [], 'top-bar-not-held': [], 'top-bar-stays': [], 'dropdown-broken': [] };
+  const lost = { 'animation-flattened': [], 'video-hidden': [], 'video-not-playing': [], 'hover-effect-lost': [], 'drag-lost': [], 'arrows-lost': [], 'scroll-effect-lost': [], 'section-backdrop-differs': [], 'top-bar-not-held': [], 'top-bar-stays': [], 'top-bar-not-back': [], 'dropdown-broken': [] };
   if (!live || !copy || live.error || copy.error) return lost;
   const at = (k) => copy.at[k] || live.at[k] || { blockId: k };
   for (const [k, n] of Object.entries(live.animated || {})) if ((copy.animated?.[k] || 0) < n) lost['animation-flattened'].push({ at: at(k), detail: `${n - (copy.animated?.[k] || 0)} moving picture(s) in ${k} show one still frame` });
@@ -669,6 +679,8 @@ export function compareBehavior(live, copy, layout) {
   // down; the check read the copy as matching (Lobie, seen by eye; Shopify working set, 2026-12-23). The check goes
   // down the page, so a header that turns with the direction is away at both depths. With topBarHeld's platforms.
   // PRESERVE_OFF=topBarStays
+  // Gone two screens down on both, back after a few steps up on the live page alone.
+  if (otherPlatform() && !ruleOff('topBarBack') && live.top?.tall && copy.top?.tall && live.top.back && !copy.top.down && copy.top.back === false) lost['top-bar-not-back'].push({ at: live.top.at || { blockId: 'el:header' }, detail: `a bar ${live.top.h} px tall comes back at the top of the window when the live page is scrolled up again, none does in the copy` });
   if (otherPlatform() && !ruleOff('topBarStays') && live.top && live.top.tall && !live.top.any && copy.top?.held && copy.top.tall) lost['top-bar-stays'].push({ at: copy.top.at || { blockId: 'el:header' }, detail: `a bar ${copy.top.h} px tall stays at the top of the window as the copy scrolls down, none does on the live page` });
   // A bar the live page shows near its top and takes away further down (the stock Shopify bar: gone going down, back
   // going up) reads as "any" above, so a copy that keeps it showing all the way down passed: Tote Label's phone copy,

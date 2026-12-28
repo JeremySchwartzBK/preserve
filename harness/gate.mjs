@@ -109,6 +109,7 @@ const BEHAVIOR_TEXT = {
   'section-backdrop-differs': 'a section has a different background colour than on the live page',
   'top-bar-not-held': 'a bar that stays at the top of the window as the live page scrolls goes away with the page here',
   'dropdown-broken': 'a header menu that opens on the live page doesn\u2019t open',
+  'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
   'top-bar-stays': 'a bar stays at the top of the window as the page scrolls down here, and goes away on the live page',
   'control-does-nothing': 'pressing an arrow, dot or button moves its part on the live page and does nothing here',
   'control-moves-differently': 'a part moved by its arrows or dots shows gaps while it moves',

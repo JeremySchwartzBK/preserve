@@ -22,6 +22,7 @@ export const SPOT_MESSAGES = {
   'scroll-effect-lost': (n) => `The ${n} doesn’t move or fade in as you scroll here, but does on your site.`,
   'section-backdrop-differs': (n) => `The ${n} has a different background colour here than on your site.`,
   'top-bar-not-held': () => 'The bar across the top stays in place as you scroll on your site, but scrolls away here.',
+  'top-bar-not-back': () => 'On your site the bar across the top comes back when you scroll up again, but here it stays away.',
   'top-bar-stays': () => 'The bar across the top stays in place as you scroll down here, but goes away on your site.',
   'hover-effect-lost': (n) => `The ${n} doesn’t change when you point at it here, but does on your site.`,
   'drag-lost': (n) => `The ${n} can’t be dragged or swiped here, but can on your site.`,

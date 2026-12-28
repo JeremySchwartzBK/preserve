@@ -4269,7 +4269,7 @@ export async function scrollLinked(page) {
 // (data-pv-dir: {dn, up: the two movements, y: how far down the page must be before going down counts}). The stand-in
 // is build.mjs DIR_SCRIPT.
 export async function scrollDirection(page) {
-  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back, downSeen]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back, downSeen, holds]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -4281,6 +4281,10 @@ export async function scrollDirection(page) {
       if (els.includes(e) || els.some((x) => x.contains(e)) || e.closest('[data-pv-gal], [data-pv-tick], [data-pv-cycle], [data-pv-scroll], [data-pv-view], [data-pv-reveal]')) continue;
       els.push(e);
     } };
+    const flips = new Set(), base = new Map();
+    // How every part near the top stands before the page has moved at all: brought back to the top, a header can keep
+    // the pinning a step up gave it.
+    if (holds) for (const e of document.querySelectorAll('body *')) { const b = e.getBoundingClientRect(); if (b.top < innerHeight && b.width >= 40 && b.height >= 12) base.set(e, { free: !/fixed|sticky/.test(getComputedStyle(e).position), cls: [...e.classList], foot: Math.round(b.bottom) }); }
     collect();
     // A header the window only takes hold of once the page has left the top is looked for there too: a theme's
     // header section lies in the page's flow at the top, is made sticky by a class the first scroll adds, and from
@@ -4291,6 +4295,9 @@ export async function scrollDirection(page) {
       const y1 = Math.min(H, Math.round(innerHeight * 1.5));
       for (let y = 100; y <= y1; y += 100) { scrollTo(0, y); await frame(); await frame(); }
       await wait(500); collect();
+      // And one the window holds only while the page goes up: in the page's flow at the top and all the way down, pinned
+      // by a class at the first step up and let go again going down (Mycurestore; dirHolds).
+      if (holds) { const n1 = els.length; for (let y = y1 - 50; y >= y1 - 300; y -= 50) { scrollTo(0, y); await frame(); await frame(); } await wait(500); collect(); for (const e of els.slice(n1)) flips.add(e); }
       scrollTo(0, 0); await wait(500);
     }
     if (!els.length) return { held: 0, kept: 0 };
@@ -4309,7 +4316,7 @@ export async function scrollDirection(page) {
         els.push(...nx); lvl = nx;
       }
     }
-    const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
+    const lookOf = (e) => { const c = getComputedStyle(e), l = P.map((p) => c[p]); if (flips.has(e)) l.push(c.position); return l; };
     // Do something to the page, and read every part's look each frame until all have held still for 300 ms.
     const during = async (act) => {
       const t0 = performance.now(), F = els.map((e) => [[0, lookOf(e)]]), K = F.map((f) => f[0][1].join('|')); let last = t0;
@@ -4323,7 +4330,7 @@ export async function scrollDirection(page) {
     const go = async (from, to, st = 100) => { const d = to > from ? st : -st; for (let y = from + d; d > 0 ? y <= to : y >= to; y += d) { scrollTo(0, y); await frame(); await frame(); } };
     const key = (f) => f[f.length - 1][1].join('|');
     scrollTo(0, 0); await wait(400);
-    const L0 = els.map((e) => lookOf(e).join('|'));
+    const L0 = els.map((e) => lookOf(e).join('|')), at0 = els.map((e) => base.get(e) || { cls: [], foot: 0 });
     const D = Math.min(H - 200, 1200);
     await during(() => go(0, D));
     let Ld = els.map((e) => lookOf(e).join('|'));
@@ -4390,6 +4397,21 @@ export async function scrollDirection(page) {
     let kept = 0; const picked = [];
     els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1 && !picked.some((j) => els[j].contains(e))) picked.push(i); });
     if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: nHeld, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
+    // A header that lies in the page's flow at the top and is only pinned once the page has gone past it: the pinning
+    // belongs to the record too. Dawn's header section gets "sticky" from a class its script adds below the header; the
+    // copy, saved at the top, had the movement down and up but nothing to hold the header in the window, so scrolling
+    // up brought no header back (Tote Label, Lobie, Contourkin's phone page, copies the check passed; 2026-12-28).
+    // The class names it has then and not at the top go with it, and the ones it lost: its background, its words'
+    // colour and its room hang off them. Read down the page after some steps up. Other platforms. PRESERVE_OFF=dirHolds
+    const hold = {};
+    if (holds && picked.some((i) => at0[i].free)) {
+      const y1 = scrollY; await go(y1, y1 - 300, 50); await wait(600);
+      for (const i of picked) {
+        const e = els[i], c = getComputedStyle(e); if (!at0[i].free || c.position !== 'sticky' || c.top === 'auto') continue;
+        const now = [...e.classList]; hold[i] = { top: c.top, z: c.zIndex, on: now.filter((x) => !at0[i].cls.includes(x)), off: at0[i].cls.filter((x) => !now.includes(x)), ...(flips.has(e) ? { flip: 1 } : {}) };
+      }
+      await go(y1 - 300, y1, 50); await wait(500);
+    }
     // How far down the page must be before going down counts: from the top, a little at a time. (Back to the top a
     // step at a time where one jump up is not taken as going up, as above.)
     if (upLong) await go(D, 0); else scrollTo(0, 0);
@@ -4433,11 +4455,11 @@ export async function scrollDirection(page) {
         return P.every((_, k) => !vary[k] || nn(A[k]) === nn(B[k]));
       };
       if (!same(top[i], key(up[i]))) { if (window.__pvDebug) (window.__pvDirDbg = window.__pvDirDbg || []).push([els[i].tagName + '.' + String(els[i].className).slice(0, 40), top[i], key(up[i]), Ld[i]]); return; }
-      els[i].setAttribute('data-pv-dir', JSON.stringify({ dn: frames(dn[i]), up: frames(up[i]), y: yMin[j] == null ? 400 : yMin[j] })); kept++;
+      els[i].setAttribute('data-pv-dir', JSON.stringify({ dn: frames(dn[i]), up: frames(up[i]), y: hold[i] && hold[i].flip ? Math.max(0, at0[i].foot) : yMin[j] == null ? 400 : yMin[j], ...(hold[i] ? { hold: hold[i] } : {}) })); kept++;
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept, ...(walkTop ? { walkTop: true } : {}) };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth'), otherPlatform() && !ruleOff('dirDownSeen')]);
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth'), otherPlatform() && !ruleOff('dirDownSeen'), otherPlatform() && !ruleOff('dirHolds')]);
   return r;
 }
 
@@ -4932,10 +4954,10 @@ async function anySpy(page, { n, ys, down, unsettled, once, vh, read }) {
       const ties = sw.map(tie);
       for (const x of mine) {
         const e = els[x], i = keep[x]; if (!e) continue;
-        const all = [cls0[i], ...pts.map((p) => p.cls[i])].map(tok), varies = new Set();
+        const all = [at0[i].cls, ...pts.map((p) => p.cls[i])].map(tok), varies = new Set();
         for (const a of all) for (const b of all) for (const c of a) if (!b.has(c)) varies.add(c);
         const on = (c) => [...varies].filter((v) => tok(c).has(v));
-        const b = []; let prev = cls0[i], j = 0, pp = cls0;
+        const b = []; let prev = at0[i].cls, j = 0, pp = cls0;
         for (const p of pts) {
           const inGroup = mine.some((m) => p.cls[keep[m]] !== pp[keep[m]]); pp = p.cls;
           if (!inGroup) continue;
@@ -4943,7 +4965,7 @@ async function anySpy(page, { n, ys, down, unsettled, once, vh, read }) {
           j++;
         }
         if (!b.length) continue;
-        e.setAttribute('data-pv-spy', JSON.stringify({ v: [...varies], s0: on(cls0[i]), b }));
+        e.setAttribute('data-pv-spy', JSON.stringify({ v: [...varies], s0: on(at0[i].cls), b }));
         e.removeAttribute('data-pv-reveal'); kept++;
       }
     }

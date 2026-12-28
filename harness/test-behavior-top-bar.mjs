@@ -16,8 +16,8 @@ const html = (held, short) => `<!doctype html><html><head><meta name="viewport" 
 section{height:${short ? 300 : 900}px}section:nth-child(odd){background:#eee}</style></head><body>
 <div id="hd"><a href="/">Store</a></div>
 <section data-section-id="a"><p>One</p></section><section data-section-id="b"><p>Two</p></section><section data-section-id="c"><p>Three</p></section><section data-section-id="d"><p>Four</p></section><section data-section-id="e"><p>End</p></section>
-<script>${held === 2 ? "hd.style.cssText='position:fixed;top:0;left:0;right:0;transform:translateY(-100%)';hd.setAttribute('data-pv-dir','{}');hd.textContent='Store'" : held === 3 ? "addEventListener('scroll',function(){hd.classList.toggle('stuck',scrollY>810)},{passive:true})" : held === 4 ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck');hd.style.background='none';hd.firstElementChild.style.cssText=scrollY>1200?'display:block;transform:translateY(-100px)':''},{passive:true})" : held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
-for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1], ['lostdir', 2, 0], ['livelate', 3, 0], ['liveslid', 4, 0]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
+<script>${held === 2 ? "hd.style.cssText='position:fixed;top:0;left:0;right:0;transform:translateY(-100%)';hd.setAttribute('data-pv-dir','{}');hd.textContent='Store'" : held === 3 ? "addEventListener('scroll',function(){hd.classList.toggle('stuck',scrollY>810)},{passive:true})" : held === 5 ? "var y0=0;addEventListener('scroll',function(){var up=scrollY<y0;y0=scrollY;hd.style.cssText=up&&scrollY>0?'position:sticky;top:0':''},{passive:true})" : held === 4 ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck');hd.style.background='none';hd.style.pointerEvents='none';hd.firstElementChild.style.cssText=scrollY>1200?'display:block;transform:translateY(-100px)':''},{passive:true})" : held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
+for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1], ['lostdir', 2, 0], ['livelate', 3, 0], ['liveslid', 4, 0], ['liveback', 5, 0]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
 const srv = await serve(dir), base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
 try {
@@ -37,6 +37,11 @@ try {
   const slid = await probe('liveslid', false);
   assert.equal(slid.top.down, false, 'an empty holder is no bar: ' + JSON.stringify(slid.top));
   assert.equal(compareBehavior(slid, good, 'desktop')['top-bar-stays'].length, 1, 'and a copy whose header never leaves is found');
+  // Gone going down, back on the way up (Tote Label, 2026-12-28): a copy that never brings it back is found.
+  const back = await probe('liveback', false), gone = await probe('lost', true);
+  assert.deepEqual([back.top.down, back.top.back, gone.top.back], [false, true, false], JSON.stringify([back.top, gone.top]));
+  assert.equal(compareBehavior(back, gone, 'desktop')['top-bar-not-back'].length, 1, 'found');
+  assert.deepEqual([compareBehavior(back, back, 'desktop'), compareBehavior(gone, back, 'desktop'), compareBehavior(back, good, 'desktop')].map((r) => r['top-bar-not-back'].length), [0, 0, 0], 'alike, only in the copy, or held all along: not this');
   // It is its own: a header that leaves on the live page and stays over the copy all the way down (Lobie, 2026-12-23).
   assert.equal(compareBehavior(lost, live, 'desktop')['top-bar-stays'].length, 1, 'a bar only the copy holds is found');
   assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-stays'], [], 'one both hold is not');

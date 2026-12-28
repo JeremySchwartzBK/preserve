@@ -2352,13 +2352,21 @@ var v=a.querySelectorAll('video[data-pv-film-v]');for(var i=0;i<v.length;i++){tr
 // Parts held by the window that turn with the way the page is moving (capture.mjs scrollDirection, data-pv-dir): a
 // header that slides away on the way down and back on the way up. Going down past the noted depth plays the recorded
 // "down" movement and holds its end; going up plays the "up" movement and then lets the part be as saved. At rest
-// while our checks compare pictures; visitors who ask for less motion get the two looks without the movement.
+// while our checks compare pictures. A part the window only takes hold of further down (c.hold) is pinned from the first
+// time it leaves until the page is back at its top, with the class names it had then; one pinned only while the page
+// goes up (c.hold.flip) is pinned for that way alone. Visitors who ask for less motion get the two looks without the movement.
 const DIR_SCRIPT = `<script id="preserve-dir">(function(){
 if(window.__pvStill)return;var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var L=[];[].forEach.call(document.querySelectorAll('[data-pv-dir]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-dir'))}catch(x){return}if(e.animate&&c&&c.dn&&c.up)L.push({e:e,c:c,s:0,a:null})});
 if(!L.length)return;var y0=scrollY;
-function play(o,m,hold){if(o.a){try{o.a.cancel()}catch(x){}}var a=o.a=o.e.animate(m.k,{duration:calm?1:m.d,fill:'both',easing:'linear'});if(!hold)a.onfinish=function(){if(o.a===a){a.cancel();o.a=null}}}
-function upd(){var y=scrollY,d=y-y0;if(!d)return;y0=y;L.forEach(function(o){if(d>0&&y>o.c.y&&!o.s){o.s=1;play(o,o.c.dn,1)}else if((d<0||y<=0)&&o.s){o.s=0;play(o,o.c.up,0)}})}
+function play(o,m,hold,then){if(o.a){try{o.a.cancel()}catch(x){}}var a=o.a=o.e.animate(m.k,{duration:calm?1:m.d,fill:'both',easing:'linear'});if(!hold)a.onfinish=function(){if(o.a===a){a.cancel();o.a=null;if(then)then()}}}
+function hold(o,on){var h=o.c.hold,s=o.e.style,c=o.e.classList;if(!h||!!o.h===!!on)return;o.h=on;
+(h.on||[]).forEach(function(k){c[on?'add':'remove'](k)});(h.off||[]).forEach(function(k){c[on?'remove':'add'](k)});
+if(on){s.setProperty('position','sticky','important');s.setProperty('top',h.top,'important');if(h.z!=='auto')s.setProperty('z-index',h.z,'important')}else['position','top','z-index'].forEach(function(p){s.removeProperty(p)})}
+function upd(){var y=scrollY,d=y-y0;if(!d)return;y0=y;L.forEach(function(o){var f=o.c.hold&&o.c.hold.flip;
+if(d>0&&y>o.c.y&&!o.s){o.s=1;if(!f){hold(o,1);play(o,o.c.dn,1)}else if(o.h)play(o,o.c.dn,0,function(){hold(o,0)})}
+else if((d<0||y<=0)&&o.s){o.s=0;if(f&&y>0)hold(o,1);play(o,o.c.up,0)}
+if(y<=0)hold(o,0)})}
 var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});
 })();</script>`;
 
