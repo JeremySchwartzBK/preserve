@@ -2439,6 +2439,9 @@ export function dirRestLooks($) {
 // (kept: once back, the part is let go and stands as the page has it there. Where a class name that comes with the
 // depth alone puts it away again, it is kept where the step up brought it until the page is at its top or goes down:
 // Hadrian's header slid back and jumped away half a second later, on every step up, 2026-12-28. window.__pvNoUpKept)
+// (lets, other platforms: a part that has faded away whole, and the holders it fills, let presses through to the page
+// under them until it is back, as the site's own script has it: Little Cup's unseen bar went on taking the taps along
+// the top of every screen, 2026-12-28. PRESERVE_OFF=dirGoneLets)
 const DIR_SCRIPT = `<script id="preserve-dir">(function(){
 if(window.__pvStill)return;var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var L=[];[].forEach.call(document.querySelectorAll('[data-pv-dir]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-dir'))}catch(x){return}if(e.animate&&c&&c.dn&&c.up)L.push({e:e,c:c,s:0,a:null})});
@@ -2450,12 +2453,18 @@ var f={transform:ty(t)?t:'none'};o.a=o.e.animate([f,f],{duration:1,fill:'both'})
 function hold(o,on){var h=o.c.hold,s=o.e.style,c=o.e.classList;if(!h||!!o.h===!!on)return;o.h=on;
 (h.on||[]).forEach(function(k){c[on?'add':'remove'](k)});(h.off||[]).forEach(function(k){c[on?'remove':'add'](k)});
 if(on){s.setProperty('position','sticky','important');s.setProperty('top',h.top,'important');if(h.z!=='auto')s.setProperty('z-index',h.z,'important')}else['position','top','z-index'].forEach(function(p){s.removeProperty(p)})}
+var G=0;function lets(o,on){if(!G||!!o.g===!!on)return;var k=o.c.dn.k,z=k[k.length-1]||{};if(on&&(z.opacity==null||+z.opacity!==0))return;
+if(!on){o.g.forEach(function(p){if(p[1])p[0].style.setProperty('pointer-events',p[1],p[2]);else p[0].style.removeProperty('pointer-events')});o.g=null;return}
+o.g=[];for(var h=o.e,i=0,t=o.e.offsetHeight;h&&h!==document.body&&i<5;h=h.parentElement,i++){if(h!==o.e&&h.offsetHeight>t+4)break;o.g.push([h,h.style.getPropertyValue('pointer-events'),h.style.getPropertyPriority('pointer-events')]);h.style.setProperty('pointer-events','none','important')}}
 function upd(){var y=scrollY,d=y-y0;if(!d)return;y0=y;L.forEach(function(o){var f=o.c.hold&&o.c.hold.flip;
 if(d>0&&y>o.c.y&&!o.s){o.s=1;if(!f){hold(o,1);play(o,o.c.dn,1)}else if(o.h)play(o,o.c.dn,0,function(){hold(o,0)})}
 else if((d<0||y<=0)&&o.s){o.s=0;if(f&&y>0)hold(o,1);play(o,o.c.up,0)}
+lets(o,o.s);
 if(y<=0){hold(o,0);if(o.r&&o.a&&!o.s){o.a.cancel();o.a=null}}if(d>0)o.r=0})}
 var q=0;addEventListener('scroll',function(){if(!q){q=1;requestAnimationFrame(function(){q=0;upd()})}},{passive:true});
 })();</script>`;
+
+export const dirScript = () => (otherPlatform() && !ruleOff('dirGoneLets') ? DIR_SCRIPT.replace('var G=0;', 'var G=1;') : DIR_SCRIPT);
 
 // Class names the page's root carries only while the page moves one way (capture.mjs pageDirection, data-pv-pdir): put on
 // and taken off as the visitor scrolls, and the way named on the root (data-pv-pd: u or d) for our own stylesheet's
@@ -3581,7 +3590,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
       { const css = wbandCss($('[data-pv-wband]').map((_, e) => $(e).attr('data-pv-wband')).get()); if (css) $('head').append(`<style id="preserve-wbands">${css}</style>`); }
       if (otherPlatform() && !ruleOff('dirRestLooks')) dirRestLooks($);
-      if ($('[data-pv-dir]').length) $('body').append(DIR_SCRIPT);
+      if ($('[data-pv-dir]').length) $('body').append(dirScript());
       if ($('html[data-pv-pdir],body[data-pv-pdir]').length) $('body').append(PDIR_SCRIPT);
       if ($('video[data-pv-vio]').length) $('body').append(VIO_SCRIPT);
       if ($('[data-pv-hs]').length) $('body').append(HOVER_SCRUB_SCRIPT);
