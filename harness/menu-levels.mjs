@@ -126,9 +126,12 @@ export const LEVELS_INIT = () => {
         if (e.localName === 'button' || e.getAttribute('role') === 'button') return !e.closest('form');
         const h = e.getAttribute('href'); return e.localName === 'a' && (h === null || /^(#|javascript:)/.test(h.trim()));
       });
+      // A box that says it is open or shut is not a row when the control for it stands inside: a <details> with a
+      // <summary>, or the menu's own box with its rows (Murs du Temps, 2026-12-28).
+      const boxes = window.__pvNoLvAgain ? [] : plain.filter((k) => { const e = L.els.get(k); return e.localName === 'details' ? !!e.querySelector(':scope > summary') : !e.matches('button,a,summary,[role=button]') && plain.filter((x) => x !== k && e.contains(L.els.get(x))).length > 1; });
       // Those that say they hold more come first.
       const says = (k) => (arrows.includes(k) || L.els.get(k).matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]') || L.els.get(k).closest('li')?.querySelector('ul,ol') ? 0 : 1);
-      return [...new Set([...arrows, ...plain])].sort((a, b) => says(a) - says(b));
+      return [...new Set([...arrows, ...plain.filter((k) => !boxes.includes(k))])].sort((a, b) => says(a) - says(b));
     },
     bring(k) { L.follow(); const e = L.els.get(k); if (!e || !e.isConnected || !shows(e)) return null; const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) e.scrollIntoView({ block: 'center', behavior: 'instant' }); return hit(e) ? point(e) : null; },
   };
@@ -149,7 +152,8 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   // window and a sign-up form open five seconds after load, took the tap meant for the menu button, and no menu was
   // tried (2026-12-28). Looked for only while no menu of ours is open, so a menu is never taken for one.
   // PRESERVE_OFF=levelsPopups
-  const popups = !ruleOff('levelsPopups');
+  const popups = !ruleOff('levelsPopups'), again = !ruleOff('levelsAgain');
+  if (!again) await page.evaluate(() => { window.__pvNoLvAgain = 1; });
   if (popups) await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-levels-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
   const clear = async () => { const n = popups ? await page.evaluate(markPromos).catch(() => 0) : 0; if (n) { out.popups = (out.popups || 0) + n; await sleep(200); } return n; };
   await clear();
@@ -195,12 +199,23 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       const seen = new Set(queue.map((q) => q.row));
       while (queue.length && out.rows < MAX_ROWS && !late()) {
         const q = queue.shift();
-        const reach = async () => { for (const p of q.path) if (!(await press(p))) return false; return true; };
-        if (!(await reach())) { skip('not reached'); await shut(); if (!(menu = await open())) break; continue; }
+        // Pressed twice where the first press opened nothing: a theme that ends a level's shutting only when the next one
+        // opens takes that one away as it comes (Murs du Temps' "Horloges murales" row, right after the menu was opened
+        // again, was marked open and shut in the same moment; the next press held, 2026-12-28). PRESERVE_OFF=levelsAgain
+        const reach = async () => {
+          for (let n = 0; n < q.path.length; n++) {
+            const next = q.path[n + 1] ?? q.row, there = () => page.evaluate((k) => !!window.__pvLv.bring(k), next);
+            if (!(await press(q.path[n]))) return false;
+            if (again && !(await there()) && (!(await press(q.path[n])) || !(await there()))) return false;
+          }
+          return true;
+        };
+        if (!(await reach())) { if (again && !q.twice) queue.unshift({ ...q, twice: true }); else skip('not reached'); await shut(); if (!(menu = await open())) break; continue; }
         const at0 = await showing();
         await page.evaluate((k) => window.__pvLv.mind(k), q.row);
         out.rows++;
         if (!(await press(q.row))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!q.tried && await clear()) { before = await showing(); queue.unshift({ ...q, tried: true }); } if (!(menu = await open())) break; continue; } // (Covered by a pop-up that came up meanwhile: tried once more.)
+        if (again && (await showing()).every((x) => at0.includes(x)) && await page.evaluate(() => { const L = window.__pvLv; return L.diff(L.a, L.snap()).length > 0 && !L.fresh(L.a).length; })) await press(q.row);
         const r = await page.evaluate(() => { const L = window.__pvLv, b = L.snap(); return { ch: L.diff(L.a, b), fresh: L.fresh(L.a).length }; });
         const keep = () => page.evaluate((k) => window.__pvLv.keep(k), q.row);
         const at1 = await showing(), more = await page.evaluate((l) => l.filter((k) => window.__pvLv.sc.contains(window.__pvLv.els.get(k))), at1.filter((x) => !at0.includes(x))); // (A slideshow beside the menu brings its own.)

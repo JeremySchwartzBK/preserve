@@ -103,6 +103,17 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
     assert.equal(await tap('Boards'), 'Main Boards Decks Wheels Shoes', 'a list folds out inside the drawn level'); assert.equal(await tap('Main'), 'Shop Lines Gifts');
     assert.equal(await tap('Lines'), 'Alpha Beta'); await q.locator('menu-row.up').filter({ visible: true }).tap(); await q.waitForTimeout(150); assert.ok(await q.getByText('Gifts').filter({ visible: true }).count(), 'a bare arrow of the site\'s own making leads back'); assert.equal(await tap('Lines'), 'Alpha Beta'); assert.equal(await tap('='), ''); assert.equal(await tap('='), 'Shop Lines Gifts', 'and opens on its first level again');
   }
+  // A theme whose first press on a row, right after its menu opened again, is taken back at once (the last level's shutting
+  // ends only then): pressed twice, each row and the list inside it are kept. The menu's own box says it is open too.
+  {
+    const src = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0}#box{position:fixed;top:60px;left:0;width:100%;height:500px;background:#fff;display:none}#box.open{display:block}li{list-style:none;height:40px}.lv{display:none;position:absolute;inset:0;background:#def}details.on[open]>.lv{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2" aria-expanded="true"><ul>${['Wall', 'Table'].map((n) => `<li><details class="row"><summary>${n}</summary><div class="lv"><button class="up">Back</button><a href="/${n}">All ${n}</a><details class="in"><summary>By style ${n}</summary><a href="/s">Old</a></details></div></details></li>`).join('')}</ul></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>let lag=false;document.querySelector('#burger').onclick=()=>{lag=true;document.querySelector('#box').classList.toggle('open')};for(const d of document.querySelectorAll('.row')){d.querySelector('summary').onclick=(e)=>{e.preventDefault();d.classList.add('on');if(lag){lag=false;return}d.open=true};d.querySelector('.up').onclick=()=>{d.classList.remove('on');d.open=false}}</script></body></html>`;
+    const run = async (off) => { if (off) process.env.PRESERVE_OFF = off; const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://lag.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://lag.test/'); const o = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; await p.close(); return o; };
+    const on = await run(), off = await run('levelsAgain');
+    assert.ok(!on.error, on.error); assert.equal(on.kept, 4, JSON.stringify(on)); assert.ok(off.kept < 4, JSON.stringify(off));
+  }
   // The check: rows that open more on the live page and nothing in a copy without the levels.
   const side = async (file, row) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + file); return pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, row); };
   fs.writeFileSync(f, page(code)); fs.writeFileSync(path.join(dir, 'without.html'), page(ACT_SCRIPT));
