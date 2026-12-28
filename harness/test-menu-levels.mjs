@@ -146,6 +146,18 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
     assert.ok(await q.locator('.go').isVisible(), 'the menu opens'); await q.locator('.go').tap(); await q.waitForTimeout(300);
     assert.deepEqual([await q.locator('.go').isVisible(), await q.evaluate(() => scrollY > 1000)], [!shuts, true], 'the page goes there, the menu as on the site'); await q.close();
   }
+  // Rows inside an opened row whose buttons have no height of their own, only a sign that sticks out (Girlfriend); the
+  // menu, shut whole while a row in it is open, does not open again, so the way back goes by the rows.
+  for (const [off, kept] of [['', 3], ['levelsFlatButton', 1], ['levelsStepBack', 2]]) {
+    const inner = (n) => `<div class="in"><a href="/${n}">${n}</a><button class="flat" aria-expanded="false"><svg width="16" height="16"><rect width="16" height="16"/></svg></button><div class="sub"><a href="/${n}1">${n} one</a><a href="/${n}2">${n} two</a></div></div>`;
+    const src = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0}#box{position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff;display:none}#box.open{display:block}#box a{display:block;height:44px;width:200px}#shop{height:44px;width:200px}.in{position:relative}.flat{position:absolute;left:300px;top:22px;width:52px;height:0;padding:0;border:0;display:flex;align-items:center;overflow:visible}.flat svg{flex:none}.sub{display:none}.on>.sub{display:block}</style></head><body>
+<button id="burger" data-pv-at="1" style="width:50px;height:50px">=</button><div id="box" data-pv-at="2"><a href="/s">Sale</a><a href="/g">Gifts</a><div id="sh"><button id="shop" aria-expanded="false">Shop</button><div class="sub">${inner('Tops')}${inner('Bottoms')}</div></div></div><main style="height:2000px"></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>const box=document.querySelector('#box'),sh=document.querySelector('#sh');let stuck=false;const shutAll=()=>{if(sh.classList.contains('on'))stuck=true;box.classList.remove('open')};document.querySelector('#burger').onclick=()=>{if(box.classList.contains('open'))shutAll();else if(!stuck)box.classList.add('open')};addEventListener('keydown',(e)=>{if(e.key==='Escape')shutAll()});document.querySelectorAll('#box button').forEach((x)=>x.onclick=()=>x.parentElement.classList.toggle('on'))</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://flat.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://flat.test/');
+    const o = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; await p.close(); assert.equal(o.kept, kept, off + JSON.stringify(o));
+  }
   // A site that sets the level's place the first time only, by the row's arrow: the words beside it bring the same level,
   // and the place belongs to that press as well (Yellowbox's list stood 4 px too high from the words).
   for (const off of ['', 'levelsStanding']) {

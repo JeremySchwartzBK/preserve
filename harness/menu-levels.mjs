@@ -26,8 +26,12 @@ export const LEVELS_INIT = () => {
   const tick = (e) => e.localName === 'input' && /^(checkbox|radio)$/.test(e.type);
   const attrs = (e) => { const o = {}; for (const a of e.attributes) if (!OURS.test(a.name)) o[a.name] = a.value; if (tick(e)) { if (e.checked) o.checked = ''; else delete o.checked; } return o; };
   const text = (e) => ((e.innerText || '').trim() || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').slice(0, 60);
+  // A button whose own box has no height is seen, and pressed, by the sign drawn in it: Girlfriend's rows inside "Shop"
+  // each have such a "+", and none of them opened in the copy (2026-12-28). PRESERVE_OFF=levelsFlatButton
+  const box = (e) => { const r = e.getBoundingClientRect(); if ((r.width >= 4 && r.height >= 4) || window.__pvNoLvFlat || !e.matches('button,summary,[role=button]')) return r;
+    return [...e.querySelectorAll('svg,img')].filter((x) => x.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((x) => x.getBoundingClientRect()).find((q) => q.width >= 4 && q.height >= 4) || r; };
   const shows = (e) => {
-    const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4 || r.right < 4 || r.left > innerWidth - 4) return false;
+    const r = box(e); if (r.width < 4 || r.height < 4 || r.right < 4 || r.left > innerWidth - 4) return false;
     if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
     // Cut away by a box around it (a level folded to no height).
     for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) {
@@ -39,7 +43,7 @@ export const LEVELS_INIT = () => {
     }
     return true;
   };
-  const point = (e) => { const r = e.getBoundingClientRect(); return [Math.min(innerWidth - 3, Math.max(3, r.left + r.width / 2)), Math.min(innerHeight - 3, Math.max(3, r.top + r.height / 2))]; };
+  const point = (e) => { const r = box(e); return [Math.min(innerWidth - 3, Math.max(3, r.left + r.width / 2)), Math.min(innerHeight - 3, Math.max(3, r.top + r.height / 2))]; };
   const hit = (e) => { const h = document.elementFromPoint(...point(e)); return !!h && (h === e || e.contains(h) || (h.contains(e) && !!h.closest(CTRL))); };
   const L = window.__pvLv = {
     els: new Map(), n: 0,
@@ -161,6 +165,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   // PRESERVE_OFF=levelsPopups
   const popups = !ruleOff('levelsPopups'), again = !ruleOff('levelsAgain');
   if (!again) await page.evaluate(() => { window.__pvNoLvAgain = 1; });
+  if (ruleOff('levelsFlatButton')) await page.evaluate(() => { window.__pvNoLvFlat = 1; });
   if (ruleOff('levelWords')) await page.evaluate(() => { window.__pvNoLvWords = 1; });
   if (popups) await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-levels-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
   const clear = async () => { const n = popups ? await page.evaluate(markPromos).catch(() => 0) : 0; if (n) { out.popups = (out.popups || 0) + n; await sleep(200); } return n; };
@@ -268,6 +273,10 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
           for (const k of deeper) if (!seen.has(k) && !(u?.by || []).includes(k)) { seen.add(k); queue.push({ row: k, path: [q.row], deep: true }); }
         }
         // Back to the menu as it opened, for the next row.
+        // (From a row inside a level by the rows that lead there, where they shut what they open. Girlfriend's menu, shut
+        // whole with "Shop" open in it, did not open again, and only the first of its four inner rows was recorded;
+        // 2026-12-28. PRESERVE_OFF=levelsStepBack)
+        if (q.path.length && !ruleOff('levelsStepBack')) for (const k of [...q.path].reverse()) { if (same(await showing(), shown) || !found.some((f) => f.i === i && f.row === k && f.u?.again)) break; await press(k); }
         if (!same(await showing(), shown)) { await shut(); if (!(menu = await open())) break; }
       }
       // A row that leads to a place on this very page: whether the site shuts the menu as it goes there. Contour & Kin's

@@ -2679,7 +2679,7 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
-  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide, heldToo]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide, heldToo, outerFirst]) => {
     // (A <header> inside the page's content is a heading block, not the site's header: Kidznbaby's theme writes each
     // section's heading as one, and their fade-ins as the page scrolls were all passed over, 2026-12-22. Not on
     // Squarespace until a site check.)
@@ -2701,7 +2701,7 @@ export async function scrollReveals(page) {
     const hidden = (cs) => parseFloat(cs.opacity) < 0.99 || cs.transform !== 'none' || cs.translate !== 'none' || cs.scale !== 'none' || cs.rotate !== 'none' || cs.clipPath !== 'none';
     let k = 0, last = 0;
     for (const e of document.querySelectorAll('body *')) {
-      if (k >= 300) break;
+      if (k >= (outerFirst ? 3000 : 300)) break;
       // (A picture the browser has not fetched yet, far down the page, has no size until it is near the window: it is
       // still looked at. Branchspace's cubes slide in beside a heading and were simply there in the copy, 2026-12-22.)
       const unloaded = e.tagName === 'IMG' && !e.complete && e.loading === 'lazy';
@@ -2756,8 +2756,17 @@ export async function scrollReveals(page) {
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
+    // Three hundred are watched. On a page with more, those that stand in no other come first: the 252 letters of Aruwant's
+    // product names, each in a shifted <span> of its own, took up all the places, and the cards of a section further
+    // down were simply there in the copy (Shopify round 5, 2026-12-28). PRESERVE_OFF=revealOuterFirst
+    if (k > 300) {
+      const depth = (e) => { let d = 0; for (let p = e.parentElement; p && (p = p.closest('[data-preserve-rv]')); p = p.parentElement) d++; return d; };
+      const l = [...document.querySelectorAll('[data-preserve-rv]')].map((e) => [e, depth(e)]).sort((a, b) => a[1] - b[1]);
+      for (const [e] of l.slice(300)) { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); }
+      k = 300;
+    }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo'), otherPlatform() && !ruleOff('marqueeWide'), otherPlatform() && !ruleOff('revealHeldInside')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo'), otherPlatform() && !ruleOff('marqueeWide'), otherPlatform() && !ruleOff('revealHeldInside'), otherPlatform() && !ruleOff('revealOuterFirst')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
