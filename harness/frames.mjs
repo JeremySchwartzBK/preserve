@@ -289,8 +289,13 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
       for (let i = 0; i < 16; i++) { if (await f.evaluate(() => (document.body?.innerText || '').trim().length > 0 || document.images.length > 0).catch(() => false)) break; await sleep(500); }
       await sleep(1000);
       if (await f.evaluate(unsavable).catch(() => true)) { why('drawn or played content'); continue; }
-      const controls = await f.evaluate(markControls).catch(() => []);
-      await f.evaluate(markDetails).catch(() => 0);
+      // Nothing is pressed in a frame the page wrote: its code runs in the page itself, so what a press sets off lands
+      // there and not only in the frame. A shop's product, pressed to see its window, left the whole page marked as
+      // under an open window ("shopify-buy-modal-is-active" on <html> and <body>), and the copy was locked to one
+      // screen (2026-12-28). A press there in the copy shows the snapshot note. PRESERVE_OFF=framesWrittenStill
+      const still = written && !ruleOff('framesWrittenStill');
+      const controls = still ? [] : await f.evaluate(markControls).catch(() => []);
+      if (!still) await f.evaluate(markDetails).catch(() => 0);
       await f.evaluate(snapBase);
       const first = await f.evaluate(serialize);
       if (!first.text && !/<img|<svg/i.test(first.body)) { why('nothing drawn'); continue; }
