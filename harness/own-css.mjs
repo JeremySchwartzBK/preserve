@@ -446,6 +446,16 @@ async function layoutCss(base, stage, layout, report) {
     const swipersBack = async () => { if (ruleOff('realSwiperPlace')) return; if (await page.evaluate(REAL_SWIPERS_BACK).catch(() => 0)) await sleep(60); };
     await swipersBack();
     await page.evaluate(() => document.fonts.ready);
+    // A picture the page shows only in another state (a second logo that a pinned top bar changes to) is still to come
+    // when that state is put on and measured, so it stood at the size its width and height attributes give: Lobie's bar
+    // measured 206 px high for 64, the page's own measured --header-height followed, and the first slideshow jumped up
+    // by the difference at the first scroll (Shopify working set, 2026-12-28). Every picture is fetched first, then the
+    // attribute goes back, since a stylesheet can name it. Other platforms. PRESERVE_OFF=stateImagesFirst
+    if (otherPlatform() && !ruleOff('stateImagesFirst')) await page.evaluate(() => {
+      const lazy = [...document.images].filter((i) => i.getAttribute('loading') === 'lazy' && !i.complete);
+      const come = lazy.map((i) => new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); i.loading = 'eager'; }));
+      return Promise.race([new Promise((r) => setTimeout(r, 10000)), Promise.all(come)]).then(() => { for (const i of lazy) i.setAttribute('loading', 'lazy'); });
+    }).catch(() => {});
     await sleep(500);
     const W = PROFILES[layout].context.viewport.width, H = PROFILES[layout].context.viewport.height;
     // At rest: every entrance animation finished (our motion script plays them from the "not yet shown" state).
@@ -688,41 +698,6 @@ async function layoutCss(base, stage, layout, report) {
       await page.evaluate(() => document.querySelector('header.header,#header').classList.add('shrink'));
       const ch = await endObs(); addState('header-scrolled', diffAll(rest, await capture()), ch); await revert(ch);
     }
-    // A header switched by a class name once the page scrolls (capture.mjs headerScroll): its scrolled look, every
-    // marked class on.
-    if (await page.evaluate(() => !!document.querySelector('[data-pv-hscroll]'))) {
-      await startObs();
-      await page.evaluate(() => document.querySelectorAll('[data-pv-hscroll]').forEach((e) => { try { for (const [c] of JSON.parse(e.getAttribute('data-pv-hscroll'))) { if (c[0] === '@') { const k = c.indexOf('='); e.setAttribute(c.slice(1, k), c.slice(k + 1)); } else if (c[0] === '!') e.classList.remove(c.slice(1));
-        // (A style the scroll writes, "~height=101px", is a value, not a class name: taken for one, the scrolled header's
-        // rules asked for a class nothing ever gets, and B2B Lifelikes' top bar went away with the page; Shopify, 2026-12-27.)
-        else if (c[0] === '~') { const k = c.indexOf('='), q = c.slice(1, k); (window.__hsWas ||= []).push([e, q, e.style.getPropertyValue(q)]); e.style.setProperty(q, c.slice(k + 1)); }
-        else e.classList.add(c); } } catch {} }));
-      const ch = await endObs(); addState('header-scroll-class', diffAll(rest, await capture()), ch); await revert(ch);
-      await page.evaluate(() => { for (const [e, q, v] of (window.__hsWas || []).reverse()) if (v) e.style.setProperty(q, v); else e.style.removeProperty(q); window.__hsWas = null; });
-    }
-
-    // And one that is pinned with other class names once the page has gone past it (capture.mjs scrollDirection, hold).
-    const heldBars = () => [...document.querySelectorAll('[data-pv-dir]')].map((e) => { try { return [e, JSON.parse(e.getAttribute('data-pv-dir')).hold]; } catch { return [e]; } }).filter(([, h]) => h && ((h.on || []).length || (h.off || []).length));
-    if (await page.evaluate(`(${heldBars})().length`)) {
-      await startObs();
-      await page.evaluate(`(${heldBars})().forEach(([e, h]) => { e.classList.remove(...(h.off || [])); e.classList.add(...(h.on || [])); })`);
-      const ch = await endObs(); addState('header-held-class', diffAll(rest, await capture()), ch); await revert(ch);
-    }
-
-    // Galleries, carousels and slideshows: our player (build.mjs GALLERY_SCRIPT) replays the steps the capture recorded by
-    // changing classes and attributes, so what each step looks like has to be in our stylesheet, for the slide and for
-    // everything inside it (a fading slideshow marks the slide current and the picture inside it turns visible;
-    // 2026-11-14, ela house: every picture after the first stayed blank). Each step that differs is shown once and
-    // written as rules keyed on the whole of what changes on an element across all steps (every toggling class and
-    // attribute, present or absent), so one step's look never leaks into another.
-    const gals = await page.evaluate(() => [...document.querySelectorAll('[data-pv-gal]')].map((g) => {
-      let c; try { c = JSON.parse(g.getAttribute('data-pv-gal')); } catch { return []; }
-      const s = c.steps || []; if (!g.__pvShow || s.length < 2) return [];
-      const sig = (st) => st.map((x) => x[0] + '\u0001' + (x[2] || '')).join('\u0002');
-      const seen = new Set([sig(s[0])]), list = [];
-      s.forEach((st, i) => { const k = sig(st); if (i && !seen.has(k)) { seen.add(k); list.push(i); } });
-      return list.slice(0, 40);
-    }));
     // A height the copy keeps measured in a style variable (build.mjs MEASURED_VARS_SCRIPT) can be worked out again
     // while a step is being looked at, for a reason that has nothing to do with the step (the header it measures
     // changes size as a font or a class settles). What follows from it was then written as part of the step's look:
@@ -745,6 +720,43 @@ async function layoutCss(base, stage, layout, report) {
           if (t.style.getPropertyValue(b.n) !== vars[b.n]) { t.style.setProperty(b.n, vars[b.n]); n++; } }
         return n; }, [gi, restVars]);
       if (n) report.stepVarsHeld = (report.stepVarsHeld || 0) + n; };
+    // (The looks of a pinned top bar, just below, are such looks too: PRESERVE_OFF=pinnedVarsHeld.)
+    const holdPinned = async () => { if (!ruleOff('pinnedVarsHeld')) await holdVars(null); };
+    // A header switched by a class name once the page scrolls (capture.mjs headerScroll): its scrolled look, every
+    // marked class on.
+    if (await page.evaluate(() => !!document.querySelector('[data-pv-hscroll]'))) {
+      await startObs();
+      await page.evaluate(() => document.querySelectorAll('[data-pv-hscroll]').forEach((e) => { try { for (const [c] of JSON.parse(e.getAttribute('data-pv-hscroll'))) { if (c[0] === '@') { const k = c.indexOf('='); e.setAttribute(c.slice(1, k), c.slice(k + 1)); } else if (c[0] === '!') e.classList.remove(c.slice(1));
+        // (A style the scroll writes, "~height=101px", is a value, not a class name: taken for one, the scrolled header's
+        // rules asked for a class nothing ever gets, and B2B Lifelikes' top bar went away with the page; Shopify, 2026-12-27.)
+        else if (c[0] === '~') { const k = c.indexOf('='), q = c.slice(1, k); (window.__hsWas ||= []).push([e, q, e.style.getPropertyValue(q)]); e.style.setProperty(q, c.slice(k + 1)); }
+        else e.classList.add(c); } } catch {} }));
+      const ch = await endObs(); await holdPinned(); addState('header-scroll-class', diffAll(rest, await capture()), ch); await revert(ch);
+      await page.evaluate(() => { for (const [e, q, v] of (window.__hsWas || []).reverse()) if (v) e.style.setProperty(q, v); else e.style.removeProperty(q); window.__hsWas = null; });
+    }
+
+    // And one that is pinned with other class names once the page has gone past it (capture.mjs scrollDirection, hold).
+    const heldBars = () => [...document.querySelectorAll('[data-pv-dir]')].map((e) => { try { return [e, JSON.parse(e.getAttribute('data-pv-dir')).hold]; } catch { return [e]; } }).filter(([, h]) => h && ((h.on || []).length || (h.off || []).length));
+    if (await page.evaluate(`(${heldBars})().length`)) {
+      await startObs();
+      await page.evaluate(`(${heldBars})().forEach(([e, h]) => { e.classList.remove(...(h.off || [])); e.classList.add(...(h.on || [])); })`);
+      const ch = await endObs(); await holdPinned(); addState('header-held-class', diffAll(rest, await capture()), ch); await revert(ch);
+    }
+
+    // Galleries, carousels and slideshows: our player (build.mjs GALLERY_SCRIPT) replays the steps the capture recorded by
+    // changing classes and attributes, so what each step looks like has to be in our stylesheet, for the slide and for
+    // everything inside it (a fading slideshow marks the slide current and the picture inside it turns visible;
+    // 2026-11-14, ela house: every picture after the first stayed blank). Each step that differs is shown once and
+    // written as rules keyed on the whole of what changes on an element across all steps (every toggling class and
+    // attribute, present or absent), so one step's look never leaks into another.
+    const gals = await page.evaluate(() => [...document.querySelectorAll('[data-pv-gal]')].map((g) => {
+      let c; try { c = JSON.parse(g.getAttribute('data-pv-gal')); } catch { return []; }
+      const s = c.steps || []; if (!g.__pvShow || s.length < 2) return [];
+      const sig = (st) => st.map((x) => x[0] + '\u0001' + (x[2] || '')).join('\u0002');
+      const seen = new Set([sig(s[0])]), list = [];
+      s.forEach((st, i) => { const k = sig(st); if (i && !seen.has(k)) { seen.add(k); list.push(i); } });
+      return list.slice(0, 40);
+    }));
     const show = (gi, i) => page.evaluate(([gi, i]) => document.querySelectorAll('[data-pv-gal]')[gi].__pvShow(i), [gi, i]);
     const toks = (c) => new Set((c || '').split(/\s+/).filter(Boolean));
     // Going back to the opening look is watched too, and undone with the step: the player's opening look can differ

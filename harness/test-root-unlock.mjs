@@ -32,6 +32,19 @@ try {
   assert.ok(!/hidden|clip/.test(await p.evaluate(() => getComputedStyle(document.documentElement).overflowY)), 'html scrolls');
   await p.evaluate(() => scrollTo(0, 700)); assert.equal(await p.evaluate(() => scrollY), 700);
 
+  // A stylesheet an add-on puts in as its cart opens (My Cure Store) goes; one that locks nothing stays, and with the
+  // rule off all is as before.
+  for (const off of [false, true]) {
+    await p.setContent(page('site'));
+    await p.evaluate((off) => { window.__pvNoStyleUnlock = off; }, off);
+    await p.evaluate(noteRest);
+    await p.evaluate(() => { for (const [id, t] of [['cart-lock', '@media (min-width:1px){html{overflow:hidden!important;touch-action:none!important}} body#cart{overflow:hidden}'], ['cart-look', '.cart{color:red} .html-box{overflow:hidden}']]) { const s = document.createElement('style'); s.id = id; s.textContent = t; document.body.appendChild(s); } });
+    const nodes = await p.evaluate(() => document.body.childNodes.length);
+    assert.equal(await p.evaluate(unlockRoot), off ? 0 : 1);
+    assert.equal((await st(p)).h, off ? 'hidden' : 'visible', off ? 'rule off: still locked' : 'the page scrolls again');
+    assert.deepEqual(await p.evaluate(() => [!!document.getElementById('cart-lock'), !!document.getElementById('cart-look'), document.body.childNodes.length]), [off, true, nodes - (off ? 0 : 1)]);
+  }
+
   // Arrived locked: left as it was.
   await p.setContent(page('intro'));
   await p.evaluate(noteRest);

@@ -3431,6 +3431,7 @@ export function noteRest() {
   const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed'; };
   // The page as it arrived, before anything was opened (unlockRoot).
   window.__pvRootRest = { locked: rootLocked(), h: [document.documentElement.getAttribute('class'), document.documentElement.getAttribute('style')], b: [document.body.getAttribute('class'), document.body.getAttribute('style')] };
+  if (!window.__pvNoStyleUnlock) window.__pvRootRest.sheets = new WeakSet(document.querySelectorAll('style,link[rel~="stylesheet"]'));
   // And how each part that reads as a slideshow's arrow stands on arrival (putArrowsRest): whether it shows, and the
   // display written on it.
   for (const b of document.querySelectorAll('[role="button"][aria-label],button[aria-label],a[aria-label]')) {
@@ -3474,11 +3475,25 @@ export function unlockRoot() {
       if (v) undo.push([() => e.style.removeProperty(p), () => e.style.setProperty(p, v, pr)]);
     }
   }
+  // Or a stylesheet added since that locks the root: a cart add-on (Candy Rack) writes <style>html{overflow:hidden
+  // !important}</style> for phones as its cart opens, and My Cure Store's phone copy could not be scrolled at all
+  // (Shopify working set, 2026-12-28). Only one with a rule for <html> or <body> itself that stops scrolling.
+  // Other platforms. PRESERVE_OFF=styleUnlock
+  const locks = (rules) => [...rules].some((x) => (x.style ? /(^|[\s,>])(html|body|:root)([#.:\[][^\s,>]*)?\s*(,|$)/i.test(x.selectorText || '') && (/hidden|clip/.test(x.style.overflow + ' ' + x.style.overflowY) || x.style.position === 'fixed') : !!x.cssRules && locks(x.cssRules)));
+  if (r.sheets) for (const e of document.querySelectorAll('style,link[rel~="stylesheet"]')) {
+    if (r.sheets.has(e) || !e.parentNode || !e.sheet || e.sheet.disabled) continue;
+    try { if (!locks(e.sheet.cssRules)) continue; } catch { continue; }
+    const par = e.parentNode, mark = document.createComment(''); par.insertBefore(mark, e);
+    undo.push([() => e.remove(), () => par.insertBefore(e, mark)]);
+    (window.__pvUnlockMarks ||= []).push(mark);
+  }
   // All off; if that frees the page, put back each one that doesn't lock it again.
+  const done = () => { for (const m of window.__pvUnlockMarks || []) m.remove(); window.__pvUnlockMarks = null; };
   for (const [off] of undo) off();
-  if (rootLocked()) { for (const [, on] of undo) on(); return 0; }
+  if (rootLocked()) { for (const [, on] of undo) on(); done(); return 0; }
   let n = 0;
   for (const [off, on] of undo) { on(); if (rootLocked()) { off(); n++; } }
+  done();
   return n;
 }
 // A gallery's arrow that showed when the gallery was recorded and is hidden at the end by a "display: none" written
@@ -8015,6 +8030,7 @@ export async function capture(url, outDir) {
     // out of view again, so every later step measures the page as a visitor first finds it (load-more.mjs).
     if (otherPlatform() && !ruleOff('loadMore')) { const lm = await loadMore(page); if (lm && (lm.error || lm.length)) { (info.loadMore ||= {})[prof] = lm; await sleep(500); } }
     { const n = await noteRowPlaces(page); if (n) (info.rowPlaces ||= {})[prof] = { noted: n }; }
+    if (!otherPlatform() || ruleOff('styleUnlock')) await page.evaluate(() => { window.__pvNoStyleUnlock = true; }).catch(() => {});
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (otherPlatform() && !ruleOff('currentFirst')) await page.evaluate(noteCurrent).catch(() => {});
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});

@@ -59,6 +59,24 @@ for (const off of [false, true]) {
   if (off) assert.notDeepEqual(at, [-300, -600], 'the rule off: a press goes to the wrong place, as before'); else assert.deepEqual(at, [-300, -600], 'each press moves the row on by one card');
 }
 delete process.env.PRESERVE_OFF; await browser.close();
+// The look of a top bar pinned with other class names (data-pv-dir "hold") is such a look too: the bar is lower then, and
+// it changes to a second logo whose picture the page has not asked for yet. The page keeps its place, and the logo is
+// measured at its picture's own shape, not at its width and height attributes (Lobie, 2026-12-28).
+const pinPage = `<!doctype html><html style="--nav-height: 104px" data-pv-mvars='[{"n":"--nav-height","o":"r","t":"e","ids":[1]}]'><head><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0}header{position:relative;z-index:2;height:104px}header.slim{height:auto;background:#c33}header img{display:none;width:80px;height:auto}header.slim img{display:block}main{margin-top:calc(-1 * var(--nav-height));height:2500px;background:#246}</style></head><body>
+<header data-pv-mv="1" data-pv-dir="${JSON.stringify({ hold: { on: ['slim'], off: [], y: 50 } }).replace(/"/g, '&quot;')}"><img src="a/l.svg" width="80" height="170" loading="lazy" alt=""></header><main>Words</main>${MEASURED_VARS_SCRIPT}</body></html>`;
+const pin = async (off) => {
+  if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pvstepp-')); fs.mkdirSync(path.join(stage, 'a'));
+  fs.writeFileSync(path.join(stage, 'a', 'l.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="24" viewBox="0 0 80 24"><rect width="80" height="24"/></svg>');
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), pinPage);
+  await ownCss(stage);
+  return (fs.readFileSync(path.join(stage, 'desktop.html'), 'utf8').match(/[^{}]*\.slim[^{}]*\{[^}]*\}/g) || []).join('\n');
+};
+const [held, loose] = [await pin(), await pin('pinnedVarsHeld')];
+delete process.env.PRESERVE_OFF;
+assert.ok(/background/.test(held) && !/margin-top/.test(held), 'the pinned bar changes and the page stays where it is: ' + held);
+assert.ok(/margin-top:-\d/.test(loose), 'the rule off: the page moves with the bar, as before: ' + loose);
 const { asStepVar } = await import('./own-css.mjs');
 assert.equal(asStepVar('translate(-33.33333333%)', [['g', '--pos', '-33.33333333333333%'], ['g', '--h', '467px']]), 'translate(var(--pos))');
 assert.equal(asStepVar('0px 467px', [['g', '--a', '467px'], ['g', '--b', '467px']]), '0px 467px', 'two variables hold it: left as it is');
