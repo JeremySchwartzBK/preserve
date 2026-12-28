@@ -12,7 +12,7 @@ import { slottedHelper, PROFILES, launch, sleep, nudgeSize, phoneRootClip, unhol
 import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES, markStreamVideos, streamsSeen, streamVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
-import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED, hoverMarksOff } from './interact.mjs';
+import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED, hoverMarksOff, noteCurrent } from './interact.mjs';
 import { recordHoverScrub } from './hover-scrub.mjs';
 import { recordCompareDrag } from './compare-drag.mjs';
 import { recordRowDots } from './row-dots.mjs';
@@ -6449,17 +6449,30 @@ export async function shadowStills(page, outDir, prof, info) {
     // One that stands wholly off to the side of the window after being brought into view (a slide waiting its turn in
     // a row that glides) cannot be photographed where it is; it is not waited for.
     const vp0 = page.viewportSize(), aside = onTheMove && box && vp0 && (box.x + box.width <= 0 || box.x >= vp0.width);
-    let ok = box && !aside && await el.screenshot({ path: path.join(outDir, 'stills', file), timeout: onTheMove ? 5000 : 15000 }).then(() => true, () => false);
+    // The part alone, on nothing: what it leaves clear stays clear in the picture, and the page behind it in the copy
+    // shows through. Sharge's moving logo was photographed with the white bar behind it, and in the phone menu, which
+    // is grey, the logo stood on a white box (Shopify working set, 2026-12-28). A pinned block keeps its photo as it
+    // was. PRESERVE_OFF=stillsClear
+    const clear = otherPlatform() && !ruleOff('stillsClear') && await el.evaluate((e) => {
+      if (e.hasAttribute('data-preserve-pin-still') || getComputedStyle(e).visibility !== 'visible') return false;
+      const s = document.createElement('style'); s.id = 'pv-still-clear';
+      s.textContent = 'html,body{background:transparent!important}body,body *{transition:none!important}body *{visibility:hidden!important}[data-pv-clear],[data-pv-clear] *{visibility:inherit!important}[data-pv-clear]{visibility:visible!important}';
+      for (const x of e.querySelectorAll('*')) if (getComputedStyle(x).visibility !== 'visible') return false;
+      e.setAttribute('data-pv-clear', ''); document.head.appendChild(s); return true;
+    }).catch(() => false);
+    const omitBackground = !!clear;
+    let ok = box && !aside && await el.screenshot({ path: path.join(outDir, 'stills', file), omitBackground, timeout: onTheMove ? 5000 : 15000 }).then(() => true, () => false);
     // As it stands in the window, at a moment when all of it is inside.
     for (let t = 0; onTheMove && box && !aside && !ok && t < 6; t++) {
       const b2 = await el.boundingBox().catch(() => null), vp = page.viewportSize();
       if (b2 && vp && b2.width >= 8 && b2.height >= 8 && b2.x >= 0 && b2.y >= 0 && b2.x + b2.width <= vp.width + 0.5 && b2.y + b2.height <= vp.height + 0.5) {
-        ok = await page.screenshot({ path: path.join(outDir, 'stills', file), clip: { x: b2.x, y: b2.y, width: Math.min(b2.width, vp.width - b2.x), height: Math.min(b2.height, vp.height - b2.y) }, timeout: 8000 }).then(() => true, () => false);
+        ok = await page.screenshot({ path: path.join(outDir, 'stills', file), clip: { x: b2.x, y: b2.y, width: Math.min(b2.width, vp.width - b2.x), height: Math.min(b2.height, vp.height - b2.y) }, omitBackground, timeout: 8000 }).then(() => true, () => false);
         if (ok) { box.width = b2.width; box.height = b2.height; (info.shadowStillsMoving ||= []).push(file); }
         break;
       }
       await sleep(350);
     }
+    if (clear) await page.evaluate(() => { document.getElementById('pv-still-clear')?.remove(); for (const e of document.querySelectorAll('[data-pv-clear]')) e.removeAttribute('data-pv-clear'); }).catch(() => {});
     await page.evaluate(() => { for (const e of [...document.querySelectorAll('[data-preserve-hid]'), ...(window.__pvShadowHid || [])]) { const [v, pr] = e.getAttribute('data-preserve-hid').split('|'); if (v) e.style.setProperty('opacity', v, pr); else e.style.removeProperty('opacity'); e.removeAttribute('data-preserve-hid'); } window.__pvShadowHid = []; });
     await el.evaluate((e, [f, miss]) => { if (f) e.setAttribute('data-preserve-still', f); else { e.removeAttribute('data-preserve-still'); if (miss) e.setAttribute('data-pv-still-miss', '1'); } }, [ok ? file : null, onTheMove]);
     if (ok) info.shadowStills[file] = { tag: await el.evaluate((e) => e.tagName.toLowerCase()), w: Math.round(box.width), h: Math.round(box.height) };
@@ -7950,6 +7963,7 @@ export async function capture(url, outDir) {
     if (otherPlatform() && !ruleOff('loadMore')) { const lm = await loadMore(page); if (lm && (lm.error || lm.length)) { (info.loadMore ||= {})[prof] = lm; await sleep(500); } }
     { const n = await noteRowPlaces(page); if (n) (info.rowPlaces ||= {})[prof] = { noted: n }; }
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
+    if (otherPlatform() && !ruleOff('currentFirst')) await page.evaluate(noteCurrent).catch(() => {});
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
     if (!ruleOff('timedParts')) await page.evaluate(timedPartsArm, TP_SKIP).catch(() => {});
     if (otherPlatform() && !ruleOff('selfSteppingRows')) await page.evaluate(SELF_ROWS_ARM).catch(() => {});

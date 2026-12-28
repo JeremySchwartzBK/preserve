@@ -212,6 +212,8 @@ function changedIn(a, b, c, box) {
 // at the end, with the pointer on nothing, one that is otherwise as it was (same classes, same state) has a leftover
 // style put back. One whose style moves by itself, before or after, is left alone. PRESERVE_OFF=controlsAtRest
 const noteRest = (page) => page.evaluate(async () => {
+  // The part that stood open as the page opened stands open again before the presses begin (noteCurrent, below).
+  for (const [p, r] of window.__pvCur0 || []) if (p.isConnected && p.children.length === r.length && r.every(([e, , c]) => e.parentElement === p && e.getAttribute('class') === c)) for (const [e, v] of r) if (e.getAttribute('aria-current') !== v) { if (v == null) e.removeAttribute('aria-current'); else e.setAttribute('aria-current', v); }
   const inside = (c) => [c, ...c.querySelectorAll('*')].slice(0, 40).filter((e) => !e.closest('[data-pv-gi],[data-pv-scroll],[data-pv-gal-pick]'));
   const state = (c) => ['class', 'disabled', 'aria-selected', 'aria-expanded', 'aria-pressed', 'aria-current'].map((a) => c.getAttribute(a)).join('|');
   const at = () => new Map([...document.querySelectorAll('[data-preserve-ic]')].slice(0, 80).map((c) => [c, { s: state(c), in: inside(c).map((e) => [e, e.getAttribute('style')]) }]));
@@ -224,6 +226,21 @@ const noteRest = (page) => page.evaluate(async () => {
   window.__pvNums = [...document.querySelectorAll('input[type=number],input[name=quantity],input[name="updates[]"]')].slice(0, 60).map((e) => [e, e.value]);
   window.__pvAtRest = { at: one, state, rows: rows.filter((r) => r.every(([e, v, c]) => e.getAttribute('aria-current') === v && e.getAttribute('class') === c)) };
 }).catch(() => {});
+// Which of several parts side by side stands open as the page opens, noted before the first pointer move. By the time
+// the presses began, Sharge's four panels had been left with the fourth open by a step before them, and that was
+// taken for the resting one: the copy opened on it, or on none, where the site opens on the first (2026-12-28). Only
+// where the open part itself is the larger, so a tab whose panel stands elsewhere is not turned without its panel.
+// PRESERVE_OFF=currentFirst
+export function noteCurrent() {
+  const out = [];
+  for (const e of document.querySelectorAll('[aria-current="true"]')) {
+    const p = e.parentElement; if (out.length >= 40 || !p || p.children.length < 2 || p.children.length > 12 || e.closest('a') || out.some((o) => o[0] === p)) continue;
+    const kids = [...p.children], me = e.getBoundingClientRect(); if (kids.filter((k) => k.getAttribute('aria-current') === 'true').length !== 1) continue;
+    if (!kids.every((k) => { const r = k.getBoundingClientRect(); return k === e || me.height > r.height + 8 || me.width > r.width + 8; })) continue;
+    out.push([p, kids.map((k) => [k, k.getAttribute('aria-current'), k.getAttribute('class')])]);
+  }
+  window.__pvCur0 = out; return out.length;
+}
 // A number a press of ours changed goes back to what it was, told to the page as a visitor's typing is, so what the
 // store writes from it goes back too: "+" beside the quantity was pressed, rightly not kept, and United Boxing's copy
 // said "Add to cart, $350.00" for a $175.00 bag (Shopify held-back run 2, 2026-12-27). PRESERVE_OFF=numbersBack
