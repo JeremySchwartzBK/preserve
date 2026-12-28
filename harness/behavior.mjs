@@ -488,17 +488,21 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       // Games' bar takes hold 810 px down and the first look is at 720, so the live page read as having none and the
       // copy, whose bar left with the page, passed, 2026-12-27. PRESERVE_OFF=topBarLate)
       const late = !ruleOff('topBarLate');
-      const bar = (all = false) => page.evaluate((all) => {
+      const bar = (all = false) => page.evaluate(([all, empty]) => {
         let best = null;
         for (const e of document.querySelectorAll(all ? 'body *' : '[data-pv-pinned]')) {
           const p = getComputedStyle(e).position; if (p !== 'fixed' && p !== 'sticky') continue;
           const r = e.getBoundingClientRect(), s = getComputedStyle(e);
           if (r.top > 4 || r.bottom < 20 || r.width < innerWidth * 0.6 || r.height < 20 || r.height > innerHeight * 0.4) continue;
           if (s.visibility === 'hidden' || +s.opacity < 0.5 || s.pointerEvents === 'none') continue;
+          // (A holder left standing with everything in it gone from the window is no bar: Glacier's theme pins the holder
+          // and slides the header out of it, so the live page read as holding its bar all the way down and the copy, whose
+          // header never left, passed, 2026-12-28. PRESERVE_OFF=topBarEmpty)
+          if (empty) { const parts = [...e.querySelectorAll('a,button,img,svg,input,summary')].map((x) => x.getBoundingClientRect()).filter((b) => b.width > 4 && b.height > 4); if (parts.length && !parts.some((b) => b.bottom > 6 && b.top < innerHeight && b.right > 0 && b.left < innerWidth)) continue; }
           if (!best || r.height > best[1]) best = [e, r.height];
         }
         return best ? { h: Math.round(best[1]), at: window.__preserveAnchor ? window.__preserveAnchor(best[0]) : null } : null;
-      }, all).catch(() => null);
+      }, [all, !ruleOff('topBarEmpty')]).catch(() => null);
       const b1 = await bar();
       await page.evaluate(() => scrollTo({ top: Math.round(innerHeight * 1.8), behavior: 'instant' })); await sleep(400);
       const b2 = await bar(late); let b3 = null;
