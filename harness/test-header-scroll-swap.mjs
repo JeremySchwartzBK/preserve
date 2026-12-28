@@ -23,5 +23,15 @@ try {
   assert.deepEqual(await look(0), ['nav dark', 'rgb(255, 255, 255)'], 'top of the page: as it arrived');
   assert.deepEqual(await look(300), ['nav light', 'rgb(0, 0, 0)'], 'scrolled: the old class gone, the new one on');
   assert.deepEqual(await look(20), ['nav dark', 'rgb(255, 255, 255)'], 'back near the top: as it was');
+  // The part with the header's name is the phone's, not drawn here; the drawn bar swaps "is-absolute" for "bar" far
+  // down and gets it back last (Bezier Games, a Shopify theme, 2026-12-27).
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const links = '<a href="/">Home</a><a href="/a">Shop</a><a href="/b">Blog</a>';
+  const two = `<!doctype html><html><head><style>body{margin:0;height:4000px}#header{display:none}.header{position:absolute;top:0;left:0;right:0;height:120px}.header.bar{position:fixed}</style></head><body><div id="header">${links}</div><div class="header is-absolute big">${links}</div>
+<script>addEventListener('scroll',function(){var h=document.querySelector('.header'),d=scrollY>800;if(d===h.classList.contains('bar'))return;h.classList.toggle('bar',d);if(d)h.classList.remove('is-absolute');else h.classList.add('is-absolute')})</script></body></html>`;
+  for (const [off, want] of [['', ['!is-absolute@801', 'bar@801']], ['headerDrawnOne', []], ['headerAnyOrder', []]]) {
+    process.env.PRESERVE_OFF = off; await p.setContent(two);
+    assert.deepEqual([...((await headerScroll(p)).marks || [])].sort(), want, `drawn header, off: ${off}`);
+  }
   console.log('header scroll swap: ok');
 } finally { await b.close(); }

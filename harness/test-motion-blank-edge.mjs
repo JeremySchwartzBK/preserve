@@ -23,5 +23,17 @@ try {
   const live = await probeMotion(browser, at('live'), 'desktop'), copy = await probeMotion(browser, at('copy'), 'desktop', { isCopy: true });
   const empty = Object.keys(live.__shown).filter((k) => live.__shown[k] && copy.__shown[k] === false).map((k) => live.__shownAt[k]);
   assert.ok(empty.length >= 1 && empty.every((a) => Math.abs(a.pageY - 2200) < 350 && a.x < 0.25), 'only the part that is gone reads as blank: ' + JSON.stringify(empty));
+  // A line one pixel thick that stands a pixel or two lower in the copy has not gone (United Boxing's footer arrows,
+  // 2026-12-27). The live line is put where the check's reading meets it. PRESERVE_OFF=thinLinesRead
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const thin = (y) => `<!doctype html><style>body{margin:0;height:900px}i{position:absolute;left:0;width:100%;height:1px;background:#000}</style><i style="top:${y}px"></i>`;
+  for (let y = 0; y < 5; y++) { fs.mkdirSync(path.join(root, 'thin' + y)); fs.writeFileSync(path.join(root, 'thin' + y, 'desktop.html'), thin(450 + y)); }
+  const look = (y, isCopy) => probeMotion(browser, at('thin' + y), 'desktop', { isCopy });
+  const lives = await Promise.all([0, 1, 2].map((y) => look(y, false))), y0 = lives.findIndex((m) => Object.values(m.__shown).some(Boolean));
+  assert.ok(y0 >= 0, 'the line is met at one of three places');
+  const gone = (c) => Object.keys(lives[y0].__shown).filter((k) => lives[y0].__shown[k] && c.__shown[k] === false).length;
+  assert.deepEqual((await Promise.all([1, 2].map((d) => look(y0 + d, true)))).map(gone), [0, 0], 'the thin line is found again a pixel or two lower');
+  process.env.PRESERVE_OFF = 'thinLinesRead';
+  assert.ok((await Promise.all([1, 2].map((d) => look(y0 + d, true)))).some((c) => gone(c) > 0), 'rule off: it reads as gone, as before');
 } finally { await browser.close(); srv.close(); fs.rmSync(root, { recursive: true, force: true }); }
 console.log('ok: a missing part reads as blank, words reaching into a cell do not');

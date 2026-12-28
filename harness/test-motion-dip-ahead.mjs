@@ -19,6 +19,13 @@ const page = (opens) => `<!doctype html><meta charset="utf-8"><style>body{margin
 <section><div id="head">Welcome</div></section><section><div id="tab">Mens Womens</div></section><section>More</section><section>End</section>
 <script>new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting)e.target.classList.add('on')})}).observe(document.getElementById('tab'))</script>`;
 for (const [n, o] of [['opens', 1], ['plain', 0]]) { fs.mkdirSync(path.join(root, n)); fs.writeFileSync(path.join(root, n, 'desktop.html'), page(o)); }
+// A footer that rises with the scroll, on a page that grows 30 px while it is looked at (Sharge, 2026-12-27): it follows
+// the scroll, it does not come in, and where the longer page put it says nothing about that.
+fs.mkdirSync(path.join(root, 'rises'));
+fs.writeFileSync(path.join(root, 'rises', 'desktop.html'), `<!doctype html><meta charset="utf-8"><style>body{margin:0;font:24px sans-serif}section{height:900px}footer{height:350px;background:#225;color:#fff}</style>
+<div id="bar" style="height:0"></div><section>One</section><section>Two</section><footer id="f">Contact us</footer>
+<script>var f=document.getElementById('f'),n=0;function put(){var left=document.documentElement.scrollHeight-innerHeight-scrollY;f.style.transform='translateY('+(-Math.min(170,Math.max(0,left-20)))+'px)'}
+addEventListener('scroll',put,{passive:true});put();setInterval(function(){if(scrollY>1000)document.getElementById('bar').style.height=(n+=30)+'px'},700)</script>`);
 const srv = await serve(root), browser = await launch();
 try {
   const at = (p) => `http://127.0.0.1:${srv.address().port}/${p}/desktop`;
@@ -30,6 +37,13 @@ try {
   process.env.PRESERVE_OFF = 'dipKeepsAhead';
   const old = await probeMotion(browser, at('opens'), 'desktop');
   assert.equal(below(old), 0, 'rule off: the detour spends it, as before: ' + JSON.stringify(old.__entrances));
+  delete process.env.PRESERVE_OFF;
+  const foot = (m) => Object.values(m.__entrances || {}).filter((e) => /contact/i.test(e.at?.label || '') || (e.at?.pageY || 0) > 1750).length;
+  const rises = await probeMotion(browser, at('rises'), 'desktop');
+  assert.equal(foot(rises), 0, 'a footer that follows the scroll has not come in: ' + JSON.stringify(rises.__entrances));
+  process.env.PRESERVE_OFF = 'linkedByShift';
+  const was = await probeMotion(browser, at('rises'), 'desktop');
+  assert.ok(foot(was) > 0, 'rule off: the growing page makes it read as sliding in: ' + JSON.stringify(was.__entrances));
   console.log('motion dip ahead: ok');
 } finally { await browser.close(); srv.close(); }
 process.exit(0);

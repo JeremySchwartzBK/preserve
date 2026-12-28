@@ -86,6 +86,10 @@ calls.length = 0;
 
 // Everything fixed: the copy no longer fails on them.
 keeps.add('b2');
+// A refinement: a block the person pinned had its own fix step and gets no try here; the rest do.
+{ const all = pickSpots(verdict()), b = all.find(([, sp]) => sp?.blockId)[1].blockId, rest = pickSpots(verdict(), 10, [b, null]);
+  assert.ok(all.some(([, sp]) => sp?.blockId === b) && !rest.some(([, sp]) => sp?.blockId === b), 'the pinned block is left out');
+  assert.equal(rest.length, all.filter(([, sp]) => sp?.blockId !== b).length, 'everything else still gets its try'); }
 { const v3 = await autoFix({ result: 'fail', notes: [], reasons: verdict().reasons.slice(0, 2) }, { liveUrl: 'x', copyDir: 'x', dir: '/tmp/x', fixer, force: true });
   assert.equal(v3.reasons.length, 0); assert.equal(v3.result, 'pass'); }
 

@@ -35,6 +35,30 @@ const css = saved.states[0].css;
 assert.ok(!css.includes('pv-ext'), 'no marker left');
 assert.ok(/@media screen\{[^]*\.book\{background:rgb\(255,181,171\)/.test(css), 'the other site\'s stylesheet is in the saved frame, under its media: ' + css.slice(0, 300));
 assert.ok(!css.includes('img/logo.png'), 'its relative addresses were resolved (then saved or dropped), never left relative');
+// A frame with no address that the page's own code wrote into (a shop add-on draws its products in one) is saved
+// too; one it left empty is not. PRESERVE_OFF=framesWritten: neither is, as before.
+{
+  const PAGE2 = `<body style="margin:0"><iframe id="shop" width="300" height="200"></iframe><iframe id="empty" width="300" height="50"></iframe>
+<script>var d=document.getElementById('shop').contentDocument;d.open();d.write('<style>.p{color:rgb(1,2,3)}</style><div class="p">Unisex T-Shirt $25.00</div>');d.close();</script></body>`;
+  const run = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const o2 = fs.mkdtempSync(path.join(os.tmpdir(), 'frwr-')); fs.mkdirSync(path.join(o2, 'frames'), { recursive: true }); fs.mkdirSync(path.join(o2, 'raw'), { recursive: true });
+    const c2 = await b.newContext({ viewport: { width: 800, height: 600 } });
+    await c2.route('**/*', (rt) => (rt.request().url().startsWith('https://shop.test/') ? rt.fulfill({ contentType: 'text/html', body: PAGE2 }) : rt.abort()));
+    const p2 = await c2.newPage(); await p2.goto('https://shop.test/'); await p2.waitForTimeout(300);
+    const i2 = {}; const k = await saveFrames(p2, o2, 'desktop', i2, {}, c2.request);
+    const marked = await p2.evaluate(() => [...document.querySelectorAll('iframe')].map((f) => f.getAttribute('data-preserve-frame')));
+    const st = k ? JSON.parse(fs.readFileSync(path.join(o2, 'frames', 'desktop-0.json'), 'utf8')) : null;
+    delete process.env.PRESERVE_OFF; await c2.close(); fs.rmSync(o2, { recursive: true, force: true });
+    return { k, marked, st };
+  };
+  const on = await run();
+  assert.equal(on.k, 1, 'the written frame is saved, the empty one is not');
+  assert.deepEqual(on.marked, ['desktop-0', null], 'and marked on the page');
+  assert.ok(/Unisex T-Shirt/.test(on.st.states[0].body) && /rgb\(1, ?2, ?3\)/.test(on.st.states[0].css), 'with its words and its styles: ' + JSON.stringify(on.st.states[0]).slice(0, 300));
+  const off = await run('framesWritten');
+  assert.equal(off.k, 0, 'with the rule off it is left, as before');
+}
 await b.close();
 fs.rmSync(out, { recursive: true, force: true });
 console.log('frame ext css: ok');

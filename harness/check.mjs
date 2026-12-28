@@ -6,7 +6,7 @@ import { PNG } from 'pngjs';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
 import { ruleOff } from './rules.mjs';
-import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, DRIFT_STRIP_RECTS, OVERLAY_HIDE_CSS, hideOverlays, copyOnly, otherPlatform, VIDEO_AREAS, gotoSteady } from './lib.mjs';
+import { PROFILES, launch, sleep, OVERLAY_SELECTORS, NEXT_SEL, PREV_SEL, GALLERY_SEL, fullPageShot, ANIMATED_IMAGE_BLOCKS, ANIMATED_IMAGE_RECTS, ENDLESS_MOTION_RECTS, DRIFT_STRIP_RECTS, OVERLAY_HIDE_CSS, hideOverlays, markPromos, copyOnly, otherPlatform, VIDEO_AREAS, gotoSteady } from './lib.mjs';
 import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
 
@@ -265,7 +265,12 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
       }
       r.blankSlides = await blank(g.i);
       if (h0 != null && !still) r.autoplay = true;
-      for (let t = 0; t < WATCH_MS && h0 != null && still; t += 500) {
+      // A slideshow of ours in the copy is watched for as long as its own longest hold, up to 20 s: Lucid Motors' hero
+      // shows each slide 15 s, live as in the copy; the live look caught a turn, the copy's seven seconds fell inside
+      // one hold, and the copy was held as not playing by itself (custom-built sites, round 12, 2026-12-27).
+      // PRESERVE_OFF=galWatchLongest
+      const longest = isCopy && !ruleOff('galWatchLongest') ? await page.evaluate((i) => { const e = document.querySelector(`[data-pv-g="${i}"]`); const q = e && (e.closest('[data-pv-gal]') || e.querySelector('[data-pv-gal]')); if (!q) return 0; try { const c = JSON.parse(q.getAttribute('data-pv-gal')); return c.auto ? Math.max(c.auto, ...(Array.isArray(c.dt) ? c.dt : [])) : 0; } catch { return 0; } }, g.i).catch(() => 0) : 0;
+      for (let t = 0; t < Math.max(WATCH_MS, Math.min(20000, longest + 1500)) && h0 != null && still; t += 500) {
         await sleep(500);
         const h1 = await state(g.i);
         if (h1 != null && h1 !== h0) { r.autoplay = true; break; }
@@ -393,6 +398,48 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
 // watched, and every screen is cut into cells (a quarter of the width by a third of the
 // height, at fixed places down the page, so the live page and the copy name the same cell the same way).
 const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_ALT_MS = 370, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
+// Which of these cells of the first screen hold a part that comes in as the page opens, seen from inside the page frame
+// by frame. The looks above are taken from outside, and a copy that opens within a second of being asked for can be done
+// before the first one: Kidznbaby's opening words fade in over half a second exactly as on the live page, all four looks
+// at the copy on a busy machine came after that, and they were held as an entrance lost (Shopify, 2026-12-27). A part
+// counts that was seen part way as well as at both ends: one that appears in one instant has not come in.
+export async function opensInView(browser, url, profileName, keys, { ms = 7000 } = {}) {
+  // (And parts at the foot of the first screen, watched the same way over the first few turns of the wheel: Ecostrong's
+  // product row starts just under the window on the live page and, with the announcement bar left out, just inside it in
+  // the copy, so it had come in there before the first look down the page, and was held as an entrance lost though it
+  // slides in on the first turn on both, 2026-12-28. PRESERVE_OFF=entranceEdge)
+  const edge = ruleOff('entranceEdge') ? 0 : 3;
+  const top = keys.filter((k) => +(/^in:(\d+):/.exec(k) || [0, 99])[1] < MOTION_ROWS + edge), out = new Set(); if (!top.length) return out;
+  const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true });
+  try {
+    await ctx.addInitScript(() => {
+      const M = window.__pvOpens = new Map();
+      const frame = () => {
+        if (document.body) { let n = 0; for (const e of document.body.getElementsByTagName('*')) {
+          if (++n > 6000) break; const s = getComputedStyle(e), o = +s.opacity, t = s.transform, m = M.get(e);
+          if (!m) { if (o < 0.95 || t !== 'none') M.set(e, { o0: o, t0: t, part: false, ts: new Set([t]) }); continue; }
+          if (o > m.o0 + 0.05 && o < 0.95) m.part = true; if (m.ts.size < 12) m.ts.add(t); } }
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    const page = await ctx.newPage();
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(ms);
+    const read = () => page.evaluate(([rows, cols]) => {
+      const ch = Math.round(innerHeight / rows), cw = innerWidth / cols, out = [];
+      for (const [e, m] of window.__pvOpens || []) {
+        if (!e.isConnected) continue; const b = e.getBoundingClientRect(), s = getComputedStyle(e); if (b.width * b.height < 150 || s.visibility === 'hidden' || +s.opacity < 0.95) continue;
+        if (!((m.o0 < 0.6 && m.part) || (m.ts.size >= 4 && s.transform !== m.t0))) continue;
+        out.push([Math.floor((b.top + scrollY + b.height / 2) / ch), Math.min(cols - 1, Math.max(0, Math.floor((b.left + b.width / 2) / cw))), b.top + scrollY < innerHeight * 1.35 && b.top + scrollY > innerHeight * 0.8 ? 1 : 0, Math.floor((b.top + scrollY) / ch), Math.floor((b.bottom + scrollY) / ch)]);
+      }
+      return out;
+    }, [MOTION_ROWS, MOTION_COLS]).catch(() => []);
+    const cells = await read();
+    if (top.some((k) => +k.split(':')[1] >= MOTION_ROWS)) { for (let n = 0; n < 4; n++) { if (page.viewportSize().width > 700) { await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2); await page.mouse.wheel(0, 120); } else await page.evaluate(() => scrollBy({ top: 120, behavior: 'instant' })); await sleep(300); } await sleep(1500); cells.push(...(await read()).filter((x) => x[2])); }
+    for (const k of top) { const [, r, c] = k.split(':').map(Number); if (r < MOTION_ROWS ? cells.some(([y, x]) => Math.abs(y - r) <= 1 && Math.abs(x - c) <= 1) : cells.some(([, x, atEdge, y0, y1]) => atEdge && y0 <= r && y1 >= r && Math.abs(x - c) <= 1)) out.add(k); }
+  } finally { await ctx.close().catch(() => {}); }
+  return out;
+}
 // focus: block ids (the person's pins) watched wherever they are on the page, not only within the first screens: on
 // Xanadu the undulating pictures a person pinned sat far below them, so this never looked at them (2026-11-27).
 // Does what sits in these cells of the page (the "in:<row>:<column>" keys the entrance check hands out) change by
@@ -491,9 +538,9 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // moment the picture arrived, since it is passed over while loading, and two Instagram tiles read as "drawn
         // in": Little Cup Coffee, Shopify working set, 2026-12-23. PRESERVE_OFF=replacedNoEdge)
         const noEdge = replaced && /^(IMG|VIDEO|IFRAME|CANVAS)$/.test(e.tagName);
-        let pa = '', paStill = true; for (const ps of noEdge ? [] : ['::before', '::after']) { const q = getComputedStyle(e, ps);
+        let pa = '', paStill = true, paWait = false; for (const ps of noEdge ? [] : ['::before', '::after']) { const q = getComputedStyle(e, ps);
           // (Nor one that turns for ever, whatever its size: a loader's spinner.)
-          if (frame && (loading || parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16 || (q.animationName && q.animationName !== 'none' && q.animationIterationCount === 'infinite'))) continue;
+          if (frame && (loading || parseFloat(q.width) * parseFloat(q.height) < r.width * r.height / 16 || (q.animationName && q.animationName !== 'none' && q.animationIterationCount === 'infinite'))) { if (loading && q.content && q.content !== 'none') paWait = true; continue; }
           // (An edge that is there but cannot be seen, squeezed to nothing or fully see-through, is no edge yet: a
           // menu link's underline waiting at scale 0 for the pointer arrived with the theme's script and read as
           // "drawn in": Kidznbaby's menu row, 2026-12-22.)
@@ -511,7 +558,9 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         const arriving = !!im && (!im.complete || !im.naturalWidth || (im.__pvLd && performance.now() - im.__pvLd < 1500));
         m.set(e.__pvLk, [r.left + scrollX, r.top + scrollY, arriving ? 1 : +c.opacity, pa, r.width, r.height, (c.transform === 'matrix(1, 0, 0, 1, 0, 0)' ? 'none' : c.transform) + c.translate + (zeroAuto && c.top === '0px' ? 'auto' : c.top) + (zeroAuto && c.left === '0px' ? 'auto' : c.left) + c.clipPath, paStill,
           // Whether the part's own see-through could change gradually: no transition, no animation, and nothing written on the part itself by a script.
-          !(c.animationName !== 'none' || c.transitionDuration.split(',').some((d) => parseFloat(d) > 0) || /opacity|transform|visibility|clip/.test(e.getAttribute('style') || '') || (+c.opacity < 1 && e.getAnimations && e.getAnimations().length))]);
+          !(c.animationName !== 'none' || c.transitionDuration.split(',').some((d) => parseFloat(d) > 0) || /opacity|transform|visibility|clip/.test(e.getAttribute('style') || '') || (+c.opacity < 1 && e.getAnimations && e.getAnimations().length)),
+          // Whether an edge was passed over because the photo inside had yet to come.
+          paWait]);
       }
       return [...m].map(([k, v]) => [k, v]);
     };
@@ -651,7 +700,11 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // of a cell of even sky stood out there and was lost in the whole, so the copy alone read as empty (Air
       // Skydiving Club, 2026-12-13).
       const mid = (bl) => ({ ...bl, x: bl.x + Math.round(bl.w / 4), y: bl.y + Math.round(bl.h / 4), w: Math.round(bl.w / 2), h: Math.round(bl.h / 2) });
-      for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || underVideo(bl) || shown(shots[2], core(bl)) || (isCopy && shown(shots[2], mid(bl))); out.__shownAt[bl.key] ||= bl.at; }
+      // The picture is read at every third pixel, so a line one pixel thick is met or missed by where it falls: the small
+      // arrows in United Boxing's phone footer stood one pixel lower in the copy and read as gone (Shopify, 2026-12-27).
+      // A cell of the copy that looks empty is read again in between. Other platforms. PRESERVE_OFF=thinLinesRead
+      const between = (bl) => isCopy && otherPlatform() && !ruleOff('thinLinesRead') && [[1, 1], [2, 2]].some(([x, y]) => shown(shots[2], { ...bl, x: bl.x + x, y: bl.y + y }) || shown(shots[2], { ...mid(bl), x: mid(bl).x + x, y: mid(bl).y + y }));
+      for (const bl of cells) { out.__shown[bl.key] = out.__shown[bl.key] || underVideo(bl) || shown(shots[2], core(bl)) || (isCopy && shown(shots[2], mid(bl))) || between(bl); out.__shownAt[bl.key] ||= bl.at; }
       // A line of the copy that holds a stand-in for a contact detail (scrub.py: an address becomes "123 Main Street",
       // a phone number "(555) 555-0100", an email "name@yourcompany.com") is as long as the stand-in, not as the
       // owner's words: DGDM's footer address reached the right edge on the live phone page and stopped at two thirds
@@ -766,9 +819,17 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // off or less: the live page grew a scrollbar a moment after it opened, a header's backdrop went from 1440 to
       // 1426 px wide, and the header read as "drawn in", which the copy, with nothing to wait for, could not match
       // (Alias Mae, its last finding, Shopify working set 2026-12-22). PRESERVE_OFF=edgeWidthNoise
+      // And an edge that had no size of its own ("auto": it ran along in the line, its rules not there yet) and then has
+      // one was placed in one instant, since neither can change gradually: the arrow in a round button whose icon
+      // stylesheet came late on the live page (Studio Swaai, 2026-12-27). Other platforms. PRESERVE_OFF=edgePlaced
+      const placed = otherPlatform() && !ruleOff('edgePlaced');
       const edgeSame = (x, y) => { if (x === y) return true; if (ruleOff('edgeWidthNoise')) return false; const A = x.split(';'), B = y.split(';'); if (A.length !== B.length) return false;
-        return A.every((p, i) => { if (p === B[i]) return true; const u = p.split('/'), v = B[i].split('/'); if (u.length !== 4 || v.length !== 4 || u[0] !== v[0] || u[2] !== v[2] || u[3] !== v[3]) return false; const m = +u[1], n = +v[1]; return m > 0 && n > 0 && Math.abs(m - n) <= Math.max(m, n) / 50; }); };
-      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || !edgeSame(a[3], b[3]) || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
+        return A.every((p, i) => { if (p === B[i]) return true; const u = p.split('/'), v = B[i].split('/'); if (u.length === 4 && v.length === 4 && placed && (u[1] === 'auto') !== (v[1] === 'auto') && u[2] === v[2] && u[3] === v[3]) return true; if (u.length !== 4 || v.length !== 4 || u[0] !== v[0] || u[2] !== v[2] || u[3] !== v[3]) return false; const m = +u[1], n = +v[1]; return m > 0 && n > 0 && Math.abs(m - n) <= Math.max(m, n) / 50; }); };
+      // And an edge passed over in one look, because the photo in its frame was still loading, is not new in the next:
+      // Occam's product cards lay a tint over each photo, and on a slow phone load the tint read as "drawn in" once
+      // the photo had come (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=edgeWaitsPhoto
+      const waited = otherPlatform() && !ruleOff('edgeWaitsPhoto'), waits = (a, b) => waited && ((a[9] && !a[3]) || (b[9] && !b[3]));
+      const changed = (a, b) => a && b && (slid(a, b) || Math.abs(a[2] - b[2]) > 0.3 || (!edgeSame(a[3], b[3]) && !waits(a, b)) || (a[6] !== b[6] && /inset|polygon|circle/.test(a[6] + b[6])));
       // A part that moves WITH the scroll (it sits elsewhere a quarter screen up and returns on the way back down) is
       // not coming in: it reads as moved here only because its first look was at another scroll position, and whether
       // that look caught it differed between two loads of the same page (Air Skydiving Club's words that slide
@@ -804,7 +865,12 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         await page.mouse.wheel(0, -q); await reach(y0 - q); const D = await looks(0.3);
         await page.mouse.wheel(0, q); await reach(y0); const E = await looks(0.3);
         const off = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1]);
-        for (const k of cand) { const b = B.get(k), d = D.get(k), e = E.get(k); if (d && e && off(d, b) > 2 && off(e, b) <= 2) linked.add(k); }
+        // Nor is it one when the page itself grew meanwhile: Sharge's footer rises with the scroll on both sides, the live
+        // page became 30 px longer between two looks, so the footer came back 30 px lower and read as sliding in
+        // (Shopify, 2026-12-27). The part's own shift says the same thing wherever the page put it: another a quarter
+        // screen up, the same again on the way back. Other platforms. PRESERVE_OFF=linkedByShift
+        const byShift = otherPlatform() && !ruleOff('linkedByShift');
+        for (const k of cand) { const b = B.get(k), d = D.get(k), e = E.get(k); if (d && e && ((off(d, b) > 2 && off(e, b) <= 2) || (byShift && d[6] !== b[6] && e[6] === b[6]))) linked.add(k); }
       }
       // A part that changes again while the page stands still moves by itself: a slide of a strip that steps along on
       // a timer, a logo that fades in when its turn comes. Whether one read as an entrance depended on the moment the
@@ -827,6 +893,10 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       for (const [k, b] of B) {
         const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k) || beside(b) || selfMoving.has(k)) continue;
         const how = slid(a, b) ? 'slides' : Math.abs(a[2] - b[2]) > 0.3 ? 'fades' : 'drawn';
+        // A part that ends up unseen has not come in: Occam's grid holds each photo as a background with a see-through
+        // picture laid over it, and that picture, counted as shown while it loads, read as fading in once it had
+        // loaded and was see-through again (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=endsUnseen
+        if (how === 'fades' && b[2] <= 0.02 && otherPlatform() && !ruleOff('endsUnseen')) continue;
         const cx = b[0] + b[4] / 2, cy = b[1] + b[5] / 2, key = `in:${Math.floor(cy / ch)}:${Math.min(MOTION_COLS - 1, Math.max(0, Math.floor(cx / cw)))}`;
         // Where the finding's marker goes is given the way every other finding gives it: the block the part sits in and
         // a place inside it from 0 to 1. The first version handed over the part's distance from the left edge of the
@@ -992,22 +1062,34 @@ export function blankImages() {
 // on the live page too (probePhoneMenu): a button named for a menu that shows nothing when tapped on the live page
 // either is the page as it stands, not a miss of ours (a Webflow site whose labelled button at the foot of the
 // screen opens nothing; held as "burger menu does not open", never-seen round, 2026-12-22).
-async function tapPhoneMenu(page) {
+async function tapPhoneMenu(page, list = false) {
   const out = {};
   // The menu button a visitor would tap: Squarespace's own, or any button that names a menu (other platforms,
   // Lantern's "Open Menu"), and only one on screen. A button that is "visible" to Playwright but sits off screen inside
   // the closed menu panel (Lantern's "Toggle Menu" close button, x -60) was tapped instead, nothing opened, and the
   // copy was held with "phone menu doesn't open" while it opens fine (gap row 151). One that something covers still
   // counts, after any that can be tapped: a layer left over the button is a real break.
-  const markMenuButton = (closing) => page.evaluate((closing) => {
+  const markMenuButton = (closing) => page.evaluate(([closing, tied]) => {
     // Named for a menu: in its label, or in its id or class as a menu button (Memor's "header-nav-item" Login link is not).
     const named = (e) => /menu|navigation/i.test([e.getAttribute('aria-label'), e.getAttribute('data-testid'), e.getAttribute('title')].join(' '))
       || /burger|menu-?(btn|button|toggle|trigger|open|icon)|(nav|navigation)-?(btn|button|toggle|trigger)|mobile-?(menu|nav)/i.test([typeof e.className === 'string' ? e.className : '', e.id].join(' '));
     const closer = (e) => /close|dismiss/i.test(e.getAttribute('aria-label') || '') || /(^|\s)(act|active|is-active|open|is-open)(\s|$)/.test(typeof e.className === 'string' ? e.className : '') || e.getAttribute('aria-expanded') === 'true';
-    const onScreen = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); const x = r.left + r.width / 2, y = r.top + r.height / 2; return r.width >= 8 && r.height >= 8 && x > 0 && x < innerWidth && y > 0 && y < innerHeight && s.visibility !== 'hidden' && +s.opacity >= 0.1; };
+    const onScreen = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); const x = r.left + r.width / 2, y = r.top + r.height / 2, min = tied && Math.max(r.width, r.height) >= 14 ? 4 : 8; return r.width >= min && r.height >= min && x > 0 && x < innerWidth && y > 0 && y < innerHeight && s.visibility !== 'hidden' && +s.opacity >= 0.1; };
     const tappable = (e) => { const r = e.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === e || e.contains(h)); };
     const sq = [...document.querySelectorAll('.header-burger-btn, .burger, [class*="burger"] button')];
     const other = [...document.querySelectorAll('button, [role="button"], [aria-controls], [aria-expanded], a[href="#"]')].filter((e) => named(e) && !sq.includes(e));
+    // Where no button is named for a menu, one that says which part it opens, when that part is ("nav", "menu-drawer"):
+    // Studio Swaai's is a bare link home with aria-controls="nav", dead in the copy while the check found no menu
+    // button to try (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=menuByWhatItOpens
+    // First, the heading of a fold named for a menu (Shopify's own themes: <summary aria-label="Menu">), and a header
+    // button that opens a drawer and shows a hamburger or says it has a menu (Dorina's "Toggle drawer").
+    if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('summary,a[href^="#"],button[aria-haspopup="menu"],button[class*="drawer" i],[class*="hamburger" i]')].map((e) => e.closest('summary,button,a') || e).filter((e, i, l) => l.indexOf(e) === i && e.getBoundingClientRect().top < innerHeight * 0.25 && !/cart|bag|search|account|filter|sort|close|skip/i.test([e.getAttribute('aria-label'), typeof e.className === 'string' ? e.className : ''].join(' ')) && (named(e) || (/drawer|hamburger/i.test(e.outerHTML.slice(0, 400)) && !!e.closest('header,[class*="header" i]')))));
+    // Then whatever holds a menu icon in the top bar (Tenn Travel's is a <modal-trigger> around an icon called "svg-icon-menu",
+    // Buzzclear's a bare link around a letter of an icon font, <i class="fc-hamburguer">, whose dead menu went unseen).
+    if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('svg use, svg, i[class]')].filter((e) => /(^|[-_# ])(menu|burger|hamburgu?er)([-_ ]|$)/i.test(e.localName === 'use' ? e.getAttribute('href') || e.getAttribute('xlink:href') || '' : e.getAttribute('class') || '')).map((e) => (e.closest('svg') || e).parentElement).filter((e) => e && (getComputedStyle(e).cursor === 'pointer' || e.localName.includes('-')) && e.getBoundingClientRect().top < innerHeight * 0.25));
+    // Or the plain word (Little Cup Coffee's "Menu", with no label or name of any kind).
+    if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('button,a,[role="button"],summary,div,span')].filter((e) => /^\s*menu\s*$/i.test(e.textContent) && e.getBoundingClientRect().top < innerHeight * 0.25 && (/^(button|a|summary)$/.test(e.localName) || getComputedStyle(e).cursor === 'pointer')));
+    if (tied && ![...sq, ...other].some(onScreen)) other.push(...[...document.querySelectorAll('[aria-controls]')].filter((e) => /(^|[-_ ])(nav|navigation|menu|drawer-?menu|burger)([-_ ]|$)/i.test(e.getAttribute('aria-controls')) && e.getBoundingClientRect().top < innerHeight * 0.25));
     const all = [...sq, ...other].filter(onScreen).filter((e) => (closing ? true : !/close|dismiss/i.test(e.getAttribute('aria-label') || '')));
     // A site's menu button is in its header or near the top of the screen. An accessibility widget's round button
     // in the bottom corner is labelled "Accessibility menu" too, came first on Art Explora's page, and the copy was
@@ -1018,7 +1100,7 @@ async function tapPhoneMenu(page) {
     document.querySelectorAll('[data-pv-menu-btn]').forEach((x) => x.removeAttribute('data-pv-menu-btn'));
     if (!e) return false;
     e.setAttribute('data-pv-menu-btn', '1'); return true;
-  }, closing);
+  }, [closing, otherPlatform() && !ruleOff('menuByWhatItOpens')]);
   const tap = async (btn, timeout) => btn.click({ timeout }).catch(async () => { const r = await btn.boundingBox().catch(() => null); if (r) await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); });
   if (!(await markMenuButton(false))) return { state: 'n/a', markMenuButton, tap };
   const btn = page.locator('[data-pv-menu-btn]').first();
@@ -1029,6 +1111,7 @@ async function tapPhoneMenu(page) {
   // was held while its menu opened (Webflow round 0, 2026-12-10). It must be part of the header or a menu, or hold
   // three links or more, so a hero slide that happens to come in with the tap is not taken for one.
   await page.evaluate(shown, true);
+  const before = list ? new Set(await page.evaluate(menuWords)) : null;
   // A tap where the button is, if Playwright won't click it: it waits for the button to stand still, and a burger
   // inside a block that keeps animating never does (Breathpod, held as "burger menu does not open" while it opens
   // fine for a visitor, 2026-11-18).
@@ -1048,19 +1131,32 @@ async function tapPhoneMenu(page) {
     // in from the side). Pinned, or hanging from a header that stays with the scroll: the menu of Shopify's stock
     // theme drops out of its sticky header, and every store on it was held while its menu opened (measuring batch a, K5). A whole-screen picture change is not enough: a moving hero changes it with no menu at all.
     if (await page.evaluate(shown, false)) out.mobileMenu = 'pass';
+    // Or a menu that answers a finger and not a mouse: Buzzclear's live menu read as one that opens nothing, which
+    // would have excused the copy's dead one (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=menuFingerTap
+    else if (otherPlatform() && !ruleOff('menuFingerTap')) {
+      const r = await btn.boundingBox().catch(() => null);
+      if (r) { await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2).catch(() => {}); await sleep(1000); if (await page.evaluate(shown, false)) out.mobileMenu = 'pass'; }
+    }
   }
-  return { state: out.mobileMenu, btn, markMenuButton, tap };
+  let items, at;
+  if (list && out.mobileMenu === 'pass') { await sleep(800); items = (await page.evaluate(menuWords)).filter((t) => !before.has(t)); at = await page.evaluate(() => window.__pvMenuAt).catch(() => null); }
+  return { state: out.mobileMenu, items, at, btn, markMenuButton, tap };
 }
 
-export async function probePhoneMenu(browser, url) {
+export async function probePhoneMenu(browser, url, { list = false, shot = null } = {}) {
   const ctx = await browser.newContext({ ...PROFILES.mobile.context, ignoreHTTPSErrors: true });
   await ctx.addInitScript(ANCHOR);
   const page = await ctx.newPage();
   try {
     await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
     await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    await hideOverlays(page).catch(() => {});
-    return (await tapPhoneMenu(page)).state;
+    // To read what the menu holds, the pop-ups are marked once and not again: the marking that runs on for twenty
+    // seconds took Tenn Travel's own opened drawer for one.
+    if (list) { await sleep(3000); await page.evaluate(markPromos).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {}); }
+    else await hideOverlays(page).catch(() => {});
+    const r = await tapPhoneMenu(page, list);
+    if (shot) { await sleep(700); await page.screenshot({ path: shot }).catch(() => {}); }
+    return list ? { state: r.state, items: r.items, at: r.at && r.items && Object.fromEntries(r.items.filter((t) => r.at[t]).map((t) => [t, r.at[t]])) } : r.state;
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
   finally { await ctx.close(); }
 }
@@ -1227,8 +1323,9 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
 
   // Mobile menu or desktop dropdown.
   if (profileName === 'mobile') {
-    const { state, btn, markMenuButton, tap } = await tapPhoneMenu(page);
+    const { state, items, at, btn, markMenuButton, tap } = await tapPhoneMenu(page, otherPlatform() && !ruleOff('menuHoldsItsLinks'));
     out.mobileMenu = state;
+    if (items) { out.menuItems = items; if (at) out.menuAt = Object.fromEntries(items.filter((t) => at[t]).map((t) => [t, at[t]])); }
     if (state !== 'n/a') {
       if (out.mobileMenu === 'fail') spot('phone-menu-broken', [await btn.evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
       await page.screenshot({ path: `${shotPrefix}-menu-${profileName}.png` });
@@ -1324,4 +1421,38 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
   }
   delete out.blockRects; delete out.pageSize;
   return out;
+}
+
+// The words of the links, buttons and fold headings a visitor could press on the screen right now.
+function menuWords() {
+  const out = [], at = {};
+  for (const e of document.querySelectorAll('a, button, summary, [role="button"], [data-pv-at], [aria-expanded]')) {
+    const t = (e.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase(); if (t.length < 2 || t.length > 60) continue;
+    const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (r.width < 8 || r.height < 8 || x <= 0 || x >= innerWidth || y <= 0 || y >= innerHeight) continue;
+    const h = document.elementFromPoint(x, y); if (h && (h === e || e.contains(h) || h.contains(e))) { out.push(t); at[t] ||= [r.left, x, y].map(Math.round); }
+  }
+  window.__pvMenuAt = at;   // where each stands, for menuMisplaced
+  return [...new Set(out)];
+}
+
+// A menu that opens with its links in the wrong place: of the words both menus hold (three or more), most stand
+// elsewhere across the window, or are spaced differently down it (the whole menu may sit higher: the copy leaves out
+// announcement bars). Mackage's and Element Matcha's phone menus opened without the panel round them, pushed into the
+// header bar, and the check passed them for having all their links (Shopify, 2026-12-27).
+export function menuMisplaced(live, copy) {
+  if (!live || !copy) return [];
+  const both = Object.keys(live).filter((t) => copy[t]); if (both.length < 3) return [];
+  const mid = (l) => l.sort((a, b) => a - b)[l.length >> 1], up = mid(both.map((t) => copy[t][2] - live[t][2]));
+  const off = both.filter((t) => (Math.abs(copy[t][0] - live[t][0]) > 16 && Math.abs(copy[t][1] - live[t][1]) > 16) || Math.abs(copy[t][2] - live[t][2] - up) > 40);
+  return off.length >= 3 && off.length > both.length / 2 ? off : [];
+}
+
+// A menu that opens without its links: the live one shows three or more words to press that the copy's lacks, and
+// the copy shows less than a third of them. Tenn Travel's drawer is shared by its menu, search and cart, and the copy's
+// opened empty while the check passed it (Shopify, 2026-12-27).
+export function menuLostLinks(live, copy) {
+  if (!Array.isArray(live) || !Array.isArray(copy) || live.length < 3) return [];
+  const have = new Set(copy); const lost = live.filter((t) => !have.has(t));
+  return lost.length >= 3 && lost.length > live.length * 2 / 3 ? lost : [];
 }

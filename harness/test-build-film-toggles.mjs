@@ -13,7 +13,7 @@ import { filmToggles, FTOG_SCRIPT } from './build.mjs';
 const film = fs.readFileSync(new URL('./fixtures/three-seconds.webm', import.meta.url));
 const html = `<!doctype html><body style="margin:0">
 <div id="hero" style="position:relative;height:400px"><video id="v" autoplay muted loop playsinline src="/film.webm" style="width:100%;height:100%"></video>
-<div><div><button id="pp" aria-label="Play / Pause video" style="position:absolute;right:20px;bottom:20px;width:36px;height:36px">||</button></div></div></div>
+<div><div><button id="pp" aria-label="Play / Pause video" style="position:absolute;right:20px;bottom:20px;width:36px;height:36px"><svg class="icon icon-play" width="9" height="9"></svg><svg class="icon icon-pause" width="9" height="9" style="display:none"></svg></button></div></div></div>
 <a href="/watch"><button id="inlink" aria-label="Play">play</button></a>
 <button id="done" data-pv-vplay="" aria-label="Play">play</button>
 <div id="far"><button id="lone" aria-label="Pause">pause</button></div>
@@ -41,10 +41,14 @@ try {
     await page.route('http://copy.test/', (r) => r.fulfill({ contentType: 'text/html', body: $.html().replace('</body>', FTOG_SCRIPT + '</body>') }));
     await page.goto('http://copy.test/');
     await page.waitForFunction(() => !document.getElementById('v').paused, null, { timeout: 5000 });
+    // Its picture says what a press would do, though the page was saved before the film had started (Sharge, 2026-12-27).
+    const shows = () => page.evaluate(() => ['play', 'pause'].filter((k) => getComputedStyle(document.querySelector('#pp .icon-' + k)).display !== 'none').join());
+    assert.equal(await shows(), 'pause', 'the film runs: pause shows');
     await page.click('#pp');
     assert.equal(await page.evaluate(() => document.getElementById('v').paused), true, 'a press stops the film');
     await page.waitForTimeout(400);
     assert.equal(await page.evaluate(() => document.getElementById('v').paused), true, 'and it stays stopped');
+    assert.equal(await shows(), 'play', 'stopped: play shows');
     await page.click('#pp');
     await page.waitForFunction(() => !document.getElementById('v').paused, null, { timeout: 3000 });
     console.log('ok: a film\'s own play / pause button stops and starts it in the copy');

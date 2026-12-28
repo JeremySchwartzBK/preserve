@@ -11,6 +11,8 @@
 // every screen size, not a fit; own-css.mjs checks the copy against the original at extra widths all the same.
 //
 // A formula this can't read (env(), attr(), an unknown unit) is kept as it is and counted in the report.
+import { otherPlatform } from './lib.mjs';
+import { ruleOff } from './rules.mjs';
 
 // Units in the order we write them: what changes with the screen first, fixed sizes last.
 const ORDER = ['vw', 'vh', 'svh', 'lvh', 'dvh', 'svw', 'lvw', 'dvw', 'vmin', 'vmax', 'cqw', 'cqh', '%', 'em', 'rem', 'ch', 'ex', 'lh', 'px', 'deg', 'rad', 'turn', 's', 'ms', 'fr', ''];
@@ -145,7 +147,14 @@ function parse(toks) {
 // 2026-12-22) got 0.5208vw for 0.5208333vw, a root size of 15.4995px for 15.5px, a few boxes a pixel shorter, a page
 // 4px shorter over 14,000, and 2.8% of it "looked different"; at six the 1920-wide window, where the size is a whole
 // 18px, still came out a hair under and 3px shorter. Lengths in px keep four: nothing multiplies them.
-const fmt = (c, u) => String(+c.toFixed(u && u !== 'px' ? 10 : 4)).replace(/^(-?)0\./, '$10.');
+// "As much as there can be" (calc(infinity * 1px), how Tailwind 4 writes every fully round corner) comes out as the
+// largest length or number the browsers keep: written as a number it read "Infinitypx", which no browser takes, and the
+// dots, pills and round buttons of SoccerMaxx, Hikeep and The Essential stood square (Shopify working set, 2026-12-26).
+const fmt = (c, u) => {
+  if (Number.isNaN(c)) throw new Unreadable('not a number');
+  if (!Number.isFinite(c)) return (c < 0 ? '-' : '') + (u ? '33554400' : '2147483647');
+  return String(+c.toFixed(u && u !== 'px' ? 10 : 4)).replace(/^(-?)0\./, '$10.');
+};
 function terms(a) {
   const ts = [...a.lin].filter(([u, c]) => Math.abs(c) > (u === 'px' ? 5e-5 : 5e-11));
   ts.sort((x, y) => ORDER.indexOf(x[0]) - ORDER.indexOf(y[0]));
@@ -206,6 +215,8 @@ export function mathForm(prop, value, stats = {}) {
 // then play ours the same way and check it lands on the same values all along the run. One that doesn't, or that uses
 // something we don't write yet, keeps the original renamed and is listed in the report.
 
+// Other platforms only until a no-harm run covers Squarespace. PRESERVE_OFF=motionShares
+const SHARES = () => otherPlatform() && !ruleOff('motionShares');
 const SIZES = [100, 200];
 const STEPS = 8; // points measured between two keyframes
 
@@ -248,6 +259,8 @@ export function sampleMotions({ names, sizes, steps, prefix }) {
           for (const p of props) if (!s.props.includes(p)) s.props.push(p);
           // How many comma-separated values the page wrote for each property here (one per background layer, say).
           for (const p of props) s.layers[p] = layers(kf.style.getPropertyValue(p));
+          // A value given as a share of the box around it (a progress bar filling from 0 to 100%), as the page wrote it.
+          for (const p of props) { const v = kf.style.getPropertyValue(p).trim(); if (p !== 'transform' && v.includes('%')) (s.share ||= {})[p] = v; }
           // The browser takes a keyframe's easing from the last rule for that offset only, set or not.
           s.easing = easing;
         }
@@ -356,7 +369,14 @@ function writeMotion(newName, m) {
       // with it for the same reason. Such a motion keeps the page's own words (2026-12-22).
       if (s.layers && s.layers[p] > 1 && listCount(a) < s.layers[p]) return { error: `${p} has a value per layer` };
       let v = a;
-      if (a !== b) {
+      // The test boxes hang on the window, so a share of the box around them reads back as a share of the window, the
+      // same for both: a slideshow's 60 px progress bar filled to the width of the whole phone (LeTAO, 2026-12-27).
+      // The share itself is what the page says, so it is what we write; one mixed with other lengths keeps the page's words.
+      const share = SHARES() && s.share && s.share[p];
+      if (share && a === b && /px/.test(a) && !a.includes('%')) {
+        if (!/^-?[\d.]+%$/.test(share)) return { error: `${p} is a share of the box around it` };
+        v = share;
+      } else if (a !== b) {
         // A turning point given as a share of the box (center, 50%): the numbers that grow with the box are %.
         const A = num(a), B = num(b);
         if (p !== 'transform-origin' || A.length !== B.length) return { error: `${p} depends on size` };

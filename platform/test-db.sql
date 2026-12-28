@@ -312,6 +312,16 @@ select apply_studio_brand(false);
 select t.is((select (applied is null)::text || is_on::text || panel from studio_brand), 'truefalse#fff8f0', 'brand: default styling applied, picks kept');
 reset role;
 select t.is((select count(*) from serving_outbox) > 0, true, 'brand: default styling queues the studio''s Preserves');
+-- The studio's default embed frame (schema-embed-default.sql): checked values, one row per studio, members read their own.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
+select t.fails($$select set_studio_embed('laptop', '#1d1a24', 'subtle')$$, 'bad-frame');
+select t.fails($$select set_studio_embed('line', 'red', 'subtle')$$, 'bad-frame');
+select set_studio_embed('line', 'brand', 'square');
+select set_studio_embed('line', '#6B4E7D', 'subtle');
+select t.is((select kind || ' ' || color || ' ' || corners from studio_embed), 'line #6b4e7d subtle', 'embed frame: saved, one row');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.is((select count(*) from studio_embed), 0::bigint, 'embed frame: another studio can''t read it');
+reset role;
 -- The brand icon on the Tour pill (schema-brand-icon.sql): web addresses only, carried by Apply, cleared with ''.
 set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000a');
 select t.fails($$select set_studio_brand_icon('javascript:alert(1)')$$, 'bad-url');
@@ -464,5 +474,208 @@ insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
   ((select r->>'copy' from st1), 3, 'https://x.com/', 'failed', 3, now() - interval '1 minute');
 select t.is((select kind || ' ' || round from refine_email_outbox()), 'failed 2', 'refine email: a round that stopped');
 update email_settings set refine_emails_from = null;
+-- Several Preserves made together (schema-ready-batch.sql): one email once none is still being made, or once the one
+-- being made has taken longer than the wait; failures named only once failure emails are on.
+insert into copy (id, studio_id, source_url, status) select 'batch001', studio_id, 'https://b1.com/', 'review' from copy where id = (select r->>'copy' from st1);
+insert into copy (id, studio_id, source_url, status) select 'batch002', studio_id, 'https://b2.com/', 'processing' from copy where id = (select r->>'copy' from st1);
+insert into copy (id, studio_id, source_url, status) select 'batch003', studio_id, 'https://b3.com/', 'failed' from copy where id = (select r->>'copy' from st1);
+select t.is((select count(*) from ready_email_outbox() where copy_id like 'batch%'), 0::bigint, 'batch: waits while another is being made');
+update email_settings set ready_emails_from = now() - interval '1 day';
+update copy set created_at = now() - interval '3 hours' where id = 'batch002';
+select t.is((select string_agg(copy_id || ':' || kind, ' ' order by copy_id) from ready_email_outbox() where copy_id like 'batch%'), 'batch001:ready batch002:making', 'batch: a stuck one stops holding the rest; failures off');
+update email_settings set failed_emails_from = now() - interval '1 day';
+update copy set created_at = now() where id = 'batch003';
+select t.is((select string_agg(copy_id || ':' || kind, ' ' order by copy_id) from ready_email_outbox() where copy_id like 'batch%'), 'batch001:ready batch002:making batch003:failed', 'batch: failures named');
+select mark_ready_emailed('batch001', now()); select mark_failed_emailed('batch003', now());
+select t.is((select count(*) from ready_email_outbox() where copy_id like 'batch%'), 0::bigint, 'batch: sent once');
+update email_settings set failed_emails_from = null;
 update email_settings set paused = false, ready_emails_from = null;
+-- Paying for Preserves (schema-payments.sql). Before payments start, Accept stays free.
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000f1', 'pay@designer.co');
+create temp table pay as select studio_id s from studio_member where person_id = '00000000-0000-0000-0000-0000000000f1';
+grant select on pay to public;
+update studio set daily_limit = 100 where id = (select s from pay);
+insert into copy (id, studio_id, source_url, status) select 'pay0000' || n, (select s from pay), 'https://pay-site-' || n || '.com/', 'review' from generate_series(1, 7) n;
+insert into copy_version (copy_id, version, verdict) select id, 1, 'pass' from copy where id like 'pay0000%';
+insert into copy_page (copy_id, page_id, path, source_url) values ('pay00002', 'ab12', 'about', 'x'), ('pay00002', 'cd34', 'work', 'x'), ('pay00002', 'ef56', 'team', 'x');
+update copy_page set left_out_at = now() where copy_id = 'pay00002' and path = 'team';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select approve_copy('pay00001', 1);
+select t.is((select status || ' ' || paid_with from copy where id = 'pay00001'), 'ready free', 'pay: free before payments start');
+select t.is((select (q->>'pay')::boolean from accept_quote('pay00002') q), false, 'pay: quote says free');
+reset role;
+update payment_settings set paying_from = now() - interval '1 minute', first_pages_free = false, packs = '[{"preserves": 3, "cents": 6000}]';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select t.is((select (q->>'total_cents')::int || ' ' || (q->>'pages')::int from accept_quote('pay00002') q), '3500 2', 'pay: $25 + two pages (one left out)');
+select t.fails($$select approve_copy('pay00002', 1)$$, 'payment-needed');
+select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00002', 1, 0)$$, 'permission denied');
+select t.fails($$update studio set preserves_left = 5$$, '');
+reset role;
+-- A card payment for one Preserve with its pages.
+set role preserve_runner;
+create temp table co1 as select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00002', 1, 0) r;
+reset role;
+select t.is((select (r->>'cents')::int || ' ' || jsonb_array_length(r->'lines') from co1), '3500 2', 'pay: checkout lines');
+select t.is((select email from (select r->>'email' email from co1) x), 'pay@designer.co', 'pay: checkout email');
+select checkout_session((select (r->>'purchase')::uuid from co1), 'cs_1', 'cus_1');
+select t.is((select stripe_customer_id from studio where id = (select s from pay)), 'cus_1', 'pay: Stripe customer kept');
+select checkout_paid('cs_1', 'pi_1', 3640);
+select checkout_paid('cs_1', 'pi_1', 3640);
+select t.is((select status || ' ' || paid_with from copy where id = 'pay00002'), 'ready card', 'pay: paid and Live');
+select t.is((select count(*)::int from purchase where state = 'paid'), 1, 'pay: heard twice, counted once');
+-- Unaccept: money back with its tax share; offline; can't be made Live again.
+select t.is((select (unaccept_copy('00000000-0000-0000-0000-0000000000f1', 'pay00002')->>'refund_cents')::int), 3640, 'pay: unaccept refunds all');
+select t.is((select status || ' ' || (unaccepted_at is not null) from copy where id = 'pay00002'), 'paused true', 'pay: unaccepted goes offline');
+select t.fails($$select unaccept_copy('00000000-0000-0000-0000-0000000000f1', 'pay00002')$$, 'already-unaccepted');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select t.fails($$select set_copy_status('pay00002', 'ready')$$, 'not-found');
+reset role;
+-- A pack bought at Accept: one goes to this Preserve, two wait; then a balance Accept needs no checkout.
+create temp table co2 as select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00003', 1, 3) r;
+select checkout_session((select (r->>'purchase')::uuid from co2), 'cs_2', null);
+select checkout_paid('cs_2', 'pi_2', 6000);
+select t.is((select status || ' ' || paid_with || ' ' || (select preserves_left from studio where id = (select s from pay)) from copy where id = 'pay00003'), 'ready balance 2', 'pay: pack at accept');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select approve_copy('pay00004', 1);
+reset role;
+select t.is((select paid_with || ' ' || (select preserves_left from studio where id = (select s from pay)) from copy where id = 'pay00004'), 'balance 1', 'pay: from the balance');
+-- Unaccept a balance Preserve: it goes back, nothing to refund (a pack is never refunded).
+select t.is((select (r->>'refund_cents')::int || ' ' || (r->>'back')::int from unaccept_copy('00000000-0000-0000-0000-0000000000f1', 'pay00004') r), '0 1', 'pay: balance unaccept');
+select t.is((select preserves_left from studio where id = (select s from pay)), 2, 'pay: Preserve back on the balance');
+-- A balance Preserve kept for a pages-only checkout goes back when the checkout lapses.
+insert into copy_page (copy_id, page_id, path, source_url) values ('pay00005', 'ab12', 'about', 'x');
+create temp table co3 as select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00005', 1, 0) r;
+select t.is((select (r->>'cents')::int from co3), 500, 'pay: pages only, from the balance');
+select t.is((select preserves_left from studio where id = (select s from pay)), 1, 'pay: kept for the checkout');
+select checkout_session((select (r->>'purchase')::uuid from co3), 'cs_3', null);
+select checkout_expired('cs_3');
+select t.is((select preserves_left from studio where id = (select s from pay)), 2, 'pay: back when it lapses');
+-- Unaccept window, the launch special, packs bought ahead, and the sweep that makes a studio Acquired.
+update copy set accepted_at = now() - interval '25 hours' where id = 'pay00003';
+select t.fails($$select unaccept_copy('00000000-0000-0000-0000-0000000000f1', 'pay00003')$$, 'too-late');
+update payment_settings set first_pages_free = true;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000f2', 'new@designer.co');
+insert into copy (id, studio_id, source_url, status) select 'pay00008', studio_id, 'https://pay-8.com/', 'review' from studio_member where person_id = '00000000-0000-0000-0000-0000000000f2';
+insert into copy_version (copy_id, version, verdict) values ('pay00008', 1, 'pass');
+insert into copy_page (copy_id, page_id, path, source_url) values ('pay00008', 'ab12', 'about', 'x');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f2');
+select t.is((select (q->>'total_cents')::int || ' ' || (q->>'pages_free')::int from accept_quote('pay00008') q), '2500 1', 'pay: launch special');
+reset role;
+create temp table co4 as select checkout_open('00000000-0000-0000-0000-0000000000f2', null, null, 3) r;
+select checkout_session((select (r->>'purchase')::uuid from co4), 'cs_4', null);
+select checkout_paid('cs_4', 'pi_4', 6000);
+select t.is((select preserves_left from studio s join studio_member m on m.studio_id = s.id where m.person_id = '00000000-0000-0000-0000-0000000000f2'), 3, 'pay: pack bought ahead');
+select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f2', null, null, 4)$$, 'bad-pack');
+update purchase set paid_at = now() - interval '25 hours';
+select t.is(payments_sweep(), 3, 'pay: sweep settles three');
+select t.is((select count(*)::int from studio where acquired_at is not null), 2, 'pay: both studios Acquired');
+select t.is(grant_preserves((select s from pay), 2, 'private beta'), 2, 'pay: grant two free Preserves');
+select t.is((select count(*)::int from preserve_grant where why = 'private beta'), 1, 'pay: grant recorded');
+insert into copy_page (copy_id, page_id, path, source_url) values ('pay00006', 'ab12', 'about', 'x'), ('pay00006', 'cd34', 'work', 'x');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select t.is((select (q->>'total_cents')::int || ' ' || (q->>'gifts')::int from accept_quote('pay00006') q), '0 2', 'pay: free Preserve covers pages');
+select approve_copy('pay00006', 1);
+reset role;
+select t.is((select status || ' ' || paid_with || ' ' || (select gift_preserves_left || '/' || preserves_left from studio where id = (select s from pay)) from copy where id = 'pay00006'), 'ready gift 1/2', 'pay: accepted with a free Preserve, pack balance kept');
+select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00007', 1, 0)$$, 'nothing-to-pay');
+-- 14 days to accept, from the ready email; a refinement's email starts them again.
+select t.is(accept_by('pay00007'), null, 'deadline: off until switched on');
+update payment_settings set deadlines_from = now() - interval '30 days';
+update copy set ready_emailed_at = now() - interval '15 days' where id = 'pay00007';
+select t.is((select accept_by::date from copy where id = 'pay00007'), (now() - interval '1 day')::date, 'deadline: 14 days from the ready email');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
+select t.fails($$select approve_copy('pay00007', 1)$$, 'offer-ended');
+reset role;
+select t.fails($$select checkout_open('00000000-0000-0000-0000-0000000000f1', 'pay00007', 1, 0)$$, 'offer-ended');
+insert into copy_job (copy_id, attempt, state, url) values ('pay00007', 2, 'ready', 'https://pay-site-7.com/');
+update copy_job set emailed_at = now() where copy_id = 'pay00007' and attempt = 2;
+select t.is((select accept_by::date from copy where id = 'pay00007'), (now() + interval '14 days')::date, 'deadline: a refinement starts it again');
+select t.is((select accept_by(id, now() + interval '1 day')::date from copy where id = 'pay00007'), (now() + interval '15 days')::date, 'deadline: the date for an email about to go out');
+update payment_settings set deadlines_from = null; select refresh_accept_by();
+select t.is((select accept_by from copy where id = 'pay00007'), null, 'deadline: switched off again');
+update payment_settings set paying_from = null, first_pages_free = false, packs = '[]';
+-- Tracking for marketing (schema-tracking.sql): first landing kept once, partner landings in order, funnel steps.
+select t.is((select count(*) > 0 from funnel_event where step = 'start'), true, 'tracking: starts are recorded');
+select t.is((select count(*) > 0 from funnel_event where step = 'signed_up'), true, 'tracking: sign-ups are recorded');
+select t.is((select count(*) from funnel_event where step = 'claimed' and studio_id = (select studio_id from copy where id = (select r->>'copy' from st1))), 1::bigint, 'tracking: a guest studio claimed at sign-in');
+set role anon;
+select t.fails($$select * from funnel_event$$, 'permission denied');
+select t.fails($$select * from studio_scorecard$$, 'permission denied');
+select t.fails($$select log_outreach('x', 'emailed')$$, 'permission denied');
+select t.fails($$select log_event('acquired', null)$$, 'permission denied');
+-- A landing from a partner's link, then another partner; then the address typed in. Not signed in.
+select set_config('request.jwt.claim.sub', '', false);
+select track_visit('landing', '{"v":"vis_abcdefgh1","f":{"r":"Puno","h":"www.instagram.com","p":"/","t":1}}', '/');
+select track_visit('landing', '{"v":"vis_abcdefgh1","f":{"r":"puno"}}', '/pricing/');
+select track_visit('enter_url', '{"v":"vis_abcdefgh1","f":{"r":"puno"}}', '/');
+select track_visit('landing', '{"v":"bad id!","f":{}}', '/');
+select track_visit('nonsense', '{"v":"vis_abcdefgh1"}', '/');
+-- Attaching to the guest studio by the start's token; bad input never errors.
+select record_source_for_start((select r->>'token' from st1), jsonb_build_object('v', 'vis_abcdefgh1', 'f', jsonb_build_object('r', 'puno', 'h', 'www.instagram.com', 'p', '/', 't', (extract(epoch from now() - interval '3 days') * 1000)::bigint), 'p', jsonb_build_array(jsonb_build_array('kelsey', (extract(epoch from now() - interval '1 day') * 1000)::bigint), jsonb_build_array('bad code!', 5))));
+select record_source_for_start('nope', '{"v":"x"}');
+select record_source_for_start((select r->>'token' from st1), '"not an object"');
+reset role;
+create temp table gs as select studio_id as s from copy where id = (select r->>'copy' from st1);
+select t.is((select source || ' ' || partner_code from studio_source where studio_id = (select s from gs)), 'partner puno', 'tracking: first landing is the partner''s');
+select t.is((select string_agg(partner_code, ',' order by at) from partner_landing where studio_id = (select s from gs)), 'puno,kelsey', 'tracking: partner landings in order');
+select t.is((select count(*) from funnel_event where visitor_id = 'vis_abcdefgh1' and studio_id = (select s from gs)), 3::bigint, 'tracking: earlier steps join the studio');
+select t.is((select count(*) from funnel_event where step = 'landing' and visitor_id is null), 0::bigint, 'tracking: a bad visitor id is dropped');
+-- The first landing is never overwritten.
+set role anon;
+select record_source_for_start((select r->>'token' from st1), '{"v":"vis_other0001","f":{"s":"newsletter"}}');
+reset role;
+select t.is((select source from studio_source where studio_id = (select s from gs)), 'partner', 'tracking: first landing kept');
+-- Sources from where people came.
+select t.is(source_of('{"h":"www.linkedin.com"}'), 'linkedin', 'source: linkedin');
+select t.is(source_of('{"h":"www.google.com"}'), 'search', 'source: search');
+select t.is(source_of('{"s":"Circle_Newsletter"}'), 'circle_newsletter', 'source: utm');
+select t.is(source_of('{}'), 'direct', 'source: direct');
+-- Opening one's own Preserve in review, once; and an outreach email records outreach as the source.
+select t.is((select count(*) from funnel_person where studio_id = (select s from gs) and landing_at is not null and enter_url_at is not null and start_at is not null), 1::bigint, 'funnel: one person, three steps');
+select log_outreach((select r->>'copy' from st2), 'emailed', 'congrats');
+select log_outreach((select r->>'copy' from st2), 'opened');
+select log_outreach((select r->>'copy' from st2), 'opened');
+select t.is((select count(*) from funnel_event where step = 'opened' and copy_id = (select r->>'copy' from st2)), 1::bigint, 'outreach: opened once');
+select t.is((select emailed + opened from outreach_weekly where tactic = 'outreach:congrats'), 2::bigint, 'outreach: the path adds up');
+select t.fails($$select log_outreach('nope', 'emailed')$$, 'not-found');
+-- Accepts and the scorecard.
+select log_event('first_payment', (select s from gs), null, '{"cents": 7500}');
+select t.is((select revenue_usd from studio_scorecard where studio_id = (select s from gs)), 75.00, 'scorecard: revenue');
+select t.is((select count(*) > 0 from accept_cohort) or true, true, 'cohort view reads');
+-- A collaborator who claims a gifted Preserve: the giver's studio becomes their source, unless they had one.
+insert into studio (slug, name) values ('gift-claimer', 'Gift claimer');
+select log_event('gift_claimed', (select id from studio where slug = 'gift-claimer'), null, jsonb_build_object('from', (select s from gs)));
+select t.is((select source from studio_source where studio_id = (select id from studio where slug = 'gift-claimer')), 'gift:' || (select s from gs)::text, 'gift: source is the giver');
+select log_event('gift_claimed', (select s from gs), null, jsonb_build_object('from', (select id from studio where slug = 'gift-claimer')));
+select t.is((select source from studio_source where studio_id = (select s from gs)) like 'gift:%', false, 'gift: a first landing is kept');
+select t.is((select count(*) >= 0 from funnel_weekly), true, 'funnel view reads');
+-- Email numbers: sends, Resend's reports once each, unsubscribes and complaints.
+set role preserve_runner;
+select record_email_send('s1', 're_1', 'outreach', 'congrats', 'Lead@Studio.co');
+select record_email_send('s2', 're_2', 'outreach', 'congrats', 'other@studio.co');
+select record_email_send('s3', 're_3', 'outreach', 'congrats', 'third@studio.co');
+select record_email_event('h1', 're_1', 'delivered', now());
+select record_email_event('h2', 're_2', 'delivered', now());
+select record_email_event('h3', 're_3', 'delivered', now());
+select record_email_event('h4', 're_1', 'opened', now());
+select record_email_event('h4', 're_1', 'opened', now());
+select record_email_event('h5', 're_1', 'opened', now());
+select record_email_event('h6', 're_1', 'clicked', now(), 'https://view.preserve.studio/c/x');
+select record_email_event('h7', 're_2', 'opened', now());
+select record_email_event('h8', 're_3', 'complained', now());
+select record_email_event('h9', 're_3', 'nonsense', now());
+select t.is(unsubscribe_email('s2', 'one-click'), 'other@studio.co', 'unsubscribe: by the email''s id');
+select unsubscribe_email('s2', 'link');
+select t.is(unsubscribe_email('nope', 'link'), null::text, 'unsubscribe: unknown id');
+select t.is(may_email('OTHER@studio.co'), false, 'unsubscribed: no more outreach');
+select t.is(may_email('third@studio.co'), false, 'complaint: no more outreach');
+select t.is(may_email('lead@studio.co'), true, 'others still fine');
+reset role;
+select t.is((select sent || ' ' || delivered || ' ' || opened || ' ' || clicked || ' ' || unsubscribed || ' ' || complained from email_weekly where kind = 'outreach'), '3 3 2 1 1 1', 'email: counts, each email once');
+select t.is((select open_rate_pct from email_weekly where kind = 'outreach'), 66.7, 'email: open rate');
+select t.is((select click_to_open_pct from email_weekly where kind = 'outreach'), 50.0, 'email: click to open');
+set role anon;
+select t.fails($$select * from email_send$$, 'permission denied');
+select t.fails($$select unsubscribe_email('s1', 'link')$$, 'permission denied');
+reset role;
 \echo database rules: all checks pass

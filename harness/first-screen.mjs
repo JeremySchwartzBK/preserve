@@ -14,7 +14,9 @@ export const firstScreenImages = () => [...document.images].map((img, i) => {
     // preloaded. Its address used to be cut down to "image/svg+xml,..." and joined to the capture's own server, and
     // the check held the copy for that leftover address (spot check 4; still there after the first fix, 2026-12-19).
     if (!/^https?:$/.test(cur.protocol)) return null;
-    return { i, src: img.getAttribute('src'), current: cur.pathname + cur.search, w: pick ? pick.w : 0, need: Math.round(need), area: Math.min(r.width, innerWidth) * Math.min(r.height, innerHeight) };
+    // Offered by sharpness instead ("logo_200.png 1x, logo_600.png 3x"): the sharpness the page gave the file in use.
+    const x = pick ? 0 : (img.getAttribute('srcset') || '').split(/,\s+|(?<=\s\d+(?:\.\d+)?[wx]),(?=\S)/).map((c) => c.trim().split(/\s+/)).filter((c) => /^[\d.]+x$/.test(c[1] || '') && new URL(c[0], location.href).href === cur.href).map((c) => parseFloat(c[1]))[0] || 0;
+    return { i, src: img.getAttribute('src'), current: cur.pathname + cur.search, w: pick ? pick.w : 0, x, need: Math.round(need), area: Math.min(r.width, innerWidth) * Math.min(r.height, innerHeight) };
   }).filter(Boolean);
 
 // Which of those pictures take their size on the page from the picture itself. A picture offered in several widths
@@ -27,13 +29,15 @@ export const firstScreenImages = () => [...document.images].map((img, i) => {
 // for a moment (a new one, because the browser can keep counting the picture itself at its old width when only its
 // attributes change), and a picture whose twin has another box is one of these. The picture is put back. Takes
 // firstScreenImages' list, returns the places (i) of those pictures. Runs in the page.
+// The same for a picture offered by sharpness: a file marked 3x counts as a third as wide as it is. Occam's logo, 200 px
+// wide on a phone from a 600 px file, filled its 250 px box in the copy (Shopify, 2026-12-27).
 export const ownSizedPictures = async (list) => {
   const imgs = [...document.images], out = [];
   const turn = () => new Promise((r) => { const t = setTimeout(r, 300); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); r(); })); });
   for (const f of list) {
-    const e = imgs[f.i]; if (!e || !f.w || !e.parentNode) continue;
+    const e = imgs[f.i]; if (!e || !(f.w || (f.x && f.x !== 1)) || !e.parentNode) continue;
     const ss = e.getAttribute('srcset'), sz = e.getAttribute('sizes');
-    if (!ss || !sz || /^\s*auto\b/i.test(sz)) continue;
+    if (!ss || (f.w && (!sz || /^\s*auto\b/i.test(sz)))) continue;
     const box = (x) => { const r = x.getBoundingClientRect(); return [r.width, r.height]; };
     // Made new, attribute by attribute: a browser's own copy of a picture keeps the width the note gave it.
     const a = box(e), twin = document.createElement('img');

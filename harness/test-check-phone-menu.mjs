@@ -44,12 +44,33 @@ fs.writeFileSync(path.join(dir, 'wf.html'), wf("document.querySelector('.overlay
 // An accessibility widget's button, labelled as a menu and first in the page, is not the site's menu button.
 fs.writeFileSync(path.join(dir, 'wf-widget.html'), wf("document.querySelector('.overlay').style.display='block'").replace('<div class="bar"', '<div role="button" aria-label="Accessibility menu" style="position:fixed;right:10px;bottom:10px;width:44px;height:44px;background:#40c;z-index:9"></div><div class="bar"'));
 fs.writeFileSync(path.join(dir, 'wf-broken.html'), wf("document.querySelector('.slide.a').style.display='none';document.querySelector('.slide.b').style.display='block'"));
+// A bare link home that only says which part it opens (Studio Swaai, 2026-12-27; other platforms).
+const tied = (works) => `${head}<header><a href="/" aria-controls="nav" class="open"${works ? ` onclick="event.preventDefault();document.body.classList.add('on')"` : ' onclick="event.preventDefault()"'}></a><div class="panel" id="nav"><a href="/a">Shop</a></div></header><div class="page">Hello</div>`;
+fs.writeFileSync(path.join(dir, 'tied.html'), tied(true)); fs.writeFileSync(path.join(dir, 'tied-broken.html'), tied(false));
+// The heading of a fold with only a label (Contourkin), and a header button that says it opens a drawer (Dorina).
+fs.writeFileSync(path.join(dir, 'fold.html'), stock(true).replace(' role="button"', '').replace(' aria-controls="drawer"', ''));
+fs.writeFileSync(path.join(dir, 'fold-broken.html'), stock(false).replace(' role="button"', '').replace(' aria-controls="drawer"', ''));
+fs.writeFileSync(path.join(dir, 'drawer-broken.html'), `${head}<header><button class="open header--drawer-toggle" aria-label="Toggle drawer" aria-haspopup="menu"></button><button class="cart-drawer" aria-label="Cart" style="float:right" onclick="document.body.classList.add('on')">Cart</button><div class="panel"><a href="/a">Shop</a></div></header><div class="page">Hello</div>`);
+// A part of the theme's own making round a menu icon (Tenn Travel).
+fs.writeFileSync(path.join(dir, 'icon-broken.html'), `${head}<header><modal-trigger class="open" style="cursor:pointer"><svg width="30" height="30"><use href="#svg-icon-menu"></use></svg></modal-trigger><div class="panel"><a href="/a">Shop</a></div></header><div class="page">Hello</div>`);
+// A bare link round a letter of an icon font, whose menu answers a finger and not a mouse (Buzzclear).
+const glyph = (on) => `${head}<header><a class="open" style="cursor:pointer"${on ? ` ontouchstart="document.body.classList.add('on')"` : ''}><i class="fc fc-hamburguer" style="display:block;width:30px;height:30px"></i></a><div class="panel"><a href="/a">Shop</a></div></header><div class="page">Hello</div>`;
+fs.writeFileSync(path.join(dir, 'glyph.html'), glyph(true)); fs.writeFileSync(path.join(dir, 'glyph-broken.html'), glyph(false));
+// The plain word, with no label or name (Little Cup Coffee).
+fs.writeFileSync(path.join(dir, 'word-broken.html'), `${head}<header><button>Menu</button><div class="panel"><a href="/a">Shop</a></div></header><div class="page">Hello</div>`);
 const srv = await serve(dir);
 const base = `http://127.0.0.1:${srv.address().port}`;
 try {
   for (const [name, want] of [['other', 'pass'], ['broken', 'fail'], ['sq', 'pass'], ['stock', 'pass'], ['stock-broken', 'fail'], ['wf', 'pass'], ['wf-broken', 'fail'], ['wf-widget', 'pass']]) {
     const r = await check(`${base}/${name}.html`, 'mobile', { shotPrefix: path.join(dir, name), isCopy: false });
     assert.equal(r.mobileMenu, want, `${name}: the phone menu test says ${want}`);
+  }
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  for (const [name, want, off] of [['tied', 'pass'], ['tied-broken', 'fail'], ['fold', 'pass'], ['fold-broken', 'fail'], ['drawer-broken', 'fail'], ['icon-broken', 'fail'], ['glyph', 'pass'], ['glyph-broken', 'fail'], ['word-broken', 'fail'], ['glyph', 'fail', 'menuFingerTap'], ['tied-broken', 'n/a', 'menuByWhatItOpens']]) {
+    if (off) process.env.PRESERVE_OFF = off;
+    const r = await check(`${base}/${name}.html`, 'mobile', { shotPrefix: path.join(dir, name), isCopy: false });
+    delete process.env.PRESERVE_OFF;
+    assert.equal(r.mobileMenu, want, `${name}${off ? ' switched off' : ''}: the phone menu test says ${want}`);
   }
 } finally { srv.close(); }
 console.log('check phone menu: ok');

@@ -69,6 +69,24 @@ assert.equal(await val('panel'), '#ffffff', 'opening the page again does not put
 await page.fill('#burl', 'broken.example'); await page.click('#bread'); await sleep(4500);
 assert.match(await text(), /couldn’t open that address.*pick your colors by hand/, 'a site that won’t open says so');
 assert.equal(await val('panel'), '#ffffff', 'and leaves the colors alone');
+// Until a brand is applied, review has a Brand step of its own and the Tour tab leaves it to that step. Settings opened
+// from a Preserve goes straight to Branding, and Back returns to that Preserve.
+await page.evaluate(() => { location.hash = '#/copy/9x2arj4e'; }); await sleep(1200);
+if (await page.evaluate(() => !!document.querySelector('#cdlg')?.open)) { await page.locator('#cdlg button.secondary').first().click(); await sleep(600); }
+await page.locator('button', { hasText: /^\s*\d\.\s*Tour/ }).first().click(); await sleep(700);
+assert.equal(await page.locator('#tabs button[data-t="brand"]').count(), 1, 'no brand applied: a Brand step');
+assert.doesNotMatch(await text(), /Style the Tour with your brand/, 'and the Tour tab leaves it to that step');
+await page.evaluate(() => { location.hash = '#/settings/brand/9x2arj4e'; }); await sleep(900);
+assert.equal(await page.evaluate(() => location.hash), '#/settings/brand/9x2arj4e', 'the link opens Settings');
+assert.equal(await page.evaluate(() => Math.abs(document.querySelector('#brand').getBoundingClientRect().top) < 120), true, 'at Branding');
+await page.click('#bapply'); await sleep(600);
+await page.locator('a.back').click(); await sleep(1000);
+assert.equal(await page.evaluate(() => location.hash), '#/copy/9x2arj4e', 'Back returns to the Preserve');
+await page.reload({ waitUntil: 'load' }); await sleep(1200);
+if (await page.evaluate(() => !!document.querySelector('#cdlg')?.open)) { await page.locator('#cdlg button.secondary').first().click(); await sleep(600); }
+assert.equal(await page.locator('#tabs button[data-t="brand"]').count(), 0, 'brand applied: no Brand step next time');
+await page.locator('button', { hasText: /^\s*\d\.\s*Tour/ }).first().click(); await sleep(700);
+assert.match(await text(), /This Tour uses your brand, the same on all your Preserves\. Change your brand/, 'once applied, the Tour tab says so');
 assert.deepEqual(errors, [], 'nothing threw');
 assert.deepEqual(missing, [], 'nothing missing');
 await browser.close(); srv.close();

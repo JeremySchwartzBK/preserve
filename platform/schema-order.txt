@@ -28,4 +28,8 @@ schema-brand-icon.sql
 schema-email-start.sql
 schema-email-start-adobe.sql
 schema-refine-email.sql
+schema-ready-batch.sql
+schema-payments.sql
+schema-embed-default.sql
+schema-tracking.sql
 schema-waitlist.sql

@@ -28,6 +28,7 @@ ${arrow ? `<button class="arr" aria-label="Next slide" style="position:absolute;
 go(${at});${dead ? '' : 'd.forEach(function(b,i){b.onclick=function(){go(i)}});'}${moves ? 'new MutationObserver(function(m,o){o.disconnect();setTimeout(function(){go(0)},100)}).observe(d[0],{attributes:true,attributeFilter:["data-pv-ctl"]});' : ''}</script></body></html>`;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dots-'));
 const pages = { arrLive: row({ arrow: '#000' }), arrRound: row({ arrow: '#c80', round: true }), arrPlain: row({ arrow: '#c80' }), live: row({ at: 0 }), first: row({ at: 0 }), later: row({ at: 2 }), dead: row({ at: 0, dead: true }), big: row({ at: 0, big: true }), moved: row({ at: 2, moves: true }) };
+pages.own = row({ at: 0 }).replaceAll('is-active', 'is-primary');
 for (const [k, html] of Object.entries(pages)) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
@@ -51,6 +52,12 @@ try {
   // (2026-12-23) The copy's slideshow has moved on between the listing of its dots and the press.
   const moved = await probeControls(b, `${base}/moved/desktop`, 'desktop', { isCopy: true });
   ok('a copy whose slideshow moved on after its dots were listed is not held: the dot not lit at the press is pressed', !compareControls(live, moved, 'desktop')['control-does-nothing'].length);
+  // (2026-12-27, Little Big Bikes) A theme's own word for lit ("is-primary"): the odd one out among the dots is the lit one.
+  const own = await probeControls(b, `${base}/own/desktop`, 'desktop');
+  ok('a dot lit in a theme\'s own word is told by its odd class, and another is pressed', Object.values(own.controls).filter((c) => c.kind === 'dot' && c.on).length === 1 && Object.values(own.controls).some((c) => c.reacted >= 0.04));
+  process.env.PRESERVE_OFF = 'dotOddOne';
+  const ownOld = await probeControls(b, `${base}/own/desktop`, 'desktop');
+  ok('with that switch off the lit dot is pressed and nothing moves', !Object.values(ownOld.controls).some((c) => c.reacted >= 0.04));
   process.env.PRESERVE_OFF = 'dotLitNow';
   const movedOld = await probeControls(b, `${base}/moved/desktop`, 'desktop', { isCopy: true });
   ok('with that switch off the dot chosen at the listing is pressed, lit by then, and the working copy is held', compareControls(live, movedOld, 'desktop')['control-does-nothing'].length > 0);

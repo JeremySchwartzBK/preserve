@@ -229,6 +229,11 @@ export const OVERLAY_SELECTORS = [
   // rounds 5 and 6, 2026-12-24).
   '.osano-cm-window', '.osano-cm-dialog', '.osano-cm-widget',
   '#hs-eu-cookie-confirmation', '#hs-banner-parent', '._hj-widget-container', '._hj_feedback_container', 'iframe[id^="_hjSafeContext"]',
+  // GetSiteControl's widget (sign-up sheets, bars), sealed in a component of its own at the end of the page: it opens
+  // only once a visitor has scrolled, long after the pop-ups were marked, and covered a third of Little Big Bikes' live
+  // phone page while the check looked: its film read as changing with the scroll, and a press on a dot under it landed
+  // on the sheet (Shopify working set, 2026-12-27). One placed inside the page is the site's own and stays.
+  'body > getsitecontrol-widget',
   '[data-sqs-type="announcement-bar"]',
   // Promotions added by apps: referral/discount ribbons and tabs (Friendbuy and the like), and anything capture marked
   // as a promo (markPromos below).
@@ -273,7 +278,7 @@ export const OVERLAY_SELECTORS = [
     // under it, and since the same list hides them in the live pictures no check saw it, Shopify round 5, 2026-12-26.
     // Its window-sized pop-up is named above for every platform, and a form pinned over the page is marked by
     // markPromos; a form in the page's flow stays. PRESERVE_OFF=klaviyoInlineStays)
-    '[class*="omnisend-form"]', '[id*="omnisend"]', ...((process.env.PRESERVE_OFF || '').split(',').includes('klaviyoInlineStays') ? ['.needsclick.kl-private-reset-css-Xuajs1', '[class*="klaviyo-form"]'] : []), '[id^="privy"]', '[class*="privy-"]', '[id^="attentive_overlay"]', '#attentive_creative', '[id^="justuno"]', '[class*="ju_"]',
+    '[class*="omnisend-form"]', '[id*="omnisend"]', ...((process.env.PRESERVE_OFF || '').split(',').includes('klaviyoInlineStays') ? ['.needsclick.kl-private-reset-css-Xuajs1', '[class*="klaviyo-form"]'] : []), '[id^="alia-root"]', '[id^="privy"]', '[class*="privy-"]', '[id^="attentive_overlay"]', '#attentive_creative', '[id^="justuno"]', '[class*="ju_"]',
     '#shopify-pc__banner', '.shopify-pc__banner__dialog', '#shopify-chat', 'inbox-online-store-chat', '#gorgias-chat-container', '#tidio-chat', '[id*="smile-ui"]', '#locale-popup', '[class*="geolocation"]', 'localization-popup',
     'iframe[src*="referralcorner"]', 'iframe[src*="smile.io"]', '#smile-ui-lite-container', 'iframe[src*="rivo"]', '[id*="gw-"][class*="floating"]', '.cc-popup', '[class*="age_modal"]', '[class*="age-verif"]', '[id*="age-verif"]', '[class*="wheelio"]', '[class*="scratch"][class*="popup"]', '[id*="popup"][role="dialog"]',
   ] : []),
@@ -701,6 +706,10 @@ export function markPromos() {
   const holdsSiteWays = (e) => !!(e.querySelector('nav,[role="navigation"],[role="search"],input[type="search"],form[action*="search" i]') || [...e.querySelectorAll('a[href]')].some((a) => { try { const u = new URL(a.href); return u.origin === location.origin && u.pathname.replace(/\/$/, '') === '' && !u.search && a.querySelector('img,svg'); } catch { return false; } }));
   const OFFER = /\d+\s*%\s*off|\$\s*\d+\s*off|discount|free shipping|refer a friend|give \$|get \$\d+|save \d+%|promo code|coupon/i;
   const CLOSE = /^\s*(x|×|✕|✖|close)\s*$/i;
+  // A part of a menu written with a role in place of the element: Buzzclear's phone menu is a pinned box, as large as the
+  // window, inside <div role="navigation">. It stood open while pop-ups were looked for, was marked as one, and the copy's
+  // menu button led to an empty page (Shopify, 2026-12-27). Not on Squarespace until a site check. window.__pvNoRoleMenu
+  const inMenu = (e) => !window.__pvNoRoleMenu && !(window.Static && window.Static.SQUARESPACE_CONTEXT) && !!e.closest('[role="navigation"]');
   let n = 0;
   // A Klaviyo form pinned over the page (a flyout in a corner, a bar along an edge, its teaser) is a pop-up; one in the
   // page's flow is the store's own sign-up form and stays. Not on Squarespace, where they were never named.
@@ -708,6 +717,15 @@ export function markPromos() {
     if (e.closest('[data-preserve-promo]')) continue;
     let top = null; for (let a = e; a && a !== document.body && a !== document.documentElement; a = a.parentElement) { const p = getComputedStyle(a).position; if (p === 'fixed' || p === 'sticky') top = a; }
     if (top && !holdsSiteWays(top)) { top.setAttribute('data-preserve-promo', ''); n++; }
+  }
+  // A box once marked stays one when it shrinks: Alia's "Mystery Discount" pop-up on Guests on Earth folds into a small
+  // tab in the corner once it is shut, the same box ("alia-root-460795") written anew without our mark, and the tab
+  // stood in the copy (Shopify held-back set, 2026-12-27). The names (ids) of marked boxes are remembered; a box of
+  // that name still pinned to the window is marked again. Not on Squarespace until a site check. window.__pvNoPromoIds
+  if (!(window.Static && window.Static.SQUARESPACE_CONTEXT) && !window.__pvNoPromoIds) {
+    const ids = (window.__pvPromoIds ||= new Set());
+    for (const e of document.querySelectorAll('[data-preserve-promo][id]')) if (e.id) ids.add(e.id);
+    for (const id of ids) { const e = document.getElementById(id); if (e && !e.hasAttribute('data-preserve-promo') && /fixed|sticky/.test(getComputedStyle(e).position) && !holdsSiteWays(e)) { e.setAttribute('data-preserve-promo', ''); n++; } }
   }
   // A layer that opened by itself and takes every tap: whatever is under it can't be reached until it is dismissed (a
   // signup or prize pop-up an app adds, a consent wall). The dimmed-layer test below misses the ones whose outer box
@@ -776,7 +794,7 @@ export function markPromos() {
       // round 4, 2026-12-23). Not on Squarespace until a site check there. PRESERVE_OFF=formSheets (the capture
       // sets window.__pvNoFormSheets)
       const sheet = !sqs && !window.__pvNoFormSheets && !!e.querySelector('input:not([type="hidden"]):not([type="search"]),textarea') && closer(e);
-      if ((!overDrop(e) && hits < (sheet ? 5 : Math.max(4, 7 - (total - hits)))) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
+      if ((!overDrop(e) && hits < (sheet ? 5 : Math.max(4, 7 - (total - hits)))) || e.closest('header,#header,nav,[data-preserve-promo],[data-preserve-ui]') || inMenu(e) || e.querySelector('main,nav') || [...e.querySelectorAll('header,footer')].some((x) => !ownParts(x))) continue;
       if (e.closest('main') && (sqs || !closer(e))) continue;
       // Nor the site's header with its phone menu open over the window: Primitive Skate's, built from plain boxes with
       // no <nav>, took every tap while its menu stood open, was marked here, and the phone copy had no header at all
@@ -803,7 +821,9 @@ export function markPromos() {
       if (e.tagName !== 'IFRAME' && !e.shadowRoot && !sealed.has(e) && !e.querySelector('button,[role="button"],input,textarea,select,a[href],iframe')) continue;
       e.setAttribute('data-preserve-promo', ''); n++; if (overDrop(e)) dialogs++;
     }
-    if (dialogs && !drop.closest('[data-preserve-promo]')) { drop.setAttribute('data-preserve-promo', ''); n++; }
+    // (Not the veil of the page's own menu or cart, open at that moment: LeTAO's "NavDrawerOverlay" went with a sign-up
+    // sheet, and the page beside the copy's open phone menu was not veiled, 2026-12-27.)
+    if (dialogs && !drop.closest('[data-preserve-promo]') && (window.__pvNoRoleMenu || !/nav|menu|drawer|cart/i.test(`${drop.id} ${drop.getAttribute('class') || ''}`))) { drop.setAttribute('data-preserve-promo', ''); n++; }
   }
   // A notice bar across the very top of the page that visitors can close (Lantern's "It's official" bar with its "Close
   // Notification" button, 2026-12-09, gap 158: kept in the Preserve, page pushed down by its height). Squarespace's own
@@ -833,9 +853,19 @@ export function markPromos() {
   }
   const SQS = !!(window.Static && window.Static.SQUARESPACE_CONTEXT) || !!document.querySelector('.sqs-announcement-bar-dropzone,#siteWrapper,.sqs-layout');
   const COOKIES = /\bcookies?\b/i, CONSENT = /accept|agree|consent|privacy|preferences|decline|reject|got it|allow|manage|akzeptier|ablehn|zustimm|einverstanden|datenschutz|refuser|aceptar|rechazar|accetta|rifiuta|weiger|akkoord|toestaan|godkänn|afvis|tillad/i;
+  // The veil of the page's own menu or cart while that stands open is no modal's: Minimad Things' "NavDrawerOverlay" was
+  // marked when pop-ups were looked for with the phone menu open, and was gone beside the copy's menu (Shopify,
+  // 2026-12-28). Named as one, and with a panel of links or a cart open in the window. Not on Squarespace.
+  const menuVeil = (e) => {
+    const named = /nav|menu|drawer|cart/i; if (window.__pvNoRoleMenu || !named.test(`${e.id} ${e.getAttribute('class') || ''}`) || e.querySelector('a,button,input,iframe')) return false;
+    return [...document.querySelectorAll('[id*="nav" i],[id*="menu" i],[id*="drawer" i],[id*="cart" i],[class*="drawer" i],[class*="menu" i]')].some((m) => {
+      if (m === e || m.contains(e) || !/fixed|absolute/.test(getComputedStyle(m).position) || m.querySelectorAll('a[href]').length < 3 || !m.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+      const b = m.getBoundingClientRect(), w = Math.min(b.right, innerWidth) - Math.max(b.left, 0), h = Math.min(b.bottom, innerHeight) - Math.max(b.top, 0); return w >= Math.min(200, innerWidth * 0.4) && h >= innerHeight * 0.4;
+    });
+  };
   for (const e of document.querySelectorAll('body *')) {
     const s = getComputedStyle(e);
-    if (s.position !== 'fixed' || s.display === 'none' || e.closest('header,#header,[data-preserve-promo]')) continue;
+    if (s.position !== 'fixed' || s.display === 'none' || e.closest('header,#header,[data-preserve-promo]') || inMenu(e)) continue;
     const r = e.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     // A layer over the whole window that dims the page behind it is a modal someone has to dismiss: a signup or
@@ -846,7 +876,7 @@ export function markPromos() {
     // read too, or the backdrop of a theme's own pop-up was no dimmed layer to us. Not on Squarespace until a site check.
     const bgNew = !bg && !SQS ? s.backgroundColor.match(/^color\(\s*[\w-]+\s+[^/)]+(?:\/\s*([\d.]+)(%?))?\s*\)$/) : null;
     const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : bgNew ? (bgNew[1] === undefined ? 1 : +bgNew[1] * (bgNew[2] ? 0.01 : 1)) * +s.opacity : 0;
-    if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95 && !(!SQS && menuVeil(e))) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
     // A layer over the whole window that holds nothing but a consent app's boxes is that app's holder: dimmed more
     // lightly than the modal rule above asks, it stayed in the live reference pictures after the notice inside it was
     // hidden by name, and Eddie Rocket's copy read as differing over the whole first screen (consent.studio, 2026-12-15).
@@ -890,6 +920,17 @@ export function markPromos() {
     // was still dropped whole by this rule; Shopify working set, 2026-12-23.)
     const siteHeader = () => !SQS && holdsSiteWays(e);
     if (!SQS && s.visibility !== 'hidden' && text && text.length < 600 && e.querySelector('input[type="email"],input[name*="email" i]') && closeBtn() && !siteHeader()) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    // The question a store asks by where the visitor sits, "you seem to be in the United States, go to our US site?":
+    // pinned, a line or two, a link to the same name under another ending and a button that says no. It speaks to the
+    // capture's own whereabouts, not to the page, and covered the header all the way down (Premiata, premiata.eu to
+    // premiata.us, 2026-12-28). Any language: the addresses decide, not the words.
+    if (!SQS && !window.__pvNoSisterStore && s.visibility !== 'hidden' && text && text.length < 300 && !siteHeader()) {
+      const label = (h) => String(h || '').replace(/^www\d?\./, '').split('.')[0], here = location.hostname.replace(/^www\d?\./, '');
+      const acts = [...e.querySelectorAll('a[href],button,[role="button"]')].filter((b) => b.getBoundingClientRect().width);
+      const away = acts.filter((b) => b.tagName === 'A' && /^http/.test(b.protocol) && b.hostname.replace(/^www\d?\./, '') !== here && label(b.hostname) === label(here));
+      const home = acts.some((b) => b.tagName === 'A' && b.hostname.replace(/^www\d?\./, '') === here && !/^#/.test(b.getAttribute('href') || ''));   // the site's own links: a header
+      if (label(here).length > 2 && away.length && !home && acts.length <= 4 && acts.some((b) => b.tagName !== 'A')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    }
     if (area > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
     if (!closeBtn()) continue;
     // A pinned box that holds the site's way around (its logo linked to the home page, a search field, a menu) is the
@@ -928,8 +969,14 @@ export function markPromos() {
   if (!SQS && !window.__pvNoChat) for (const f of document.querySelectorAll('iframe')) {
     let e = null; for (let a = f.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') e = a;
     if (!e && getComputedStyle(f).position === 'fixed') e = f;
-    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]')) continue;
-    const s = getComputedStyle(e), r = e.getBoundingClientRect(), area = r.width * r.height;
+    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]') || inMenu(e)) continue;
+    const s = getComputedStyle(e); let r = e.getBoundingClientRect(), area = r.width * r.height;
+    // Pinned at a point with no size of its own, its frames hanging off it (Bambuser's chat on Mackage: a round button
+    // and an "Ask our in-store team" box; the phone copy kept their empty outline): as big as the frames that show.
+    if (area < 4 && !window.__pvNoChatPoint) {
+      const q = (e === f ? [f] : [...e.querySelectorAll('iframe')]).filter((x) => getComputedStyle(x).visibility !== 'hidden').map((x) => x.getBoundingClientRect()).filter((x) => x.width > 4 && x.height > 4);
+      if (q.length) { const l = Math.min(...q.map((x) => x.left)), t = Math.min(...q.map((x) => x.top)); r = new DOMRect(l, t, Math.max(...q.map((x) => x.right)) - l, Math.max(...q.map((x) => x.bottom)) - t); area = q.reduce((n2, x) => n2 + x.width * x.height, 0); }
+    }
     if (s.display === 'none' || s.visibility === 'hidden' || area < 900 || area > innerWidth * innerHeight * 0.2 || !(+s.zIndex >= 10000)) continue;
     // In a lower corner: its middle in the lower part of the window, one side near a side of the window and the
     // other not (a strip across the whole bottom is something else).
@@ -974,7 +1021,7 @@ export function markPromos() {
       // set, 2026-12-25) counts only by the name of an outside script, below. window.__pvNoAppBtnUnseen
       const unseen = s.visibility === 'hidden' || +s.opacity < 0.1; if (unseen && window.__pvNoAppBtnUnseen) continue;
       const addOn = e.closest('.shopify-app-block,[id^="shopify-block-"]');   // a hint that adds: the platform's own mark on an add-on's block
-      if (e.hasAttribute('data-preserve-promo') || e.closest('[data-preserve-promo],[data-preserve-ui]') || (!addOn && e.closest('header,#header,nav,main,footer'))) continue;
+      if (e.hasAttribute('data-preserve-promo') || e.closest('[data-preserve-promo],[data-preserve-ui]') || (!addOn && (e.closest('header,#header,nav,main,footer') || inMenu(e)))) continue;
       const r = e.getBoundingClientRect();
       if (r.width < 20 || r.height < 20 || r.width > 240 || r.height > 240 || r.width * r.height > innerWidth * innerHeight * 0.05) continue;
       if (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue;
@@ -1001,7 +1048,7 @@ export function markPromos() {
   // no link, field or film in it. Marked like a chat bubble. PRESERVE_OFF=chatBubble
   if (!SQS && !window.__pvNoChat) for (const b of document.querySelectorAll('[aria-haspopup="dialog"],[aria-haspopup="true"]')) {
     let e = null; for (let a = b; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') { e = a; break; }
-    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]')) continue;
+    if (!e || e.hasAttribute('data-preserve-promo') || e.closest('header,#header,nav,main,[data-preserve-promo],[data-preserve-ui]') || inMenu(e)) continue;
     const lab = ((b.getAttribute('aria-label') || '') + ' ' + (b.textContent || '')).replace(/\s+/g, ' ').trim();
     if (!/\b(chat|talk|message|help|support|ask|question)/i.test(lab)) continue;
     const r = e.getBoundingClientRect(), area = r.width * r.height;
@@ -1025,7 +1072,10 @@ export function markPromos() {
     // (Only the pinned parts that take up room are weighed: Usersnap's tab also keeps an empty pinned holder, nothing by
     // nothing, and with it counted the tab was never marked; New York Cares, round 6, 2026-12-24.)
     const shown = pinned.filter((x) => { const r = x.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
-    if (shown.length && shown.every(at)) { h.setAttribute('data-preserve-promo', ''); n++; }
+    // (Or a sheet along the window's edge that asks for an address: larger than a tab, and no less a pop-up.)
+    const asks = !window.__pvNoSealedSheet && !!h.shadowRoot.querySelector('input[type="email"],input[name*="email" i],input[placeholder*="email" i]');
+    const sheet = (x) => { const r = x.getBoundingClientRect(); return r.width * r.height < innerWidth * innerHeight * 0.6 && (r.top < 4 || innerHeight - r.bottom < 24 || r.left < 4 || innerWidth - r.right < 4); };
+    if (shown.length && shown.every((x) => at(x) || (asks && sheet(x)))) { h.setAttribute('data-preserve-promo', ''); n++; }
   }
   // A marked pop-up whose own style attribute outranks any stylesheet (Alias Mae's sign-up form: style="all: initial
   // !important") stays on screen however we hide marked ones: it covered the live page in the check's pictures and
@@ -1034,6 +1084,7 @@ export function markPromos() {
     const st = e.style; if (!st) continue;
     if (['all', 'display', 'visibility'].some((k) => st.getPropertyPriority(k) === 'important') && st.getPropertyValue('display') !== 'none') st.setProperty('display', 'none', 'important');
   }
+  if (window.__pvPromoIds) for (const e of document.querySelectorAll('[data-preserve-promo][id]')) if (e.id) window.__pvPromoIds.add(e.id);
   return n;
 }
 
@@ -1421,9 +1472,51 @@ export function wbandCss(bands) {
 // Stylesheets the copy loads after its first screen (export-static.mjs): the ones our first-screen step set to load
 // late (atf.mjs, they carry its onload) become stylesheets that switch on once fetched. With `ours`, a fetch-ahead
 // hint the site wrote itself, still not applied to the page when it was saved, is taken out instead of switched on.
+// What is left of a data- attribute's words once the addresses of captured files are taken out (export-static.mjs).
+// An attribute that only held addresses (a loader's data-src, a list of picture sizes) comes back empty, as it always
+// has. One that holds settings as well keeps them: a section's data-current-styles names its background picture, and
+// with the whole attribute emptied, a rule of the site's own keyed on another setting in it (content in the right-hand
+// half of the section) stopped matching, and a newsletter section was laid out full width (60-site test, 2026-12-27).
+export function withoutAddresses(v, marker, keepRest = true) {
+  if (!keepRest) return '';
+  const rest = String(v).replace(new RegExp('[^\\s"\'(),]*' + marker.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '[^\\s"\'(),]*', 'g'), '');
+  return /[a-zA-Z]{3}/.test(rest.replace(/\b\d+(\.\d+)?[wx]\b/g, '')) ? rest : '';
+}
+
 export function lateStyles($, ours) {
   $('link[rel=preload][as=style]').each((_, el) => {
     if (ours && !/this\.rel\s*=\s*['"]stylesheet/.test($(el).attr('onload') || '')) { $(el).remove(); return; }
     $(el).attr('rel', 'stylesheet').attr('media', 'print').attr('onload', "this.media='all'");
   });
+}
+
+// One whose tree cannot be kept, but which shows nothing of its own: only the page's content, put in a slot, with
+// the rest unseen (Shopify's <shopify-account>, its account button on every newer store: the theme's own icon and
+// "Account" in a plain button, and a sign-in window that stays shut). The slot is kept in a box laid out like the
+// one it stands in. Photographed, it came out blank, and SoccerMaxx's phone bar had a gap where "Account" is
+// (Shopify working set, 2026-12-26).
+// (Put on the page once; used by capture.mjs shadowStills and, for what a press opens, interact.mjs.)
+export function slottedHelper() {
+  window.__pvSlotted = (el) => {
+    const sr = el.shadowRoot; if (!sr) return null;
+    const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 1 && e.getBoundingClientRect().height > 1;
+    const shown = [], own = (root) => {
+      for (const e of root.querySelectorAll('*')) {
+        if (e.tagName === 'SLOT' && root === sr && e.assignedElements().some(seen)) { shown.push(e); continue; }
+        if (e.tagName === 'SLOT' || /^(STYLE|SCRIPT|LINK|TEMPLATE)$/.test(e.tagName)) continue;
+        if (e.parentElement && e.parentElement.closest('slot') && shown.includes(e.parentElement.closest('slot'))) continue;
+        const text = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+        if ((text || /^(IMG|SVG|VIDEO|CANVAS|IFRAME|INPUT|TEXTAREA|SELECT|OBJECT|EMBED)$/i.test(e.tagName)) && seen(e)) return true;
+        if (e.shadowRoot && seen(e) && own(e.shadowRoot)) return true;
+      }
+      return false;
+    };
+    if (own(sr) || !shown.length) return null;
+    const P = ['display', 'flex-direction', 'align-items', 'justify-content', 'gap', 'padding', 'margin', 'border', 'border-radius', 'background-color', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-transform', 'text-align', 'white-space', 'cursor'];
+    return shown.map((sl) => {
+      const box = sl.parentElement, slot = `<slot${sl.name ? ` name="${sl.name.replace(/[&"<]/g, '')}"` : ''}></slot>`; if (!box) return slot;
+      const cs = getComputedStyle(box), r = box.getBoundingClientRect();
+      return `<div style="${P.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(';').replace(/"/g, "'")};box-sizing:border-box;min-width:${+r.width.toFixed(2)}px;min-height:${+r.height.toFixed(2)}px">${slot}</div>`;
+    }).join('');
+  };
 }

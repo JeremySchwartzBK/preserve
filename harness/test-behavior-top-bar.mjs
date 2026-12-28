@@ -16,8 +16,8 @@ const html = (held, short) => `<!doctype html><html><head><meta name="viewport" 
 section{height:${short ? 300 : 900}px}section:nth-child(odd){background:#eee}</style></head><body>
 <div id="hd"><a href="/">Store</a></div>
 <section data-section-id="a"><p>One</p></section><section data-section-id="b"><p>Two</p></section><section data-section-id="c"><p>Three</p></section><section data-section-id="d"><p>Four</p></section><section data-section-id="e"><p>End</p></section>
-<script>${held === 2 ? "hd.style.cssText='position:fixed;top:0;left:0;right:0;transform:translateY(-100%)';hd.setAttribute('data-pv-dir','{}');hd.textContent='Store'" : held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
-for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1], ['lostdir', 2, 0]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
+<script>${held === 2 ? "hd.style.cssText='position:fixed;top:0;left:0;right:0;transform:translateY(-100%)';hd.setAttribute('data-pv-dir','{}');hd.textContent='Store'" : held === 6 ? "hd.classList.add('stuck');hd.setAttribute('data-pv-dir','{}')" : held === 3 ? "addEventListener('scroll',function(){hd.classList.toggle('stuck',scrollY>810)},{passive:true})" : held === 5 ? "var y0=0;addEventListener('scroll',function(){var up=scrollY<y0;y0=scrollY;hd.style.cssText=up&&scrollY>0?'position:sticky;top:0':''},{passive:true})" : held === 4 ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck');hd.style.background='none';hd.style.pointerEvents='none';hd.firstElementChild.style.cssText=scrollY>1200?'display:block;transform:translateY(-100px)':''},{passive:true})" : held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
+for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1], ['lostdir', 2, 0], ['livelate', 3, 0], ['liveslid', 4, 0], ['liveback', 5, 0], ['dirstuck', 6, 0]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
 const srv = await serve(dir), base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
 try {
@@ -29,6 +29,19 @@ try {
   assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-not-held'], [], 'a copy that holds it passes');
   assert.equal(compareBehavior(live, lost, 'desktop')['top-bar-not-held'].length, 1, 'a copy that lets it go is found: ' + JSON.stringify(lost.top));
   assert.deepEqual(compareBehavior(lost, live, 'desktop')['top-bar-not-held'], [], 'a bar only the copy holds is not this finding');
+  // One that takes hold only further down than the first look (Bezier Games, 810 px, 2026-12-27).
+  const late = await probe('livelate', false);
+  assert.equal(late.top.held, true, 'a bar that takes hold further down is held: ' + JSON.stringify(late.top));
+  assert.equal(compareBehavior(late, lost, 'desktop')['top-bar-not-held'].length, 1, 'and a copy without it is found');
+  // The holder stays pinned and the header slides out of it as the page goes down (Glacier, 2026-12-28).
+  const slid = await probe('liveslid', false);
+  assert.equal(slid.top.down, false, 'an empty holder is no bar: ' + JSON.stringify(slid.top));
+  assert.equal(compareBehavior(slid, good, 'desktop')['top-bar-stays'].length, 1, 'and a copy whose header never leaves is found');
+  // Gone going down, back on the way up (Tote Label, 2026-12-28): a copy that never brings it back is found.
+  const back = await probe('liveback', false), gone = await probe('lost', true);
+  assert.deepEqual([back.top.down, back.top.back, gone.top.back], [false, true, false], JSON.stringify([back.top, gone.top]));
+  assert.equal(compareBehavior(back, gone, 'desktop')['top-bar-not-back'].length, 1, 'found');
+  assert.deepEqual([compareBehavior(back, back, 'desktop'), compareBehavior(gone, back, 'desktop'), compareBehavior(back, good, 'desktop')].map((r) => r['top-bar-not-back'].length), [0, 0, 0], 'alike, only in the copy, or held all along: not this');
   // It is its own: a header that leaves on the live page and stays over the copy all the way down (Lobie, 2026-12-23).
   assert.equal(compareBehavior(lost, live, 'desktop')['top-bar-stays'].length, 1, 'a bar only the copy holds is found');
   assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-stays'], [], 'one both hold is not');
@@ -41,9 +54,15 @@ try {
     assert.equal(compareBehavior(goes, stays, 'mobile')['top-bar-stays'].length, 1, 'a bar the copy keeps showing where the live page took it away is found');
     assert.deepEqual(compareBehavior(goes, { ...stays, top: { ...stays.top, held: false, down: false } }, 'mobile')['top-bar-stays'], [], 'a copy that takes it away too passes');
     assert.deepEqual(compareBehavior({ ...goes, top: { ...goes.top, down: true } }, stays, 'mobile')['top-bar-stays'], [], 'a bar the live page still holds further down is not this');
+    // A copy that turns its bar with the scroll's direction is excused, unless the bar is still there after a few more
+    // steps down (Mycurestore, 2026-12-28).
+    const turns = { ...stays, top: { ...stays.top, dirAny: true } };
+    assert.deepEqual(compareBehavior(goes, turns, 'mobile')['top-bar-stays'], [], 'one jump does not tell which way it was going');
+    assert.equal(compareBehavior(goes, { ...turns, top: { ...turns.top, stepped: true } }, 'mobile')['top-bar-stays'].length, 1, 'still there after steps down');
     process.env.PRESERVE_OFF = 'topBarStaysDown'; assert.deepEqual(compareBehavior(goes, stays, 'mobile')['top-bar-stays'], [], 'rule off'); delete process.env.PRESERVE_OFF;
   }
   // A copy whose bar the capture saw turn with the scroll's direction, away at both depths (Altos Labs, 2026-12-24).
+  assert.equal((await probe('dirstuck', true)).top.stepped, true, 'a copy whose bar turns in name only still shows it after steps down');
   const ld = await probe('lostdir', true);
   assert.equal(ld.top.dir, true, 'the direction bar is seen: ' + JSON.stringify(ld.top));
   assert.deepEqual(compareBehavior(live, ld, 'desktop')['top-bar-not-held'], [], 'a bar that turns with the direction is not this finding');
@@ -53,6 +72,16 @@ try {
   process.env.PRESERVE_OFF = 'topBarHeld';
   const l2 = await probe('live', false); assert.equal(l2.top, undefined, 'rule off: not looked for');
   assert.deepEqual(compareBehavior(l2, lost, 'desktop')['top-bar-not-held'], []);
+  // Header menus (header-menus.mjs, 2026-12-27): hovered on both sides, and one that opens on the live page only is found.
+  const { probeHeaderMenus } = await import('./header-menus.mjs');
+  const menus = async (open) => { const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.setContent(`<style>body{margin:0;height:3000px}header{display:flex;gap:40px;height:70px;align-items:center;padding:0 40px}.sub{display:none;position:absolute;left:0;top:70px;width:1200px;height:300px;background:#cde}${open.map((i) => `#m${i}:hover .sub{display:block}`).join('')}</style><header>${[1, 2].map((i) => `<div id="m${i}"><a href="/${i}">Menu ${i}</a><div class="sub">Things</div></div>`).join('')}<a href="/about">About</a></header><main>Page</main>`);
+    const r = await probeHeaderMenus(p); await p.close(); return r; };
+  const both = await menus([1, 2]), one = await menus([1]);
+  assert.ok(both['menu 1'] >= 2 && both['menu 2'] >= 2 && both.about === 0, 'two menus open, a plain link does not: ' + JSON.stringify(both));
+  const said = (l, c) => compareBehavior({ ...live, menus: l }, { ...good, menus: c }, 'desktop')['dropdown-broken'];
+  assert.ok(/menu 2/.test(said(both, one)[0]?.detail) && !/menu 1/.test(said(both, one)[0].detail), 'the one shut in the copy is named');
+  assert.deepEqual([said(both, both), said(one, both), said(both, {}), said(null, one)], [[], [], [], []], 'alike, live shut, no such item, not looked at: nothing said');
   console.log('top bar held: ok');
 } finally { await browser.close(); srv.close(); }
 process.exit(0);

@@ -8,7 +8,8 @@ import { REPLICA_SCRIPT } from './build.mjs';
 const b = await launch();
 try {
   const p = await b.newPage({ viewport: { width: 1000, height: 700 } });
-  await p.setContent(`<!doctype html><body>
+  // (The page itself can carry a recorded press's mark: every one of eleven real copies did.)
+  await p.setContent(`<!doctype html><body data-pv-at="0">
     <button type="button" id="q" class="quick-add-btn" title="Add to cart" data-action="add"><span>Add to cart</span></button>
     <button type="button" id="i" aria-label="Buy it now"><svg width="20" height="20"></svg></button>
     <button type="button" id="o" onclick="window.plain=1">Show sizes</button>
@@ -24,6 +25,11 @@ try {
     <button type="submit" name="add" id="w" data-pv-at="12" data-pv-actc="" onclick="document.getElementById('over').style.display='block'"><span>Quick look</span></button>
     <div id="over" style="display:none;position:fixed;left:25%;top:25%;width:50%;height:50%;background:#fff" onclick="this.style.display='none'">Window</div>
     <span data-pv-actc="3"><button type="button" id="r" onclick="window.rec=1">Add to bag</button></span>
+    <form action="/localization" onsubmit="return false"><button type="button" id="cc" aria-expanded="false" aria-controls="cl">United States (USD $)</button><button type="button" id="cr" aria-controls="cl" data-pv-at="13" onclick="window.lang=1">English</button><ul id="cl" hidden><li>France</li></ul></form>
+    <form action="/search"><button type="button" id="cs" aria-controls="cl" onclick="window.other=1">Filters</button></form>
+    <details id="cd"><summary id="cart" aria-label="View cart">Open</summary></details>
+    <button type="button" id="se" class="header__icon--search" onclick="document.getElementById('sp').style.display='block'">Find</button><div id="sp" style="display:none;position:fixed;right:0;top:0;width:40%;height:100%;background:#fff" onclick="this.style.display='none'">Search panel</div>
+    <button type="button" id="sf" aria-label="Search" onclick="document.getElementById('fi').focus()">Find</button><input id="fi">
     ${REPLICA_SCRIPT}</body>`);
   const note = () => p.evaluate(() => [...document.querySelectorAll('[role=status]')].map((e) => e.textContent).join('|'));
   assert.equal(await note(), '', 'no note yet');
@@ -31,6 +37,16 @@ try {
   await p.click('#r'); assert.equal(await p.evaluate(() => window.rec), 1, 'a recorded press is left to its player'); assert.equal(await note(), '');
   // (Where that press brings nothing over the window, the note follows half a second on: see the end of this test.)
   await p.waitForTimeout(800); assert.match(await note(), /Forms and checkout/, 'and says so when nothing came of it'); await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
+  // A country picker whose list nothing recorded opens (Shopify, 2026-12-27); one with a recorded press keeps it, and
+  // a button in any other form that names what it opens is left alone as before.
+  const wipe = () => p.evaluate(() => document.querySelector('[role=status]').textContent = '');
+  await p.click('#cc'); assert.match(await note(), /Forms and checkout/, 'a country picker shows the note'); await wipe();
+  await p.click('#cr'); assert.equal(await p.evaluate(() => window.lang), 1, 'a recorded picker opens'); assert.equal(await note(), '');
+  await p.click('#cs'); assert.equal(await p.evaluate(() => window.other), 1, 'another form\'s button is left alone'); assert.equal(await note(), '');
+  // A cart button that brings nothing up says so; a search button that opens its panel, or goes to a field, does not.
+  await p.click('#cart'); await p.waitForTimeout(800); assert.match(await note(), /Forms and checkout/, 'a dead cart button shows the note'); await wipe();
+  await p.click('#se'); await p.waitForTimeout(800); assert.equal(await note(), '', 'a search button that opens its panel stays quiet'); await p.evaluate(() => { document.getElementById('sp').style.display = 'none'; });
+  await p.click('#sf'); await p.waitForTimeout(800); assert.equal(await note(), '', 'and so does one that goes to its field');
   await p.click('#q'); assert.match(await note(), /Forms and checkout have been disabled/, 'a quick-add button shows the note');
   await p.evaluate(() => document.querySelector('[role=status]').textContent = '');
   await p.click('#i'); assert.match(await note(), /Forms and checkout/, 'so does one named only by its label');

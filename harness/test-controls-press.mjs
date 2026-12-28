@@ -27,8 +27,18 @@ document.getElementById('go').addEventListener('click', function(){ location.hre
 ${dead ? '' : "[1,2,3].forEach(function(k){document.getElementById('t'+k).addEventListener('click',function(){document.querySelectorAll('.panel').forEach(function(p){p.classList.remove('on')});document.getElementById('p'+k).classList.add('on')})});"}
 </script></body></html>`;
 
+const menuPage = page().replace('<section data-section-id="s1">', `<section data-section-id="s0"><div id="bar" style="position:relative;z-index:9;height:60px;background:#fff"><div id="shop" style="width:120px;height:60px;cursor:pointer">Shop</div><div id="drop" style="display:none;position:absolute;top:60px;left:0;right:0;height:900px;background:#fc9">All we sell</div></div>
+<script>shop.onmouseenter=function(){drop.style.display='block'};bar.onmouseleave=function(){drop.style.display='none'}</script></section><section data-section-id="s1">`);
+// A footer heading over a shut list, holding a link, no hand cursor (Studio Swaai, 2026-12-27).
+const foldPage = (dead) => page().replace('</main></section>', `</main></section><footer><h4 id="fh" style="margin:20px;width:300px;height:30px"><a href="/help" style="cursor:inherit">Help pages</a></h4><ul id="fl" style="display:none;height:120px"><li><a href="/a">Delivery</a></li></ul></footer>${dead ? '' : "<script>fh.onclick=function(e){e.preventDefault();fl.style.display='block'}</script>"}`);
+// A thin strip of words between two arrows at the top of a page, nothing around it tall enough short of the page
+// (Primitive Skate's message bar, 2026-12-28).
+const stripPage = (dead) => `<!doctype html><body style="margin:0"><div id="all" style="height:4000px"><section data-section-id="st"><div style="position:relative;height:32px;overflow:hidden;background:#111;color:#fff;text-align:center;line-height:32px">
+<button class="s__prev" aria-label="Previous" style="position:absolute;left:0;top:0;width:32px;height:32px;z-index:2">&lt;</button><button class="s__next" aria-label="Next" style="position:absolute;right:0;top:0;width:32px;height:32px;z-index:2">&gt;</button>
+<div class="m">Free shipping over fifty</div><div class="m" style="display:none">Ten new boards this week</div><div class="m" style="display:none">Returns within a month</div></div></section></div>
+${dead ? '' : "<script>let i=0;const M=[...document.querySelectorAll('.m')],go=(d)=>{M[i].style.display='none';i=(i+d+3)%3;M[i].style.display=''};document.querySelector('.s__prev').onclick=()=>go(-1);document.querySelector('.s__next').onclick=()=>go(1)</script>"}</body></html>`;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'press-'));
-for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
+for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage, fold: foldPage(), foldDead: foldPage(true), strip: stripPage(), stripDead: stripPage(true) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
 try {
@@ -47,6 +57,29 @@ try {
   process.env.PRESERVE_OFF = 'pressCheck';
   const off = await probeControls(b, `${base}/live/desktop`, 'desktop');
   ok('the switch turns it off', !Object.values(off.controls).some((c) => c.kind === 'press'));
+  delete process.env.PRESERVE_OFF;
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const [sl, sc, sd] = await Promise.all([['strip'], ['strip', true], ['stripDead', true]].map(([k, isCopy]) => probeControls(b, `${base}/${k}/desktop`, 'desktop', { isCopy })));
+  ok('a thin strip whose arrows work raises nothing', !compareControls(sl, sc, 'desktop')['control-does-nothing'].length);
+  ok('a thin strip whose arrows do nothing in the copy is caught', compareControls(sl, sd, 'desktop')['control-does-nothing'].some((x) => /another message/.test(x.detail)));
+  process.env.PRESERVE_OFF = 'thinStrips';
+  const so = await probeControls(b, `${base}/strip/desktop`, 'desktop'); delete process.env.PRESERVE_OFF;
+  ok('without the strip rule the press reads as next to nothing', Object.values(so.controls).filter((c) => c.kind === 'next' || c.kind === 'prev').every((c) => c.words == null && !(c.reacted >= 0.04)));
+  // A menu that stays open while the pointer is anywhere in its bar must not lie over the next part pressed: the
+  // pointer rests off the page between presses, not in the corner, which is the bar (Yellowbox, 2026-12-26).
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const menu = async (o) => { if (o) process.env.PRESERVE_OFF = o; const r = await probeControls(b, `${base}/menu/desktop`, 'desktop'); delete process.env.PRESERVE_OFF; return Object.values(r.controls).find((c) => c.kind === 'press' && /practice/.test(c.label)); };
+  const [kept, corner] = [await menu(), await menu('pointerOffPage')];
+  ok('a part under a menu is reached once the menu has shut', kept?.reacted >= 0.05);
+  ok('with the pointer left in the corner the menu is in the way', !(corner?.reacted >= 0.05));
+  const fold = (n, copy) => probeControls(b, `${base}/${n}/desktop`, 'desktop', { isCopy: copy });
+  const fl = await fold('fold'), fd = await fold('foldDead', true), fs2 = await fold('fold', true);
+  const said = (r) => compareControls(fl, r, 'desktop')['control-does-nothing'].filter((x) => /Help pages/.test(x.detail)).length;
+  ok('a folded footer heading that is dead in the copy is caught', said(fd) === 1);
+  ok('one that opens there too is not', said(fs2) === 0);
+  process.env.PRESERVE_OFF = 'foldedCheck';
+  ok('the switch leaves it out', !Object.values((await fold('fold')).controls).some((c) => /Help pages/.test(c.label)));
+  delete process.env.PRESERVE_OFF;
 } finally { await b.close(); srv.close(); }
 console.log(failed ? `${failed} FAILED` : 'ok');
 process.exit(failed ? 1 : 0);

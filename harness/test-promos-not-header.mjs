@@ -44,5 +44,15 @@ try {
     assert.deepEqual(got, [], `menu open: the header is kept: ${JSON.stringify(got)}`);
     await p.close();
   }
+  // A phone menu as large as the window, open, in a box that says it is a menu by its role (Buzzclear, 2026-12-27).
+  for (const off of [false, true]) {
+    const p = await b.newPage({ viewport: { width: 390, height: 844 } });
+    const menu = '<div class="nav side-nav" role="navigation"><div class="inner" style="position:fixed;inset:0;z-index:400;background:#7ab"><a class="close">x</a><ul><li><a href="/shop">Shop</a></li><li><a href="/about">About</a></li></ul></div></div>';
+    await p.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><body style="margin:0">${menu}<div style="height:3000px">${'<p>Page <b>words</b></p>'.repeat(60)}</div></body>` }));
+    await p.goto('http://shop.test/'); if (off) await p.evaluate(() => { window.__pvNoRoleMenu = 1; });
+    await p.evaluate(markPromos);
+    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('[data-preserve-promo]')].map((e) => e.className)), off ? ['inner'] : [], off ? 'the rule off: the open menu is taken for a pop-up, as before' : 'an open menu named by its role is kept');
+    await p.close();
+  }
   console.log('promos not header: ok');
 } finally { await b.close(); }

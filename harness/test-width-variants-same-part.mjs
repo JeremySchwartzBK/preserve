@@ -33,5 +33,16 @@ try {
     }
     await p.close();
   }
+  // A slideshow that sizes itself a step behind the window is left at the size it had before the tour (Grundig's, 2026-12-27).
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  for (const off of [false, true]) {
+    if (off) process.env.PRESERVE_OFF = 'variantsPutBack'; else delete process.env.PRESERVE_OFF;
+    const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.setContent(`<!doctype html><style>body{margin:0}</style><main><div id="v" style="height:576px"><p>Slide</p></div></main><script>var w=innerWidth;addEventListener('resize',function(){document.getElementById('v').style.height=w*0.4+'px';w=innerWidth})</script>`);
+    await widthVariants(p, 'desktop');
+    const h = await p.evaluate(() => document.getElementById('v').style.height);
+    assert.equal(h, off ? '768px' : '576px', off ? 'without the rule it keeps the size of the last width visited' : 'its height is put back');
+    await p.close();
+  }
   console.log('ok');
-} finally { delete process.env.PRESERVE_OFF; await b.close(); }
+} finally { delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM; await b.close(); }
