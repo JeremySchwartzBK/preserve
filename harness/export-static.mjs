@@ -540,7 +540,10 @@ for (const layout of ['desktop', 'mobile']) {
     const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.webp';
     if (!fs.existsSync(path.join(assetDir, name))) { fs.writeFileSync(path.join(assetDir, name), buf); bytes += buf.length; }
     const w = Math.round(meta.width / dpr), h = Math.round(meta.height / dpr);
-    const pic = `<img src="a/${name}" alt="" decoding="async" class="preserve-embed-still" style="display:block;width:100%;max-width:${w}px;height:auto;aspect-ratio:${w}/${h};cursor:pointer;margin:0 auto" data-preserve-replica="1">`;
+    // The room it kept above and below itself (capture.mjs, stillRoom). One shown inside its own box needs none.
+    const room = $(el).is('[data-preserve-pin-still]') ? null : /^(-?[\d.]+) (-?[\d.]+)$/.exec($(el).attr('data-pv-still-room') || '');
+    $(el).removeAttr('data-pv-still-room');
+    const pic = `<img src="a/${name}" alt="" decoding="async" class="preserve-embed-still" style="display:block;width:100%;max-width:${w}px;height:auto;aspect-ratio:${w}/${h};cursor:pointer;margin:${room ? `${room[1]}px auto ${room[2]}px` : '0 auto'}" data-preserve-replica="1">`;
     // A block a refinement's AI pick asked to show as a picture (pins.mjs markPinStills) keeps its own box, so it stays
     // where the layout puts it and pins, tour stops and credits still find it; only what's inside is replaced.
     if ($(el).is('[data-preserve-pin-still]')) { $(el).removeAttr('data-preserve-still').removeAttr('data-preserve-pin-still').empty().append(pic); stills.push({ layout, src: 'pinned block', replaced: true }); continue; }

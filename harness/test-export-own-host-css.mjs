@@ -10,8 +10,9 @@ import sharp from 'sharp';
 import { buildVariant } from './build.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-ownhost-')), site = path.join(dir, 'site'), out = path.join(dir, 'out');
-fs.mkdirSync(path.join(site, 'raw'), { recursive: true });
-const page = '<!doctype html><html><head><title>t</title><link rel="stylesheet" href="//shop.example.com/cdn/flags.css"></head><body><p>Shop</p><i class="flag" style="display:block;width:20px;height:20px"></i></body></html>';
+fs.mkdirSync(path.join(site, 'raw'), { recursive: true }); fs.mkdirSync(path.join(site, 'stills'));
+fs.writeFileSync(path.join(site, 'stills', 'pay.png'), await sharp({ create: { width: 200, height: 40, channels: 3, background: '#eee' } }).png().toBuffer());
+const page = '<!doctype html><html><head><title>t</title><link rel="stylesheet" href="//shop.example.com/cdn/flags.css"></head><body><p>Shop</p><i class="flag" style="display:block;width:20px;height:20px"></i><pay-line data-preserve-still="pay.png" data-pv-still-room="12 8"></pay-line><pay-line data-preserve-still="pay.png"></pay-line></body></html>';
 for (const f of ['rendered-desktop.html', 'rendered-mobile.html', 'server.html']) fs.writeFileSync(path.join(site, f), page);
 fs.writeFileSync(path.join(site, 'raw', 'css1'), '.flag{background:image-set(url(//cdn.example.net/flags.png?v=1) 1x,url(//cdn.example.net/flags-2x.png?v=1) 2x) no-repeat}');
 for (const [f, w] of [['png1', 20], ['png2', 40]]) fs.writeFileSync(path.join(site, 'raw', f), await sharp({ create: { width: w, height: w, channels: 3, background: '#24a' } }).png().toBuffer());
@@ -30,5 +31,8 @@ const sheet = (off) => {
 const on = sheet(''), off = sheet('cssAsked');
 assert.match(on, /image-set\(url\([0-9a-f]{12}\.\w+\) 1x,\s*url\([0-9a-f]{12}\.\w+\) 2x\)/, 'both pictures are in the copy: ' + on);
 assert.match(off, /cdn\.example\.net/, 'the rule off: the address is left as written, as before');
+// A sealed part shown as its picture keeps the room it had above and below itself (Augustink's "Pay over time" line).
+const stills = [...fs.readFileSync(path.join(out, 'on', 't', 'desktop.html'), 'utf8').matchAll(/<img [^>]{0,200}preserve-embed-still[^>]{0,300}>/g)].map((m) => m[0]);
+assert.deepEqual(stills.map((t) => /margin:([^"]+)"/.exec(t)?.[1]), ['12px auto 8px', '0 auto'], 'the picture stands with the same room: ' + stills.join('\n'));
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('export own-host stylesheet: ok');

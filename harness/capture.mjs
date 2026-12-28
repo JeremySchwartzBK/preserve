@@ -6562,6 +6562,15 @@ export async function shadowStills(page, outDir, prof, info) {
     const have = new Map(); for (const e of document.querySelectorAll('[data-preserve-still$=".png"]')) { const k = sig(e); if (k && !have.has(k)) have.set(k, e.getAttribute('data-preserve-still')); }
     let n = 0; for (const e of document.querySelectorAll('[data-pv-still-miss]')) { e.removeAttribute('data-pv-still-miss'); const k = sig(e), f = k && have.get(k); if (f) { e.setAttribute('data-preserve-still', f); n++; } }
     return n; }).catch(() => 0); if (tw) info.shadowStillsTwins = (info.shadowStillsTwins || 0) + tw; }
+  // The room such an element keeps above and below itself goes with its picture (export-static.mjs): Shopify's "Pay over
+  // time" line holds 12 px over and 8 px under it, and without them everything under it on Augustink's page stood 20 px
+  // too high, on both layouts (Shopify working set, 2026-12-28). Not Squarespace. PRESERVE_OFF=stillRoom
+  if (otherPlatform() && !ruleOff('stillRoom')) await page.evaluate(() => {
+    for (const e of document.querySelectorAll('[data-preserve-still$=".png"]')) {
+      const cs = getComputedStyle(e), t = parseFloat(cs.marginTop) || 0, b = parseFloat(cs.marginBottom) || 0;
+      if ((t || b) && cs.display !== 'inline' && !/absolute|fixed/.test(cs.position)) e.setAttribute('data-pv-still-room', `${t} ${b}`);
+    }
+  }).catch(() => {});
   await page.evaluate(() => scrollTo(0, 0)); await sleep(500);
 }
 
