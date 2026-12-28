@@ -30,5 +30,14 @@ try {
   const seen = [];
   for (const y of [0, 30, 60, 120, 200, 300, 600]) { await copy.evaluate((y) => scrollTo(0, y), y); await sleep(120); seen.push(await copy.evaluate(() => document.getElementById('wrap').classList.contains('stuck'))); }
   assert.deepEqual(seen, [false, true, true, true, true, true, true], 'stuck from where live sticks it, and it stays stuck: ' + seen);
+  // A carousel that marks its current slide as the page first moves is not a scroll effect (Girlfriend, phone,
+  // 2026-12-27); steps standing one under another that take their names from the scroll still are.
+  const ROW = SITE.replace('<section>Two', `<div style="overflow:hidden"><ul style="display:flex;margin:0;padding:0;list-style:none">${['is-active', 'is-next', ''].map((c) => `<li class="hooper-slide ${c}" style="flex:0 0 100%;height:200px">Review</li>`).join('')}</ul></div><ol>${[0, 1].map(() => '<li class="step slide" style="height:300px">Step</li>').join('')}</ol><section>Two`)
+    .replace('</script>', `addEventListener('scroll',function(){var l=document.querySelectorAll('.hooper-slide');l[0].className='hooper-slide '+(scrollY>40?'is-prev':'is-active');l[1].className='hooper-slide '+(scrollY>40?'is-active':'is-next')},{passive:true});addEventListener('scroll',function(){document.querySelectorAll('.step').forEach(function(e){e.classList.toggle('lit',e.getBoundingClientRect().top<400)})},{passive:true})</script>`);
+  const marks = async (off) => { process.env.PRESERVE_OFF = off; const p = await browser.newPage({ viewport: { width: 390, height: 844 } }); await p.setContent(ROW); await sleep(300); await scrollSpy(p);
+    const r = await p.evaluate(() => [document.querySelectorAll('.hooper-slide[data-pv-spy]').length, document.querySelectorAll('.step[data-pv-spy]').length]); await p.close(); return r; };
+  const on = await marks(''), was = await marks('spyNotSlides'); delete process.env.PRESERVE_OFF;
+  assert.equal(on[0], 0, 'the carousel keeps its own marks'); assert.ok(on[1] > 0, 'the steps are still recorded: ' + on);
+  assert.ok(was[0] > 0, 'rule off: they were taken for a scroll effect: ' + was);
   console.log('scroll spy stuck header: ok');
 } finally { await browser.close(); }

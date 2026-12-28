@@ -37,5 +37,26 @@ try {
   assert.equal(on.flipped, false, 'the page is left as it was');
   const off = await run(true);
   assert.ok(!off.what.some((w) => /arrow/.test(w)), 'switched off, it is not tried: ' + JSON.stringify(off));
+  // A country picker sits in a form, and forms are left alone; its list opens all the same (Steeltown Garage's as the
+  // pointer comes onto it, others by a press, Shopify 2026-12-27). No choice in it is ever pressed, nor a form's own
+  // button, so nothing is sent.
+  const PICK = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}form{position:relative;display:inline-block;margin:30px}summary,button{width:200px;height:36px}.list{position:absolute;top:40px;left:0;width:260px;height:240px;background:#246}.list button{display:block}[hidden]{display:none}</style></head><body>
+<form id="f1" action="/localization" method="post"><details id="d"><summary>Canada</summary><div class="list"><button name="country_code" value="US">United States</button></div></details></form>
+<form id="f2" action="/en/localization" method="post"><button type="button" id="b" aria-expanded="false" aria-controls="l">English</button><div class="list" id="l" hidden><button name="locale_code" value="fr">Fran\u00e7ais</button></div></form>
+<form id="f3" action="/contact" method="post"><button type="button" id="c" aria-expanded="false" aria-controls="m">More</button><div class="list" id="m" hidden>Fields</div></form><div style="height:900px"></div>
+<script>window.sent=0;document.addEventListener('submit',function(e){e.preventDefault();window.sent++});
+var d=document.getElementById('d');d.addEventListener('mouseenter',function(){d.open=true});d.addEventListener('mouseleave',function(){d.open=false});
+[['b','l'],['c','m']].forEach(function(x){var b=document.getElementById(x[0]),l=document.getElementById(x[1]);b.addEventListener('click',function(){l.hidden=!l.hidden;b.setAttribute('aria-expanded',String(!l.hidden))})})</script></body></html>`;
+  const pick = async (off) => {
+    process.env.PRESERVE_OFF = off ? 'pickersOpen' : '';
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 } });
+    await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: PICK }));
+    await ctx.addInitScript(LISTEN_INIT); const page = await ctx.newPage(); await page.goto('https://site.test/'); await sleep(500);
+    const rec = await recordInteractions(page, 'desktop'), sent = await page.evaluate(() => window.sent);
+    const has = await page.evaluate(() => { const A = (id) => !!document.querySelector(`#${id}[data-pv-at],#${id} [data-pv-at]`); return { d: A('f1'), b: A('f2'), c: A('f3') }; });
+    await ctx.close(); return { has, kinds: (rec.states || []).map((s) => s.k).sort().join(''), sent };
+  };
+  assert.deepEqual(await pick(false), { has: { d: true, b: true, c: false }, kinds: 'ch', sent: 0 }, 'both pickers open, the other form is left alone and nothing is sent');
+  assert.deepEqual(await pick(true), { has: { d: false, b: false, c: false }, kinds: '', sent: 0 }, 'with the rule off neither is tried');
   console.log('acts hover shown: ok');
 } finally { await browser.close(); }

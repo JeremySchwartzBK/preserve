@@ -435,7 +435,15 @@
       // 70 px wide, the rule was taken to hold for every card, and the button, which the live store shows on the
       // card being pointed at, vanished there in the copy; Vino Disco, Shopify round 4, 2026-12-22.)
       const cqOk = (r, e) => !r.conds.some((c) => c[0] === 'container') || containerOk(e, r.conds);
-      for (const r of RULES) if (r.hover && active(r.conds)) for (const sel of [hovered(r.raw), r.sel]) { try { for (const e of document.querySelectorAll(sel)) if (e.hasAttribute('data-pz') && cqOk(r, e)) affected.add(e); } catch {} }
+      // (Only what the hover changes: an element a rule matches both at rest and now keeps that rule, so nothing
+      // about it is new. Taken with the rest, every ":not(:hover)" rule on the page brought all its elements along for
+      // each part pointed at, three seconds a part on Dorina's phone page and 400 parts: the step ran out of its
+      // twenty minutes twice, Shopify held-back set, 2026-12-27. Elements inside the part itself are always read, as a
+      // variable set on it reaches them.)
+      const only = window.__ocHoverChanged;
+      if (only) for (const r of RULES) { if (!r.hover || !active(r.conds)) continue; let now = [], was = []; try { now = [...document.querySelectorAll(hovered(r.raw))]; } catch {} try { was = [...document.querySelectorAll(r.sel)]; } catch {}
+        const N = new Set(now), W = new Set(was); for (const e of new Set([...now, ...was])) if ((N.has(e) !== W.has(e) || el.contains(e)) && e.hasAttribute('data-pz') && cqOk(r, e)) affected.add(e); }
+      else for (const r of RULES) if (r.hover && active(r.conds)) for (const sel of [hovered(r.raw), r.sel]) { try { for (const e of document.querySelectorAll(sel)) if (e.hasAttribute('data-pz') && cqOk(r, e)) affected.add(e); } catch {} }
       const out = {};
       for (const e of affected) {
         const o = {};

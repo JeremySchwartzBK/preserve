@@ -16,7 +16,7 @@ const page0 = `<!doctype html><style>body{margin:0}.tall{height:5000px;backgroun
 addEventListener('scroll',function(){var y=scrollY;if(y===y0)return;var d=y>y0?1:-1;if(d!==dir){dir=d;turn=y0}y0=y;
 if(d<0)b.classList.remove('away');else if(y>50&&y-turn>=250)b.classList.add('away')});</script>`;
 let copy = '';
-const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url === '/copy' ? copy : page0); }).listen(0);
+const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url === '/copy' ? copy : q.url === '/two' ? page0.replace('<div class="tall">', '<div style="position:fixed;right:0;bottom:0;width:80px;height:40px;background:#c33">Help</div><div class="tall">') : page0); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
@@ -42,6 +42,14 @@ for (const off of [true, false]) {
   await v.mouse.wheel(0, -100); await sleep(1200);
   assert.equal(await top(), 0, 'back the moment the page goes up');
   await page.close(); await v.close();
+}
+// The same bar beside another part held by the window that never changes: the longer steps up and down made for that one
+// send the bar away, and the longer way down after them saw nothing change (Glacier, Shopify, 2026-12-28).
+process.env.PRESERVE_PLATFORM = 'shopify';
+for (const [off, kept] of [['', 1], ['dirDownSeen', 0]]) {
+  process.env.PRESERVE_OFF = off; const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await page.goto(base + '/two', { waitUntil: 'load' }); await sleep(300);
+  const r = await scrollDirection(page); assert.equal(r.kept, kept, 'beside a still part, ' + (off || 'on') + ': ' + JSON.stringify(r)); await page.close();
 }
 await browser.close(); srv.close();
 console.log('ok: a bar that leaves only after a longer way down is kept');

@@ -50,5 +50,24 @@ try {
   assert.deepEqual(on.second, [true, 'matrix(1, 0, 0, 1, 0, 0)'], 'the second slide in the copy is at rest too');
   const offHome = await run('homeOnlyDiffers');
   assert.equal(offHome.first, 'scale(1.3)', 'with the rule off the first picture is saved enlarged, as before');
+
+  // Its dots are thrown away and drawn again while it is recorded (a carousel library does so when the window's width
+  // changes): the page is saved with the new row, not with the old one put back beside it (DLG International Trading,
+  // 2026-12-28).
+  const dots = async (off) => {
+    process.env.PRESERVE_OFF = off;
+    const page = await b.newPage({ viewport: { width: 1100, height: 700 } });
+    await page.setContent(html.replace('</div></div><script', `<p id="dots" style="position:absolute;bottom:0;left:300px;margin:0"></p></div></div><script`).replace('</script></body>', `
+      function draw() { var d = document.getElementById('dots'); [].slice.call(d.children).forEach(function (x) { x.remove(); }); for (var j = 0; j < ${N}; j++) { var u = document.createElement('u'); u.textContent = j + 1; u.style.cssText = 'display:inline-block;width:12px;height:12px'; d.appendChild(u); } mark(); }
+      function mark() { [].slice.call(document.getElementById('dots').children).forEach(function (u, j) { u.className = j === i ? 'dot on' : 'dot'; }); }
+      var was = show, turns = 0; show = function (k) { was(k); if (++turns === 4) draw(); else mark(); }; draw();
+</script></body>`));
+    await page.waitForTimeout(300);
+    const out = await recordGalleries(page, { watchMs: 1500, maxSteps: 12, maxMs: 40000 });
+    assert.ok(out.find((r) => r.steps), 'recorded: ' + JSON.stringify(out));
+    const n = await page.evaluate(() => [document.querySelectorAll('#dots u').length, document.querySelectorAll('#dots u.on').length, turns >= 4]); await page.close(); return n;
+  };
+  assert.deepEqual(await dots(''), [N, 1, true], 'one row of dots, one of them current');
+  assert.notEqual((await dots('homeRedrawn'))[0], N, 'with the rule off the old dots are put back beside the new ones');
 } finally { await b.close(); }
 console.log('gallery home differs: ok');

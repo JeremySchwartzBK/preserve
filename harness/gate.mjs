@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, movesByItself, probeStuck, probePhoneMenu, countBrokenImages } from './check.mjs';
+import { check, diffPct, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, menuLostLinks, menuMisplaced, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
@@ -90,6 +90,7 @@ const LAYOUT_TEXT = {
   'part-size-differs': 'a part of the page is a different size than on the live page',
   'part-moved': 'a part of the page sits in a different place than on the live page',
   'row-starts-elsewhere': 'a row of items starts at a different item than on the live page',
+  'left-over-part': 'something shows that is not on the live page',
   'picture-size-differs': 'a picture shows at a different size than on the live page',
   'text-wraps-differently': 'text breaks onto a different number of lines than on the live page',
   'parts-overlap-differently': 'parts of the page overlap differently than on the live page',
@@ -107,6 +108,8 @@ const BEHAVIOR_TEXT = {
   'scroll-effect-lost': 'an effect that plays as you scroll on the live page doesn\u2019t',
   'section-backdrop-differs': 'a section has a different background colour than on the live page',
   'top-bar-not-held': 'a bar that stays at the top of the window as the live page scrolls goes away with the page here',
+  'dropdown-broken': 'a header menu that opens on the live page doesn\u2019t open',
+  'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
   'top-bar-stays': 'a bar stays at the top of the window as the page scrolls down here, and goes away on the live page',
   'control-does-nothing': 'pressing an arrow, dot or button moves its part on the live page and does nothing here',
   'control-moves-differently': 'a part moved by its arrows or dots shows gaps while it moves',
@@ -467,6 +470,19 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         if (live === 'fail') { if (c.spots) delete c.spots['phone-menu-broken']; }
         else fail('phone-menu-broken', L('burger menu does not open'));
       }
+      // The menu opens: it must hold the links the live one shows (other platforms). PRESERVE_OFF=menuHoldsItsLinks
+      if (c.menuItems) {
+        const live = await withBrowser((b) => probePhoneMenu(b, url, { list: true })).catch(() => null);
+        const lost = menuLostLinks(live?.items, c.menuItems);
+        info.phoneMenu = { copy: 'pass', live: live?.state ?? null, items: [live?.items?.length ?? null, c.menuItems.length], lost: lost.slice(0, 6) };
+        if (lost.length) fail('phone-menu-broken', L(`the menu opens without its links (${lost.slice(0, 3).join(', ')})`));
+        // …laid out as there. Seen twice before it holds: a menu caught sliding in stands elsewhere. PRESERVE_OFF=menuLaidOut
+        else if (!ruleOff('menuLaidOut') && menuMisplaced(live?.at, c.menuAt).length) {
+          const again = await withBrowser((b) => Promise.all([probePhoneMenu(b, `${base}/${id}/mobile`, { list: true }), probePhoneMenu(b, url, { list: true })])).catch(() => []);
+          const off = menuMisplaced(again[1]?.at, again[0]?.at);
+          if (off.length) { info.phoneMenu.misplaced = off.slice(0, 6); fail('phone-menu-broken', L(`the menu opens with its links out of place (${off.slice(0, 3).join(', ')})`)); }
+        }
+      }
       if (c.dropdown === 'fail') fail('dropdown-broken', L('folder dropdown does not open'));
       if (c.replicaNotice === 'fail') fail('replica-notice-missing', L('a link navigated away instead of showing the preview notice'));
       // Each gallery against the same one on the live page (by block): an arrow that moves it there must move it here,
@@ -536,6 +552,16 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
                 if (lost.length) { const more = await withBrowser((b) => movesByItself(b, url, prof, lost.slice(0, 8))); lost = lost.filter((k) => !more.has(k)); }
               } }
           }
+          // Still lost: up to two more looks at the copy alone. An entrance the copy showed in any look is there: Guests
+          // on Earth's logo fades in within the first second, and a busy machine began both looks at the copy after
+          // that (Shopify working set, 2026-12-27). Other platforms. PRESERVE_OFF=entranceAsked
+          for (let n = 0; n < 2 && lost.length && otherPlatform() && !ruleOff('entranceAsked'); n++) {
+            const more = await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true })).catch(() => null);
+            if (more?.__entrances) lost = lost.filter((k) => !entranceNear(more.__entrances, k));
+          }
+          // And what is left on the first screen is watched from inside the copy (check.mjs opensInView).
+          // Other platforms. PRESERVE_OFF=entranceWatched
+          if (lost.length && otherPlatform() && !ruleOff('entranceWatched')) { const seen = await withBrowser((b) => opensInView(b, `${base}/${id}/${prof}`, prof, lost)).catch(() => new Set()); lost = lost.filter((k) => !seen.has(k)); }
           info.motion[prof].entrances = { live: Object.keys(liveE).length, copy: Object.keys(copyE).length, lost: lost.length };
           // What shows on the live page as the visitor scrolls with the wheel and stays blank in the copy.
           const blank = (S, k) => S && S[k] === false;

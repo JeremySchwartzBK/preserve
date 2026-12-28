@@ -15,9 +15,11 @@ const S = [[150, 150], [370, 42], [120, 150], [150, 150], [370, 42], [120, 150],
 const strip = (late, k, still) => `<div id="shopify-section-a" class="shopify-section"><h2>Smart, strong, speed</h2><div style="overflow:hidden;width:900px"><div class="row${still ? ' still' : ''}">${S.map(([w, h]) => (late && h > 100 ? `<img style="width:0;height:0">` : `<img src="${pic(w, h)}" style="width:${w * k}px;height:${h * k}px">`)).join('')}</div></div></div>`;
 // Three cards, the third cut by the side of the window. late = the first two pictures are not drawn yet.
 const row = (late, w) => `<div id="shopify-section-c" class="shopify-section"><h2>Blog posts</h2><div style="display:flex;gap:30px;margin-left:20px;overflow-x:auto;width:calc(100vw - 20px)">${[0, 1, 2].map((i) => `<div style="flex:none;width:${w}px;height:400px">${late && i < 2 ? '' : `<img src="${pic(w, 400)}" style="width:${w}px;height:400px;display:block">`}</div>`).join('')}</div></div>`;
+// A row of logos stepped along on a timer, one showing at a time; at = which.
+const turning = (at, k) => `<div id="shopify-section-d" class="shopify-section"><h2>As seen in</h2><div data-pv-gal='{"id":0,"auto":4000}' style="overflow:hidden;width:160px"><div style="display:flex;width:max-content;transform:translateX(${-160 * at}px)">${[[130, 36], [100, 76], [150, 36]].map(([w, h]) => `<div style="flex:none;width:160px"><img src="${pic(w, h)}" style="width:${w * k}px;height:${h * k}px"></div>`).join('')}</div></div></div>`;
 const page = (what, late, k) => `<!doctype html><title>Home</title><style>body{margin:0;overflow-x:hidden}
 @keyframes go{from{transform:translateX(0)}to{transform:translateX(-10px)}}.row{display:flex;gap:30px;align-items:center;width:max-content;animation:go 60s linear infinite}.still{animation:none}</style>
-${what === 's' ? strip(late, k) : what === 'p' ? strip(late, k, 1) : row(late, k)}
+${what === 's' ? strip(late, k) : what === 'p' ? strip(late, k, 1) : what === 't' ? turning(late, k) : row(late, k)}
 <div id="shopify-section-b" class="shopify-section" style="height:900px"><p>Bikes built for streets and trails.</p></div>`;
 const srv = http.createServer((q, r) => { const [what, late, k] = q.url.slice(1).split('-'); r.writeHead(200, { 'content-type': 'text/html' }); r.end(page(what, +late, +k)); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
@@ -48,5 +50,13 @@ try {
   delete process.env.PRESERVE_OFF;
   const wide = await probeLayout(b, `${u}/r-0-900`, { isCopy: true });
   assert.ok(diff(liveR, wide).length >= 1, 'a row whose pictures are another size is still found');
+
+  // The same row of logos at another step of its round.
+  const t0 = await probeLayout(b, `${u}/t-0-1`), t1 = await probeLayout(b, `${u}/t-1-1`, { isCopy: true });
+  assert.deepEqual(diff(t0, t1), [], 'a row stepping on a timer, met at another logo');
+  process.env.PRESERVE_OFF = 'picRowTurn';
+  assert.ok(diff(t0, t1).length >= 1, 'with the rule off it is held');
+  delete process.env.PRESERVE_OFF;
+  assert.ok(diff(t0, await probeLayout(b, `${u}/t-1-1.5`, { isCopy: true })).length >= 1, 'logos of another size are still found');
   console.log('layout strip loads late: ok');
 } finally { await b.close(); srv.close(); }
