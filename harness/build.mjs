@@ -490,8 +490,10 @@ var frac=sw.querySelector('.swiper-pagination-current')||(root.querySelectorAll(
 // So does a number the site's own code kept in step, and a line that fills while a slide stands (swiper-count.mjs).
 function beside(q){return [].slice.call((root.querySelectorAll('[data-pv-swiper]').length<2?root:sw).querySelectorAll(q))}
 var nums=beside('[data-pv-swn]'),lines=beside('[data-pv-swf]').map(function(e){try{return[e,JSON.parse(e.getAttribute('data-pv-swf')),null]}catch(x){return null}}).filter(Boolean),lt=0;
+// (A dot saved part way through filling carries the site's own animation in its style, which would leave it full for
+// good once it had run: Sharge's first dot under "Top Picks", 2026-12-29. window.__pvNoSwgClear)
 function fill(){if(reduce||window.__pvStill||!cfg.autoplay||gone())return;lines.forEach(function(l){if(l[2])l[2].cancel();try{l[2]=l[0].animate(l[1].k,{duration:l[1].d,fill:'forwards'})}catch(x){}});
-if(od)dots.forEach(function(b,i){var e=b.querySelector('[data-pv-swg]');if(!e)return;if(e.__pvF)e.__pvF.cancel();e.__pvF=null;if(i===ri(Math.min(n-1,Math.ceil(cur-1e-6))))try{var g=JSON.parse(e.getAttribute('data-pv-swg'));e.__pvF=e.animate(g.k,{duration:g.d,fill:'forwards'})}catch(x){}})}
+if(od)dots.forEach(function(b,i){var e=b.querySelector('[data-pv-swg]');if(!e)return;if(!window.__pvNoSwgClear&&e.style.animationName&&e.style.animationName!=='none')e.style.animation='none';if(e.__pvF)e.__pvF.cancel();e.__pvF=null;if(i===ri(Math.min(n-1,Math.ceil(cur-1e-6))))try{var g=JSON.parse(e.getAttribute('data-pv-swg'));e.__pvF=e.animate(g.k,{duration:g.d,fill:'forwards'})}catch(x){}})}
 var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),tD=tpl(dots,function(e){return e.classList.contains('swiper-pagination-bullet-active')});
 if(od){var z=function(e){return e?[].filter.call(e.classList,own):[]},lit=dots.filter(odOn)[0],dim=dots.filter(function(b){return b!==lit})[0],zl=z(lit),zd=z(dim);tD={on:zl.filter(function(c){return zd.indexOf(c)<0}),off:zd.filter(function(c){return zl.indexOf(c)<0})}}
 if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};

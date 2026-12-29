@@ -31,6 +31,12 @@ try {
     const seen = new Set(); for (let t = Date.now(); Date.now() - t < 3400;) { const [s, on, fill] = await look(); seen.add(`${s}:${on}`); assert.ok(fill === '000' || fill === on || fill.replace(/1/, '0') === '000', `one line at a time: ${fill}`); if (fill === on) seen.add('fills'); await q.waitForTimeout(40); }
     for (const x of ['0:100', '1:010', '2:001', 'fills']) assert.ok(seen.has(x), `${x} in ${[...seen]}`); for (const x of seen) assert.ok(/^(0:100|1:010|2:001|fills)$/.test(x), x);
     await q.locator('.d').nth(2).click(); assert.equal((await look())[1], '001');
+    // A dot saved part way through filling carries the site's animation in its style: it does not stay full (Sharge, 2026-12-29).
+    for (const off of [false, true]) {
+      const q2 = await b.newPage(); await q2.setContent(own([m[0], m[1].replace('2000', '900')], (off ? '<script>window.__pvNoSwgClear=1</script>' : '') + SLIDER_SCRIPT).replace(/<i (?=data-pv-swg)/, '<i style="animation: go 0.3s linear forwards" ')); await q2.waitForTimeout(1200);
+      let two = 0; for (let k = 0; k < 40; k++) { two += await q2.evaluate(() => [...document.querySelectorAll('.d i')].filter((e) => e.offsetWidth > 1).length > 1 ? 1 : 0); await q2.waitForTimeout(40); }
+      assert.equal(two > 4, off, `two full dots at ${two} of 40 looks`); await q2.close();
+    }
   }
   console.log('swiper count: ok');
 } finally { await b.close(); }
