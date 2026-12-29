@@ -302,6 +302,12 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
       if (/verifying (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i.test(first.text.slice(0, 2000))) { why('bot check'); continue; }
       const startKey = controls.find((c) => c.active)?.label || null;
       const states = [{ key: startKey || '(start)', ...first }];
+      // The frame's own box as it stood with the view the visitor first sees. A press can have the page stretch it over
+      // the whole screen, or make it as tall as what opened, and a window that didn't close left it so: a ticket
+      // seller's trip card was saved as a frame laid over the phone's screen, with nothing where it had stood
+      // (2026-12-29). The saved content always starts on that first view, so the box is put back with it.
+      // PRESERVE_OFF=frameBoxBack
+      const style0 = await el.getAttribute('style');
       const details = [], budget = { n: MAX_DETAILS, bytes: MAX_DETAIL_BYTES, ok: true };
       await exploreDetails(page, el, f, states[0], details, budget);
       // Each view button in turn: a view is kept when it shows something the others don't and the frame stayed put.
@@ -329,6 +335,9 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
         await f.evaluate(markControls).catch(() => {});
         await f.click(`[data-pv-ctl="${startKey.replace(/["\\]/g, '\\$&')}"]`, { timeout: 4000 }).catch(() => {});
         await sleep(1000);
+      }
+      if (!ruleOff('frameBoxBack') && (await el.getAttribute('style')) !== style0) {
+        await el.evaluate((e, v) => (v === null ? e.removeAttribute('style') : e.setAttribute('style', v)), style0); await sleep(300);
       }
       states.push(...details);
       await fillExt(states, outDir, manifest, request);
@@ -383,7 +392,8 @@ async function exploreDetails(page, el, f, view, details, budget) {
     // Close it the way a visitor would: Escape, else its close button. Then the view must be as it was.
     await f.evaluate(unmark).catch(() => {});
     const gone = () => f.evaluate(closed, o ? o.text : '').catch(() => false);
-    if (o && !(await gone())) {
+    // (Also one that swapped the whole view for another: nothing of it is saved, but it must not stay open.)
+    if ((o || !ruleOff('frameBoxBack')) && !(await gone())) {
       await page.keyboard.press('Escape').catch(() => {}); await sleep(500);
       if (!(await gone())) { await f.evaluate(pressClose).catch(() => {}); await sleep(600); }
     }
