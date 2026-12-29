@@ -702,6 +702,14 @@ async function layoutCss(base, stage, layout, report) {
       await page.evaluate(() => document.querySelectorAll('.accordion-item').forEach((li) => { li.setAttribute('data-is-open', 'true'); const d = li.querySelector('.accordion-item__dropdown'); if (d) d.classList.add('accordion-item__dropdown--open'); const t = li.querySelector('.accordion-item__click-target'); if (t) t.setAttribute('aria-expanded', 'true'); }));
       const ch = await endObs(); addState('accordion', diffAll(rest, await capture()), ch); await revert(ch);
     }
+    // And closed, for a row the page opens with (the block's own setting shows its first row open): its closed look was
+    // in no state, so the copy's script closed the row and nothing changed. Two team bios on a phone page stayed open
+    // whatever was pressed (2026-12-29). PRESERVE_OFF=accordionShut
+    if (!ruleOff('accordionShut') && await page.evaluate(() => !!document.querySelector('.accordion-item[data-is-open="true"], .accordion-item__dropdown--open'))) {
+      await startObs();
+      await page.evaluate(() => document.querySelectorAll('.accordion-item').forEach((li) => { const d = li.querySelector('.accordion-item__dropdown'), t = li.querySelector('.accordion-item__click-target'); if (li.getAttribute('data-is-open') !== 'true' && !(d && d.classList.contains('accordion-item__dropdown--open'))) return; li.removeAttribute('data-is-open'); if (d) d.classList.remove('accordion-item__dropdown--open'); if (t) t.setAttribute('aria-expanded', 'false'); }));
+      const ch = await endObs(); addState('accordion-shut', diffAll(rest, await capture()), ch); await revert(ch);
+    }
     // Desktop menu folders opened by tap.
     if (await page.evaluate(() => !!document.querySelector('.header-nav button.header-nav-folder-title[aria-controls]'))) {
       await startObs();

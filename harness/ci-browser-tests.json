@@ -153,7 +153,7 @@
   {"name": "Scrolling text keeps its size and shows every word when some were hidden at capture", "file": "test-build-marquee-hidden.mjs", "secs": 1},
   {"name": "Scrolling text set to pause on hover stops under the mouse", "file": "test-marquee-hover-pause.mjs", "secs": 3},
   {"name": "A fixed header switches and comes back the way the live one does", "file": "test-header-scroll.mjs", "secs": 4},
-  {"name": "An accordion opens and closes on the live curve", "file": "test-accordion-curve.mjs", "secs": 2},
+  {"name": "An accordion opens and closes on the live curve, also a row the page opens with", "file": "test-accordion-curve.mjs", "secs": 35},
   {"name": "Parallax on an image block moves its picture in the copy", "file": "test-block-parallax.mjs", "secs": 2},
   {"name": "An image block set to open in a lightbox does so in the copy", "file": "test-lightbox.mjs", "secs": 3},
   {"name": "Block hover animations move on the live curves", "file": "test-hover-curves.mjs", "secs": 2},
