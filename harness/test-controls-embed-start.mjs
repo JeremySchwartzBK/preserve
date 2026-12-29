@@ -17,6 +17,8 @@ const FILM = `<script>(function(){var f=document.getElementById('film'),c=docume
 var k=0;setInterval(function(){x.fillStyle=(k++%2)?'#888':'#878787';x.fillRect(0,0,1,1)},100);
 var v=document.createElement('video');v.muted=true;v.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover';v.srcObject=c.captureStream();f.insertBefore(v,f.firstChild);
 document.getElementById('play').addEventListener('click',function(){v.play()})})()</script>`;
+// A copy that answers with the "this is a replica" note, away from the part (another company's player, not copied).
+const NOTED = `<script>document.getElementById('play').addEventListener('click',function(){var n=document.createElement('div');n.style.cssText='position:fixed;right:10px;bottom:10px;width:280px;background:#fff';n.textContent='You\u2019re viewing an interactive replica of a real website: this part is not included.';document.body.appendChild(n)})</script>`;
 const page = (kind) => `<!doctype html><html><head><style>
 body{margin:0;font:16px sans-serif;background:#eee} #film{position:relative;width:640px;height:360px;margin:40px;background:#888}
 #play{position:absolute;left:280px;top:140px;width:80px;height:80px;background:#c00;border:0;cursor:pointer}
@@ -26,10 +28,11 @@ body{margin:0;font:16px sans-serif;background:#eee} #film{position:relative;widt
 <p style="height:900px">Words of the page.</p></section>
 ${kind === 'live' ? "<script>document.getElementById('play').addEventListener('click',function(){document.getElementById('film').classList.add('on')})</script>" : ''}
 ${kind === 'film' ? FILM : ''}
+${kind === 'note' ? NOTED : ''}
 ${kind === 'copy' ? EMBED_SCRIPT : ''}</body></html>`;
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-start-'));
-for (const k of ['live', 'copy', 'dead', 'film']) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), page(k)); }
+for (const k of ['live', 'copy', 'dead', 'film', 'note']) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), page(k)); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
 const off = process.env.PRESERVE_OFF;
@@ -40,6 +43,9 @@ try {
   assert.equal(nothing(compareControls(live, await probeControls(b, `${base}/copy/desktop`, 'desktop', { isCopy: true }), 'desktop')), 0, 'a press that starts the stand-in player works');
   assert.equal(nothing(compareControls(live, await probeControls(b, `${base}/dead/desktop`, 'desktop', { isCopy: true }), 'desktop')), 1, 'a play button that starts nothing is still caught');
   assert.equal(nothing(compareControls(live, await probeControls(b, `${base}/film/desktop`, 'desktop', { isCopy: true }), 'desktop')), 0, 'a press that starts a film already in place works');
+  assert.equal(nothing(compareControls(live, await probeControls(b, `${base}/note/desktop`, 'desktop', { isCopy: true }), 'desktop')), 0, 'a play button that shows the replica note has answered');
+  process.env.PRESERVE_OFF = 'playNoteCounts';
+  assert.equal(nothing(compareControls(live, await probeControls(b, `${base}/note/desktop`, 'desktop', { isCopy: true }), 'desktop')), 1, 'with that rule off it reads as nothing, as before');
   process.env.PRESERVE_OFF = 'filmStartCounts';
   assert.equal(nothing(compareControls(live, await probeControls(b, `${base}/film/desktop`, 'desktop', { isCopy: true }), 'desktop')), 1, 'with that rule off a nearly still film reads as nothing, as before');
   process.env.PRESERVE_OFF = 'embedStartCounts';

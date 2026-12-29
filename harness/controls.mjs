@@ -433,6 +433,9 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       const running = () => ruleOff('filmStartCounts') ? 0 : c.frame.evaluate((n) => { const q = document.querySelector(`[data-pv-cpart="${n}"]`); return q ? [...q.querySelectorAll('video')].filter((v) => !v.paused && !v.ended && v.readyState >= 2 && v.currentTime > 0 && v.getBoundingClientRect().width >= 40).length : 0; }, c.part).catch(() => 0);
       const pl0 = await running();
       const w0 = strip && await stripWords(c);
+      // (Whether the note is up: a note left by an earlier press says nothing about this one.)
+      const noteUp = () => page.locator(`text=${NOTE}`).first().isVisible().catch(() => false);
+      const note0 = isCopy && c.kind === 'play' && !ruleOff('playNoteCounts') ? await noteUp() : null;
       await h.click({ timeout: 3000, force: true }).catch(() => {}); clicks++;
       const pics = []; let t = 0;
       for (const ms of TIMES) { await sleep(ms - t); t = ms; pics.push(await shot(page)); }
@@ -465,7 +468,11 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       // live page (100%), not in the copy (0%)" for buttons that stop and start their films (Shopify round 5,
       // 2026-12-26). PRESERVE_OFF=filmStopCounts
       const stopped = pl1 < pl0 && !ruleOff('filmStopCounts') && /\b(play|pause)/i.test(c.label || '');
-      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 || pl1 > pl0 || stopped ? 1 : Math.max(after, moved)), gap: r3(gap), ...(words != null ? { words } : {}), ...(away ? { away: true } : {}), ...(rk !== c.key ? { pressed: c.label } : {}) });
+      // A play button whose film is another company's player answers in the copy with the "this is a replica" note, as
+      // meant (Jeremy's review of the 60-site test, 2026-12-27): three right copies were held for a play button that
+      // "does nothing", since the note shows beside the part, not in it. PRESERVE_OFF=playNoteCounts
+      const noted = note0 === false && await noteUp();
+      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 || pl1 > pl0 || stopped || noted ? 1 : Math.max(after, moved)), gap: r3(gap), ...(words != null ? { words } : {}), ...(away ? { away: true } : {}), ...(rk !== c.key ? { pressed: c.label } : {}) });
       await page.keyboard.press('Escape').catch(() => {});
     }
   } catch (e) { out.error = String(e.message || e).slice(0, 300); }

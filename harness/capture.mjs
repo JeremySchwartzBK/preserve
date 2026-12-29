@@ -5061,6 +5061,17 @@ export async function scrollSpy(page) {
     s.cls.forEach((c, i) => { if (c !== down[j].cls[i]) once.add(i); });
     ups.push([j, s]);
   }
+  // A part that slides as its name switches changes its own switching place: an owner's script fades each picture up
+  // 35 px as it comes into the window and measures the picture as drawn, so coming back up the name goes 35 px later
+  // than it came. Where a reading fell in between, up and down disagreed, the part was set aside, and it stayed in its
+  // hidden start for good: pictures missing from a photographer's page (60-site test, 2026-12-29). Up and down may
+  // differ right at a switch, by one reading, where the part agrees elsewhere while switched. PRESERVE_OFF=spyEdgeLag
+  if (once.size && !ruleOff('spyEdgeLag')) for (const i of [...once]) {
+    const at = (j) => down[j]?.cls[i];
+    const off = ups.filter(([j, s]) => s.cls[i] !== at(j)), sws = down.filter((_, j) => j && at(j) !== at(j - 1)).length;
+    if (off.length > sws || !off.every(([j, s]) => s.cls[i] === at(j - 1) || s.cls[i] === at(j + 1))) continue;
+    if (ups.some(([j, s]) => s.cls[i] === at(j) && at(j) !== at(0))) once.delete(i);
+  }
   // A part can carry names that follow the place on the page beside one that follows the way the page last moved:
   // Dawn's header section takes "shopify-section-header-sticky animate" once the page has left the top, whichever
   // way it is going, and "shopify-section-header-hidden" by direction. Coming back up it read differently at every

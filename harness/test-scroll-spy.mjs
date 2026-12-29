@@ -66,6 +66,17 @@ for (const w of [1200, 900]) {
   await a.close(); await b.close();
 }
 
+// Pictures an owner's script fades and slides up as they come into the window, measured as drawn: coming back up the
+// name goes later than it came, by the slide. They were set aside as not tied to the scroll and stayed hidden in the
+// copy (60-site test, 2026-12-29). A part whose name says which way the page is going is still left out.
+pages['/slides'] = `<!doctype html><style>body{margin:0}.pic{width:300px;height:200px;margin:500px 0 0;background:#c63;opacity:0;transform:translateY(70px)}.pic.animate{opacity:1;transform:none}#way{height:20px;margin-top:600px}</style>
+<div class="pic"></div><div class="pic"></div><div class="pic"></div><div class="pic"></div><div id="way" class="way"></div><div style="height:900px"></div>
+<script>var last=0;function f(){document.querySelectorAll('.pic').forEach(function(p){var r=p.getBoundingClientRect();p.classList.toggle('animate',r.top<innerHeight&&r.bottom>0)});if(scrollY!==last){document.getElementById('way').classList.toggle('going-down',scrollY>last);last=scrollY}}addEventListener('scroll',f);f()</script>`;
+const spied = async (off) => { process.env.PRESERVE_OFF = off; const p = await browser.newPage({ viewport: { width: 1200, height: 800 } }); await p.goto(base + '/slides'); await scrollSpy(p); const r = await p.evaluate(() => [document.querySelectorAll('.pic[data-pv-spy]').length, document.getElementById('way').hasAttribute('data-pv-spy')]); await p.close(); delete process.env.PRESERVE_OFF; return r; };
+const [on, off] = [await spied(''), await spied('spyEdgeLag')];
+assert.deepEqual(on, [4, false], `every sliding picture is tied to the scroll, the direction's part is not: ${on}`);
+assert.ok(off[0] < 4, `switched off, some are set aside: ${off}`);
+
 // A picture only a hover rule names is fetched with the capture.
 const manifest = {}, out = fs.mkdtempSync(path.join(os.tmpdir(), 'spy-'));
 fs.mkdirSync(path.join(out, 'raw'));

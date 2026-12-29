@@ -13,7 +13,7 @@ import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck, widthNoise } from './resize.mjs';
-import { probeBehavior, compareBehavior } from './behavior.mjs';
+import { probeBehavior, compareBehavior, hoverAgain } from './behavior.mjs';
 import { currentReplica } from '../platform/worker/src/index.js';
 import { probeControls, compareControls, liveGapsOver, roundTrips } from './controls.mjs';
 import { inventory } from './inventory.mjs';
@@ -619,7 +619,16 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         // A section holding a slideshow that plays by itself changes while the live page scrolls just from playing; the
         // gallery check above judges that (Arts & Parts, 2026-11-23: its hero showed up as a lost scroll effect).
         const playsLive = new Set((info.liveSelfDiff[prof]?.galleries || []).filter((g) => g.autoplay).map((g) => g.key));
-        let found = compareBehavior(liveB, copyB, prof);
+        // Parts that answer the mouse on the live page only are pointed at once more in the copy (hoverAgain), before
+        // the longer second look below.
+        const compared = async (l, c) => {
+          const f = compareBehavior(l, c, prof), ids = f['hover-effect-lost'].map((x) => x.at?.blockId).filter((k) => k && l?.hoverAt?.[k]);
+          if (!ids.length) return f;
+          const seen = await withBrowser((b) => hoverAgain(b, `${base}/${id}/${prof}`, l, ids));
+          for (const [k, v] of Object.entries(seen)) c.hover[k] = Math.max(c.hover[k] || 0, v);
+          return compareBehavior(l, c, prof);
+        };
+        let found = await compared(liveB, copyB);
         // Confirmed by a second look at both pages before it holds, as for frozen parts above: Back BIPOC's last section
         // read as changing 43% while the live page scrolled once (58-site run m8, 2026-11-30) and 0.1% on four looks
         // after, on the live page and in the copy alike.
@@ -627,7 +636,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           const liveB2 = await withBrowser((b) => probeBehavior(b, url, prof));
           const copyB2 = await withBrowser((b) => probeBehavior(b, `${base}/${id}/${prof}`, prof, { isCopy: true }));
           if (!liveB2.error && !copyB2.error) {
-            const again = compareBehavior(liveB2, copyB2, prof), key = (x) => x.at?.blockId ?? '';
+            const again = await compared(liveB2, copyB2), key = (x) => x.at?.blockId ?? '';
             found = Object.fromEntries(Object.entries(found).map(([code, l]) => [code, l.filter((x) => (again[code] || []).some((y) => key(y) === key(x)))]));
           }
         }

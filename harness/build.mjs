@@ -1456,6 +1456,19 @@ export function revealOverStep($) {
   return n;
 }
 
+// A play button whose film is a player the copy does not start (an Instagram post in a gallery, for one) did nothing and
+// said nothing when pressed, while live opens the player there (four Squarespace sites, 2026-12-29). It now brings up the
+// same note a link to elsewhere does: the press is handed to a link nobody sees, so the words are the viewer's own.
+// PRESERVE_OFF=otherPlayerNote
+export function otherPlayer($, el) {
+  const e = $(el), src = (/<iframe\b[^>]*\ssrc=["']((?:https?:)?\/\/[^"']+)/i.exec(e.attr('data-html') || '') || [])[1];
+  if (!src || ruleOff('otherPlayerNote') || e.closest('a[href],[data-pv-at],[data-pv-lightbox-btn]').length || e.find('iframe,video').length) return false;
+  e.attr('data-pv-embed-none', ''); return true;
+}
+export const NO_PLAYER_SCRIPT = `<script id="preserve-no-player">(function(){
+function go(e){if(e.type==='keydown'&&e.key!=='Enter'&&e.key!==' ')return;var b=e.target&&e.target.closest&&e.target.closest('[data-pv-embed-none]');if(!b||e.target.closest('a[href]'))return;e.preventDefault();e.stopPropagation();
+var a=document.createElement('a');a.href='https://player.invalid/';a.style.display='none';a.addEventListener('click',function(x){x.preventDefault()});document.body.appendChild(a);a.click();a.remove()}
+document.addEventListener('click',go,true);document.addEventListener('keydown',go,true)})();</script>`;
 export const EMBED_SCRIPT = `<script id="preserve-embed">(function(){
 if(window.__pvStill||self.origin==='null')return;
 function start(box,hand){if(box.__pv)return;var c;try{c=JSON.parse(box.getAttribute('data-pv-embed'))}catch(e){return}
@@ -3671,7 +3684,9 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         const v = embedVideoId($(el).attr('data-html'));
         const t = (/\stitle=["']([^"']*)/i.exec($(el).attr('data-html')) || [])[1];
         if (v) $(el).attr('data-pv-embed', JSON.stringify({ ...v, ...(t ? { t: t.slice(0, 120) } : {}) }));
+        else otherPlayer($, el);
       });
+      if ($('[data-pv-embed-none]').length) $('body').append(NO_PLAYER_SCRIPT);
       if (!ruleOff('openedFilms')) openedFilms($);
       if (!ruleOff('embedFilms')) embedFilms($, { settings: (u) => wistiaSettings(siteDir, u) });
       wistiaFilms($);
