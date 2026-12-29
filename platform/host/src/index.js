@@ -24,6 +24,7 @@ import { adobeCheck } from './adobe-sniff.js';
 import { pageCheck, supabaseSignedIn } from './page-check.js';
 import { sitePages } from './site-pages.js';
 import { startByEmail, readyLink, readyOn, sendReadyEmails, sendRefineEmails } from './email-start.js';
+import { requestAudit, sendAuditEmails, sendAuditReviews, auditReview } from './portfolio-audit.js';
 import { resendWebhook, unsubscribe } from './email-track.js';
 import { payOn, checkout, stripeNotice, unaccept, sweepPayments } from './payments.js';
 
@@ -130,6 +131,9 @@ export default {
       } });
     }
     if (url.pathname === '/start' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => startByEmail(req, env, { sql }));
+    // The free Portfolio Audit's form on preserve.studio (portfolio-audit.js).
+    if (url.pathname === '/audit' && (req.method === 'POST' || req.method === 'OPTIONS')) return withDb(env, (sql) => requestAudit(req, env, { sql }));
+    if (url.pathname.startsWith('/audit-review/') && (req.method === 'GET' || req.method === 'POST')) return withDb(env, (sql) => auditReview(req, env, { sql }));
     // Email numbers (email-track.js): Resend's delivery reports, and the unsubscribe page and one-click header.
     if (url.pathname === '/resend-webhook') return withDb(env, (sql) => resendWebhook(req, env, { sql }));
     if (url.pathname === '/unsubscribe' && (req.method === 'GET' || req.method === 'POST')) return withDb(env, (sql) => unsubscribe(req, env, { sql }));
@@ -159,6 +163,8 @@ export default {
     if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendReadyEmails(env, sql)).catch((e) => console.error('ready emails failed:', e.message)));
     // And one each time a refinement finishes (schema-refine-email.sql: off until refine_emails_from is set).
     if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendRefineEmails(env, sql)).catch((e) => console.error('refine emails failed:', e.message)));
+    if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendAuditEmails(env, sql)).catch((e) => console.error('audit emails failed:', e.message)));
+    if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendAuditReviews(env, sql)).catch((e) => console.error('audit review emails failed:', e.message)));
     // Payments past their Unaccept window are settled, and a studio's first makes it Acquired (payments.js).
     if (payOn(env)) ctx.waitUntil(withDb(env, (sql) => sweepPayments(sql)).catch((e) => console.error('payments sweep failed:', e.message)));
     // If the database can't be reached, the alert check below says so (when alerts are on).
