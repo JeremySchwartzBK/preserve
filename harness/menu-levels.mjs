@@ -390,7 +390,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       // PRESERVE_OFF=levelsOthersWords)
       const row = L.els.get(f.row), others = othersOff ? [] : found.filter((g) => g.row !== f.row && !g.u.tab && !(f.also || []).includes(g.row)).map((g) => L.els.get(g.row)).filter((e) => e && !e.contains(row));
       const ch = {}; for (const k in f.changes) { let c = f.changes[k]; const el = L.els.get(+k);
-        if (c.w && el && !othersOff && ((c.w[0] === c.w[1] && !f.u.tab) || (!row?.contains(el) && others.some((e) => e.contains(el))))) { const { w, ...rest } = c; if (!Object.keys(rest).length) continue; c = rest; }
+        if (c.w && el && !othersOff && (row?.contains(el) ? c.w[0] === c.w[1] && !f.u.tab : others.some((e) => e.contains(el)))) { const { w, ...rest } = c; if (!Object.keys(rest).length) continue; c = rest; }
         const x = id(+k); if (x === null) continue; ch[x] = c;
         // Words on the row itself ("more", "less") go back when it shuts; a heading keeps them while the level slides away, as live.
         if (ch[x].w && f.u.tab) { const w = L.rest.get(L.els.get(+k))?.['::words']; if (w !== undefined) ch[x] = { ...ch[x], w: [w, ch[x].w[1]] }; }
