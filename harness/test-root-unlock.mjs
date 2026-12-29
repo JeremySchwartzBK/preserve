@@ -5,7 +5,7 @@
 // Usage: node test-root-unlock.mjs
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { noteRest, unlockRoot } from './capture.mjs';
+import { noteRest, unlockRoot, dropLockTop } from './capture.mjs';
 
 const css = `body{margin:0;height:4000px;overflow-x:hidden}html:has(body.ps-modal-lightbox-open),body.ps-modal-lightbox-open{overflow:hidden}body.intro{overflow:hidden}html:has(body.intro){overflow:hidden}`;
 const page = (cls) => `<!doctype html><html><head><style>${css}</style></head><body class="${cls}"><p>Hi</p></body></html>`;
@@ -44,6 +44,17 @@ try {
     assert.equal((await st(p)).h, off ? 'hidden' : 'visible', off ? 'rule off: still locked' : 'the page scrolls again');
     assert.deepEqual(await p.evaluate(() => [!!document.getElementById('cart-lock'), !!document.getElementById('cart-look'), document.body.childNodes.length]), [off, true, nodes - (off ? 0 : 1)]);
   }
+
+  // The "top" a lock leaves on a body the theme places itself (Little Big Bikes: the copy opened far down the page).
+  const top = (p) => p.evaluate(() => [document.body.getAttribute('style'), Math.round(document.querySelector('p').getBoundingClientRect().top) < 0]);
+  const placed = page('site').replace('body{margin:0;', 'body{position:relative;margin:0;').replace('</style>', '.pin{position:fixed}</style>');
+  await p.setContent(placed); await p.evaluate(noteRest);
+  await p.evaluate(() => { document.body.style.top = '-2414px'; document.body.classList.add('pin'); });
+  assert.equal(await p.evaluate(dropLockTop), 0, 'while the lock is on, it stays');
+  await p.evaluate(() => document.body.classList.remove('pin')); assert.equal((await top(p))[1], true, 'the page is drawn far up');
+  assert.equal(await p.evaluate(dropLockTop), 1); assert.deepEqual(await top(p), [null, false], 'and back in its place');
+  await p.setContent(placed.replace('<body ', '<body style="top:-20px" ')); await p.evaluate(noteRest);
+  assert.equal(await p.evaluate(dropLockTop), 0, 'a page that arrived with one keeps it');
 
   // Arrived locked: left as it was.
   await p.setContent(page('intro'));

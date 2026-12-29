@@ -3776,6 +3776,20 @@ export function noteBodyFlow() {
   document.documentElement.toggleAttribute('data-pv-bodyflow', on);
   return on;
 }
+// What a lock that pins the page where it stood leaves behind: a theme that opens a window with a press writes "top:
+// -<how far down the page was>" on <body> beside the class that pins it, and once only the class has gone, a body the
+// theme places itself is drawn that far up. Little Big Bikes' desktop copy opened 2,414 px down the page, its hero out
+// of reach above the window (Shopify working set, 2026-12-29). A root that is not pinned and did not arrive with such
+// a "top" loses it. -> how many. PRESERVE_OFF=lockTopLeft
+export function dropLockTop() {
+  const r = window.__pvRootRest; if (!r) return 0;
+  let n = 0;
+  for (const [e, [, s0]] of [[document.documentElement, r.h], [document.body, r.b]]) {
+    if (!/^-\d+(\.\d+)?px$/.test(e.style.top) || getComputedStyle(e).position === 'fixed' || /(^|;)\s*top\s*:/.test(s0 || '')) continue;
+    e.style.removeProperty('top'); if (!e.getAttribute('style')) e.removeAttribute('style'); n++;
+  }
+  return n;
+}
 export function unlockRoot() {
   // Whether the page itself can't scroll: a modal (a store's quick view, a lightbox) locks it with a class or style on
   // <html> or <body> while open.
@@ -8591,6 +8605,9 @@ export async function capture(url, outDir, opts = {}) {
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) (info.interactions ||= {})[prof] = await recordInteractions(page, prof, skipPress[prof] ? { skipSigs: skipPress[prof] } : {}).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // The rows inside the menus those presses open (menu-levels.mjs): "Women >" in a phone menu shows only once it is open.
     if (otherPlatform() && !ruleOff('menuLevels') && info.interactions?.[prof] && !info.interactions[prof].error) (info.menuLevels ||= {})[prof] = await recordMenuLevels(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    // (A window those presses opened and shut may have left the page drawn further up: dropLockTop.)
+    const lockTop = async () => { if (!otherPlatform() || ruleOff('lockTopLeft')) return; const n = await page.evaluate(dropLockTop).catch(() => 0); if (n) { (info.lockTopLeft ||= {})[prof] = ((info.lockTopLeft || {})[prof] || 0) + n; await sleep(200); } };
+    await lockTop();
     // A page that stopped answering while we pressed (interact.mjs FROZEN) can't be saved: that layout is taken again
     // from the start, without presses.
     // (So too one where the presses ran far past their time: the page was left wherever a press that never ended put it.)
@@ -8740,6 +8757,7 @@ export async function capture(url, outDir, opts = {}) {
     if (otherPlatform() && !ruleOff('currentAtSave')) { const pc = await page.evaluate(putCurrent).catch(() => 0); if (pc) (info.currentAtSave ||= {})[prof] = pc; }
     if (!ruleOff('galleryArrowsRest')) { if (ruleOff('galleryArrowsStart')) await page.evaluate(() => { window.__pvNoArrow0 = 1; }).catch(() => {}); const ar = await page.evaluate(putArrowsRest).catch(() => 0); if (ar) (info.galleryArrowsRest ||= {})[prof] = ar; }
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
+    await lockTop();
     // (After any lock is off: a locked page has its own settings on the root. Phone copies. PRESERVE_OFF=bodyFlow.
     // Every platform since 2026-12-23: a Squarespace page with body{overflow-x:hidden;overflow-y:auto} in its custom
     // CSS had its scroll-driven block animations frozen in the phone copy, the body having become a box that never
