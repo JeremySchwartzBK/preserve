@@ -276,6 +276,16 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           }
           r.firstScreen = await diffPct(lf + '.png', cf + '.png', null, timed, dpr);
           r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr);
+          // The whole-page photo begins with the same screen, photographed a moment later. Where the two first-screen photos
+          // differ, the tops of the two whole-page photos are compared as well and the closer pair counts: a screen that
+          // matches once it has settled is right, and its first photo caught one of the pages too early (three wrongly
+          // held copies, 7 to 39% apart in the first photo and 0 to 0.1% over the whole page, 2026-12-29). The same
+          // small shift is allowed as in the first photo, so a part standing in another place still counts.
+          // PRESERVE_OFF=widthsTopAgain
+          if (r.firstScreen?.pct > 1 && !ruleOff('widthsTopAgain')) {
+            const top = await diffPct(lf + '-full.png', cf + '-full.png', PROFILES[prof].context.viewport.height * dpr, timed, dpr, null, { shift: 40 });
+            if (top && top.pct < r.firstScreen.pct) { r.firstScreenEarly = r.firstScreen.pct; r.firstScreen = top; }
+          }
           if (timed.length - drawn.length - (r.roundLeftOut || 0)) r.slideshowsLeftOut = timed.length - drawn.length - (r.roundLeftOut || 0);
           // (What is left out as a drawing is left out here too: its frames are not the page differing from itself.)
           r.liveNoise = { firstScreen: await diffPct(lf + '.png', lf2 + '.png', null, drawn, dpr), fullPage: await diffPct(lf + '-full.png', lf2 + '-full.png', null, drawn, dpr) };

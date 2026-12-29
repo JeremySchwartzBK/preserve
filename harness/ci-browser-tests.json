@@ -165,6 +165,7 @@
   {"name": "The other-widths check opens its pages two at a time, the live site one visitor at a time", "file": "test-resize-together.mjs", "secs": 90},
   {"name": "The check asks a busy live site again instead of judging the copy against its error page", "file": "test-check-live-busy.mjs", "secs": 20},
   {"name": "The other-widths comparison photographs the live page once it has settled after a real resize", "file": "test-resize-live-settles.mjs", "secs": 60},
+  {"name": "The other-widths check looks at the first screen again once it has settled before it holds a copy", "file": "test-resize-top-again.mjs", "secs": 90},
   {"name": "A pop-up that opens late is not in the live photo at other widths", "file": "test-resize-late-popup.mjs", "secs": 60},
   {"name": "The whole-page photo waits for an entrance that plays again at each arrival", "file": "test-resize-stitch-entrances.mjs", "secs": 5},
   {"name": "inKind's desktop offer is a marketing overlay", "file": "test-overlay-inkind-desktop.mjs", "secs": 3},
