@@ -1102,6 +1102,22 @@ export function markPromos() {
     const st = e.style; if (!st) continue;
     if (['all', 'display', 'visibility'].some((k) => st.getPropertyPriority(k) === 'important') && st.getPropertyValue('display') !== 'none') st.setProperty('display', 'none', 'important');
   }
+  // What a window we set aside did to the rest of the page goes with it: while it is open its code marks everything beside
+  // it as hidden and closed to the pointer (react-focus-on's data-focus-on-hidden with a rule of its own; Radix's
+  // data-aria-hidden, and pointer-events on <body>). Guests on Earth's chat opened by itself in the middle of a capture:
+  // the window was dropped, the header stayed closed to the pointer, seven of its buttons were tried and its menus and
+  // search did nothing in the copy (Shopify working set, 2026-12-29). Left alone while a window of the site's own is open.
+  // PRESERVE_OFF=promoHides (window.__pvNoPromoHides)
+  if (!SQS && !window.__pvNoPromoHides) {
+    const HID = '[data-focus-on-hidden],[data-aria-hidden="true"]', hid = document.querySelectorAll(HID), shut = document.body.style.pointerEvents === 'none';
+    const layer = (hid.length || shut) && [...document.querySelectorAll('[data-preserve-promo]')].some((e) => !e.closest(HID) && /^(IFRAME|DIALOG)$|-/.test(e.tagName) || !e.closest(HID) && (e.shadowRoot || e.querySelector('iframe,[role="dialog"],[aria-modal="true"]') || e.matches('[role="dialog"],[aria-modal="true"]')));
+    const own = layer && [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')].some((e) => { if (e.closest('[data-preserve-promo]') || e.closest(HID) || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false; const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 40 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; });
+    if (layer && !own) {
+      // (What stood hidden before keeps that: only a part that is drawn beside or below the window is given back to readers.)
+      for (const e of hid) { e.removeAttribute('data-focus-on-hidden'); e.removeAttribute('data-aria-hidden'); const r = e.getBoundingClientRect(); if (/^(STYLE|SCRIPT|LINK|TEMPLATE)$/.test(e.tagName) || (r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))) e.removeAttribute('aria-hidden'); }
+      if (shut) document.body.style.removeProperty('pointer-events');
+    }
+  }
   if (window.__pvPromoIds) for (const e of document.querySelectorAll('[data-preserve-promo][id]')) if (e.id) window.__pvPromoIds.add(e.id);
   return n;
 }

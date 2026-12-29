@@ -70,5 +70,18 @@ const later = async (off) => {
 assert.deepEqual((await later()).slice(0, 2), [true, true], "the service's window is set aside with its bubble");
 assert.deepEqual(await later(true), [true, false, false], 'with the rule off it stays, like any other frame');
 assert.equal((await later())[2], false, "a frame outside the service's own place stays");
+// What that window did to the page goes with it: everything beside it marked hidden and closed to the pointer
+// (promoHides). Not while a window of the site's own is open, and what stood hidden before stays so.
+const hides = async ({ off, own } = {}) => {
+  const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const m = 'aria-hidden="true" data-focus-on-hidden="true"';
+  await p.setContent(`<!doctype html><style>[data-focus-on-hidden]{pointer-events:none!important}</style><body style="margin:0"><header ${m}><button id="menu">Menu</button></header><div id="drawer" ${m} style="position:fixed;left:-400px;top:0;width:300px;height:600px">Drawer</div><main style="height:3000px" ${m}><a href="/a">Shop</a></main>${own ? '<div role="dialog" style="position:fixed;left:40px;top:80px;width:300px;height:300px;background:#fff">Pick a size</div>' : ''}<div id="service"><iframe id="bubble" src="about:blank" style="position:fixed;right:20px;bottom:20px;width:70px;height:64px;border:0;z-index:2147483636"></iframe></div></body>`);
+  if (off) await p.evaluate(() => { window.__pvNoPromoHides = 1; });
+  await p.evaluate(markPromos);
+  const r = await p.evaluate(() => [getComputedStyle(document.getElementById('menu')).pointerEvents, document.querySelector('header').getAttribute('aria-hidden'), document.getElementById('drawer').getAttribute('aria-hidden')]); await p.close(); return r;
+};
+assert.deepEqual(await hides(), ['auto', null, 'true'], 'the page answers the pointer again');
+assert.deepEqual(await hides({ own: true }), ['none', 'true', 'true'], "the site's own window keeps the page behind it shut");
+assert.deepEqual(await hides({ off: true }), ['none', 'true', 'true'], 'with the rule off it stays shut');
 await browser.close();
 console.log('chat bubble: ok');
