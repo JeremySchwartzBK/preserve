@@ -109,7 +109,9 @@ export async function videoState([i, own]) {
   // An address that only ever worked in the tab that made it (blob:), with no file beside it: this video can never
   // play in the copy, whatever the live page does. (One the page made itself in this tab has loaded something.)
   const dead = /^blob:/.test(el.getAttribute("src") || "") && el.readyState === 0 && (el.networkState === 3 || !!el.error) && !el.querySelector('source[src]:not([src^="blob:"]),source[data-pv-src]');
-  return { at: window.__preserveAnchor(el), playing: !el.paused && el.currentTime > t0 + 0.3, hiddenBy, ...(dead ? { dead: 1 } : {}) };
+  // Paused beside the window, on a slide that is not the one shown, after it has played: its slideshow has moved on.
+  const aside = el.paused && (r.right <= 2 || r.left >= innerWidth - 2) && el.currentTime > 0.3 && el.played.length > 0 && el.readyState >= 2;
+  return { at: window.__preserveAnchor(el), playing: !el.paused && el.currentTime > t0 + 0.3, hiddenBy, ...(dead ? { dead: 1 } : {}), ...(aside ? { aside: 1 } : {}) };
 }
 
 export async function probeBehavior(browser, url, profileName, { isCopy = false } = {}) {
@@ -670,8 +672,10 @@ export function compareBehavior(live, copy, layout) {
   for (const v of copy.videos || []) if (v.playing && v.hiddenBy && !(live.videos || []).some((l) => l.at?.blockId === v.at?.blockId && l.hiddenBy)) lost['video-hidden'].push({ at: v.at, detail: `a video plays under a picture (${v.hiddenBy}) in ${v.at.blockId}` });
   // A video that plays in plain sight on the live page, where no video plays in the same part of the copy (Besame
   // Cosmetics' hero video was saved as an unplayable slice of its file and showed an empty banner, 2026-12-09).
+  // (One that has played and waits on a slide out of the window counts as playing: Premiata's two-slide opening, looked at
+  // 15 s apart on the two pages; Shopify working set, 2026-12-29. PRESERVE_OFF=filmAside)
   // Every platform but Squarespace for now: turned on for every platform once a Squarespace site check shows it raises no false alarms.
-  if (otherPlatform()) for (const v of live.videos || []) if (v.playing && !v.hiddenBy && v.at?.blockId && v.at.blockId !== 'el:body' && !(copy.videos || []).some((c) => c.at?.blockId === v.at.blockId && c.playing)
+  if (otherPlatform()) for (const v of live.videos || []) if (v.playing && !v.hiddenBy && v.at?.blockId && v.at.blockId !== 'el:body' && !(copy.videos || []).some((c) => c.at?.blockId === v.at.blockId && (c.playing || (c.aside && !ruleOff('filmAside'))))
     && !lost['video-not-playing'].some((f) => f.at.blockId === v.at.blockId)) lost['video-not-playing'].push({ at: v.at, detail: `a video plays in ${v.at.blockId} on the live page, not in the copy` });
   // A video in the copy left with an address that died with the tab it was saved from: it shows an empty player
   // however the live page looked to the check. No comparison is needed, so every platform. (A Squarespace template's

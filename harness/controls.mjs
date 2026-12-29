@@ -537,6 +537,14 @@ export function compareControls(live, copy, prof) {
         lost['control-does-nothing'].push({ at, detail: `${prof}: pressing "${l.label}" changes the page on the live site (${Math.round(l.reacted * 100)}% of the window), not in the copy (${Math.round(c.reacted * 100)}%)` });
       continue;
     }
+    // A slideshow that turns by itself and stands at its other end on the other page: where it ends, one arrow fades and the
+    // other comes. Premiata's two slides, 15 s each, showed "next" on one page and "back" on the other, and the copy was
+    // held for a dead arrow and for two drawn differently, though both pages do the same (Shopify working set,
+    // 2026-12-29). The arrow the copy does show must still answer. PRESERVE_OFF=otherEnd
+    if (/^(prev|next)$/.test(l.kind) && otherPlatform() && !ruleOff('otherEnd')) {
+      const mk = k.split('|').map((x, i, a) => (i === a.length - 2 ? (x === 'prev' ? 'next' : x === 'next' ? 'prev' : x) : x)).join('|'), lm = live.controls[mk], cm = copy.controls[mk], shown = (x) => (x.style?.opacity ?? 1) >= 0.05;
+      if (mk !== k && lm && cm && shown(l) !== shown(lm) && shown(c) !== shown(cm) && shown(l) !== shown(c)) { const own = shown(c) ? c : cm; if (own.reacted == null || own.reacted >= CONTROL_REACT) continue; }
+    }
     // An arrow no visitor can see on either page, on a phone, where nothing brings it out (Mackage's journal row shows its
     // arrows under a mouse only): how it moves the row is nobody's concern (Shopify, 2026-12-28). PRESERVE_OFF=arrowsUnseen
     if (prof === 'mobile' && otherPlatform() && !ruleOff('arrowsUnseen') && l.style?.opacity < 0.05 && c.style?.opacity < 0.05) continue;

@@ -10,7 +10,7 @@ import { launch, PROFILES } from './lib.mjs';
 
 const acts = [{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { esc: true } }];
 const arrow = `<img class="icon--chevron-right" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'/%3E" width="16" height="16">`;
-const inner = (id, words) => `<ul class="lv" id="${id}"><li><a href="#" class="back-arrow">Indietro</a></li>${words.map((w, i) => `<li><a href="#" data-sub="${id}-${i}">${w}${arrow}</a><ul class="lv" id="${id}-${i}"><li><a href="#" class="back-arrow">Indietro</a></li><li><a href="/${id}${i}">Tutto</a></li><li><a href="/${id}${i}b">Novit\u00e0</a></li></ul></li>`).join('')}</ul>`;
+const inner = (id, words) => `<ul class="lv" id="${id}"><li><a href="#" class="back-arrow">Indietro</a></li>${words.map((w, i) => `<li><a href="${i ? '#' : `/${id}-tutto`}" data-sub="${id}-${i}">${w}${arrow}</a><ul class="lv" id="${id}-${i}"><li><a href="#" class="back-arrow">Indietro</a></li><li><a href="/${id}${i}">Tutto</a></li><li><a href="/${id}${i}b">Novit\u00e0</a></li></ul></li>`).join('')}</ul>`;
 const code = `<script>
 const $=(q)=>document.querySelector(q);$('#burger').onclick=()=>$('#drawer').classList.add('open');const shut=()=>$('#drawer').classList.remove('open');$('#x').onclick=shut;addEventListener('keydown',(e)=>{if(e.key==='Escape')shut()});
 document.querySelectorAll('[data-sub]').forEach((a)=>{const go=(e)=>{e.preventDefault();e.stopPropagation();document.getElementById(a.dataset.sub).classList.add('in')};a.onclick=go;a.querySelector('img').onclick=go});
@@ -42,7 +42,7 @@ const tap = async (html, spots, before) => {
 };
 try {
   const on = await copyOf(''), off = await copyOf('levelsPairs');
-  assert.ok(on.out.pairs >= 4, JSON.stringify(on.out)); assert.ok(on.out.rows < off.out.rows, 'a pair is pressed once it was seen to be one');
+  assert.deepEqual([on.out.kept, on.out.pairs], [6, 6], 'six levels, each with its words and its arrow: ' + JSON.stringify(on.out)); assert.ok(off.out.kept > 6);
   const words = '#burger|[data-sub="uomo"]|[data-sub="uomo-0"]'.split('|'), arrows = words.map((s, i) => (i ? `${s} img` : s));
   assert.equal(await tap(on.html, words), 'drawer,uomo,uomo-0', 'words, then words');
   assert.equal(await tap(on.html, arrows), 'drawer,uomo,uomo-0', 'arrow, then arrow');

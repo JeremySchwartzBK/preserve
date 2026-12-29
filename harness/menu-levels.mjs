@@ -11,7 +11,7 @@ import { splitChange, LAZY_ATTR, fillsCart } from './interact.mjs';
 import { ruleOff } from './rules.mjs';
 import { OVERLAY_SELECTORS, markPromos } from './lib.mjs';
 
-const MAX_ROWS = 24, TWIN_ROWS = 36, MAX_MENUS = 3, BUDGET = 150000;
+const MAX_ROWS = 24, TWIN_ROWS = 44, MAX_MENUS = 3, BUDGET = 210000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // What the page says of itself: every part's attributes, and the controls a visitor could press now.
@@ -236,7 +236,15 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         if (!l && (d.add || []).length && !ruleOff('levelsUnhide') && await unhide()) { await sleep(250); l = await look(); if (l) out.unhid = (out.unhid || 0) + 1; }
         return l;
       };
-      const shut = async () => { await page.keyboard.press('Escape').catch(() => {}); await sleep(500); if (!same(await showing(), before)) { await press(trig); } await putBack(); await sleep(300); };
+      // Before the menu is shut whole, any level still open is left by its own way back. On a busy machine one of Dorina's
+      // levels was still sliding away as the next row was pressed; the menu was shut over it, the site's count of how deep
+      // it stands was wrong from then on, and eight rows were never reached (Shopify working set, 2026-12-29). The row
+      // itself is given a moment and pressed again first. PRESERVE_OFF=levelsStepOut
+      let top = null; const stepOut = async () => { if (!top || ruleOff('levelsStepOut')) return;
+        for (let n = 0; n < 3; n++) { const now = await showing(); if (same(now, top)) return;
+          const k = found.filter((f) => f.i === i && f.u?.by?.length && now.includes(f.u.by[0])).sort((x, y) => y.path.length - x.path.length)[0]?.u.by[0]; if (k === undefined) return;
+          if (!(await press(k))) { await sleep(800); if (!(await press(k))) return; } } };
+      const shut = async () => { await stepOut(); await page.keyboard.press('Escape').catch(() => {}); await sleep(500); if (!same(await showing(), before)) { await press(trig); } await putBack(); await sleep(300); };
       let menu = await open();
       // Nothing came: pressed once more. The page was put back by hand after the presses were recorded, and the site's own
       // code can still take its menu for open, so the first press only shuts it (Mackage's "Women" and "Men" were dead in
@@ -244,6 +252,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       if (!menu) { await shut(); if (await clear() || !ruleOff('levelsMenuAgain')) { before = await showing(); menu = await open(); if (menu) out.menuAgain = (out.menuAgain || 0) + 1; else await shut(); } }
       if (!menu) continue;
       const shown = await showing();
+      top = shown;
       out.menus++;
       // Each level once: the rows of the menu, then the rows of what each of them opened.
       const queue = (await page.evaluate((l) => window.__pvLv.rows(l), menu)).map((row) => ({ row, path: [] }));
@@ -274,7 +283,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         await page.evaluate((k) => window.__pvLv.mind(k), q.row);
         out.rows++;
         const went0 = went;
-        if (!(await press(q.row))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!q.tried && await clear()) { before = await showing(); queue.unshift({ ...q, tried: true }); } if (!(menu = await open())) break; continue; } // (Covered by a pop-up that came up meanwhile: tried once more.)
+        if (!(await press(q.row)) && (ruleOff('levelsStepOut') || at(page.url()) !== at(url0) || (await sleep(1000), !(await press(q.row))))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!q.tried && await clear()) { before = await showing(); queue.unshift({ ...q, tried: true }); } if (!(menu = await open())) break; continue; } // (Covered by a pop-up that came up meanwhile: tried once more.)
         if (again && (await showing()).every((x) => at0.includes(x)) && await page.evaluate(() => { const L = window.__pvLv; return L.diff(L.a, L.snap()).length > 0 && !L.fresh(L.a).length; })) await press(q.row);
         const r = await page.evaluate(() => { const L = window.__pvLv, b = L.snap(); return { ch: L.diff(L.a, b), fresh: L.fresh(L.a).length }; });
         // What an earlier row's press left standing on a part this level shows belongs to this row as well: a site that
@@ -330,7 +339,11 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
           let one = null; if (pairs) for (const f of found) if (f.i === i && f.path.join() === q.path.join() && does(f) === does({ ch: r.ch, u: u || {} }) && await inOne(f.row, q.row)) { one = f; break; }
           if (one) { (one.also ||= []).push(q.row); paired++; out.pairs = (out.pairs || 0) + 1; }
           else found.push({ ...q, i, ch: r.ch, u: u || {} });
-          for (const k of deeper) if (!seen.has(k) && !(u?.by || []).includes(k)) { seen.add(k); queue.push({ row: k, path: [q.row], deep: true }); }
+          // The words round an arrow, a link with an address of its own: whether they open the level too is seen by pressing
+          // them, after all the arrows (Premiata's "Sneakers" does, its "Zaini" goes to a page).
+          if (pairs && !one) { const k = await page.evaluate((k) => { const L = window.__pvLv, e = L.els.get(k), a = e && !e.matches('a,button') && e.closest('a[href],button'); return a && (a.innerText || '').trim() && a.getBoundingClientRect().width > 3 * e.getBoundingClientRect().width ? L.ref(a) : null; }, q.row).catch(() => null);
+            if (k !== null && !seen.has(k)) { seen.add(k); queue.push({ row: k, path: q.path, words: true }); } }
+          for (const k of deeper) if (!seen.has(k) && !(u?.by || []).includes(k)) { seen.add(k); const at = queue.findIndex((x) => x.words); queue.splice(at < 0 ? queue.length : at, 0, { row: k, path: [q.row], deep: true }); }
         }
         // Back to the menu as it opened, for the next row.
         // (From a row inside a level by the rows that lead there, where they shut what they open. Girlfriend's menu, shut
