@@ -51,6 +51,9 @@ try {
   assert.notEqual(await tap(off.html, words), 'drawer,uomo,uomo-0', 'without the rule the inner level is dead from the words');
   assert.equal(await tap(on.html, ['#burger', '#x']), '', 'the X shuts the menu');
   assert.equal(await tap(on.html, ['#burger', '#x'], () => { window.__pvNoShutWords = 1; }), 'drawer', 'without the rule it stays');
+  // A site's own small box around a close button that takes no press itself (Contour & Kin).
+  const boxed = on.html.replace(/<div role="button"[^>]*id="x"[\s\S]*?<\/div>/, '<x-shut id="x" style="display:block"><button aria-label="Close menu" style="width:8px;height:8px;pointer-events:none"><svg width="4" height="4"></svg></button></x-shut>'); assert.notEqual(boxed, on.html);
+  assert.equal(await tap(boxed, ['#burger', '#x']), '', 'the small box shuts it too');
   // The check presses the X on both pages.
   const shuts = async (html, before) => { const c = await browser.newContext({ ...PROFILES.mobile.context }), p = await c.newPage(); if (before) await p.addInitScript(before);
     await p.route('http://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: html })); await p.goto('http://copy.test/'); const r = await pressMenuShut(p, async () => { await p.locator('#burger').tap(); return true; }); await c.close(); return r; };
