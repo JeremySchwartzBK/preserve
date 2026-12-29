@@ -8385,7 +8385,7 @@ export async function capture(url, outDir) {
     // Cards whose photo follows the pointer (hover-scrub.mjs): crossed once each, before the presses.
     if (prof === 'desktop' && otherPlatform() && !ruleOff('hoverScrub')) (info.hoverScrub ||= {})[prof] = await recordHoverScrub(page);
     // The slide number and the filling line beside a Swiper slideshow (swiper-count.mjs).
-    if (otherPlatform() && !ruleOff('swiperCounts')) { const n = await recordSwiperCounts(page); if (n.numbers || n.lines || n.error) (info.swiperCounts ||= {})[prof] = n; }
+    if (otherPlatform() && !ruleOff('swiperCounts')) { const n = await recordSwiperCounts(page); if (n.numbers || n.lines || n.dots || n.error) (info.swiperCounts ||= {})[prof] = n; }
     // The dots under rows the browser scrolls (row-dots.mjs).
     if (otherPlatform() && !ruleOff('rowDots')) (info.rowDots ||= {})[prof] = await recordRowDots(page, { touch: prof === 'mobile' });
     // Before-and-after pictures (compare-drag.mjs): the line dragged across once.

@@ -480,13 +480,20 @@ function home(k){for(var i=0;i<n;i++)if(!dup(i)&&ri(i)===k)return i;return k}
 if(cfg.autoplay)cur=home(0);
 var root=sw.parentElement||sw;
 var dots=[].slice.call(sw.querySelectorAll('.swiper-pagination-bullet'));if(!dots.length&&cfg.id!=null)dots=[].slice.call(document.querySelectorAll('[data-pv-swiper-dot="'+cfg.id+'"]'));
+// Dots of the site's own making beside the row (swiper-count.mjs, data-pv-swd): their own marks, not Swiper's.
+var od=null;if(!dots.length){dots=beside('[data-pv-swd]');if(dots.length>1)try{od=JSON.parse(dots[0].getAttribute('data-pv-swd'))}catch(x){}if(!od)dots=[]}
+function odOn(b){for(var a in od)if(a!=='c')return b.getAttribute(a)===od[a][0];return od.c[0].length?od.c[0].every(function(c){return b.classList.contains(c)}):!od.c[1].some(function(c){return b.classList.contains(c)})}
+function odSet(b,on){for(var a in od){if(a==='c')continue;var v=od[a][on?0:1];if(v===null)b.removeAttribute(a);else b.setAttribute(a,v)}
+od.c[0].concat(tD.on).forEach(function(c){b.classList.toggle(c,on)});od.c[1].concat(tD.off).forEach(function(c){b.classList.toggle(c,!on)})}
 // A counter ("3 / 7") beside or inside the row follows the slide on show.
 var frac=sw.querySelector('.swiper-pagination-current')||(root.querySelectorAll('[data-pv-swiper]').length<2?root.querySelector('.swiper-pagination-current'):null);
 // So does a number the site's own code kept in step, and a line that fills while a slide stands (swiper-count.mjs).
 function beside(q){return [].slice.call((root.querySelectorAll('[data-pv-swiper]').length<2?root:sw).querySelectorAll(q))}
 var nums=beside('[data-pv-swn]'),lines=beside('[data-pv-swf]').map(function(e){try{return[e,JSON.parse(e.getAttribute('data-pv-swf')),null]}catch(x){return null}}).filter(Boolean),lt=0;
-function fill(){if(reduce||window.__pvStill||!cfg.autoplay||gone())return;lines.forEach(function(l){if(l[2])l[2].cancel();try{l[2]=l[0].animate(l[1].k,{duration:l[1].d,fill:'forwards'})}catch(x){}})}
+function fill(){if(reduce||window.__pvStill||!cfg.autoplay||gone())return;lines.forEach(function(l){if(l[2])l[2].cancel();try{l[2]=l[0].animate(l[1].k,{duration:l[1].d,fill:'forwards'})}catch(x){}});
+if(od)dots.forEach(function(b,i){var e=b.querySelector('[data-pv-swg]');if(!e)return;if(e.__pvF)e.__pvF.cancel();e.__pvF=null;if(i===ri(Math.min(n-1,Math.ceil(cur-1e-6))))try{var g=JSON.parse(e.getAttribute('data-pv-swg'));e.__pvF=e.animate(g.k,{duration:g.d,fill:'forwards'})}catch(x){}})}
 var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),tD=tpl(dots,function(e){return e.classList.contains('swiper-pagination-bullet-active')});
+if(od){var z=function(e){return e?[].filter.call(e.classList,own):[]},lit=dots.filter(odOn)[0],dim=dots.filter(function(b){return b!==lit})[0],zl=z(lit),zd=z(dim);tD={on:zl.filter(function(c){return zd.indexOf(c)<0}),off:zd.filter(function(c){return zl.indexOf(c)<0})}}
 if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};
 var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false,FA=[];
 function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(timer);clearTimeout(snap);FA.forEach(function(a){a.cancel()});FA=[];orig.forEach(function(p){[].filter.call(p[0].classList,own).forEach(function(c){p[0].classList.remove(c)});p[1].forEach(function(c){p[0].classList.add(c)})})}return true}
@@ -523,7 +530,7 @@ else if(!fan){wr.style.transform='translate3d(0px,0px,0px)'}
 if(autoH){fitH();wr.style.transitionDuration=d+'ms'}
 if(frac){var fn=String(ri(ac)+1);if(frac.textContent.trim()!==fn)frac.textContent=fn}
 nums.forEach(function(e){var v=String(ri(ac)+1);while(v.length<+e.getAttribute('data-pv-swn'))v='0'+v;if(e.textContent.trim()!==v)e.textContent=v});
-var on=ri(ac)%Math.max(1,dots.length);dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')});flowLay()}
+var on=ri(ac)%Math.max(1,dots.length);if(od)dots.forEach(function(b,i){odSet(b,i===on)});else dots.forEach(function(b,i){setOn(b,i===on,tD,'swiper-pagination-bullet-active');if(i===on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')});flowLay()}
 // A carousel the site set to glide without pause (data-pv-swiper "flow"): the row moves at an even pace, one slide's
 // width in the time the site gave a slide, and each slide that has left on one side comes round again on the other,
 // so the row never ends. Laid out afresh with the row (a new window width keeps the place it had reached). Left as
@@ -538,7 +545,7 @@ sl.forEach(function(e){var f=(e.offsetLeft+e.offsetWidth-x0)/P;if(f>=1)return;va
 FA.push(e.animate([{transform:'translate3d(0px,0px,0px)',easing:'step-end',offset:0},{transform:to,offset:f},{transform:to,offset:1}],T))});
 FA.forEach(function(a){a.currentTime=k*T.duration})}
 var snap=0;function go(i){if(gone())return;var last=auto?lastA():Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
-if(lines.length){clearTimeout(lt);lt=setTimeout(fill,reduce?0:speed)}
+if(lines.length||od){clearTimeout(lt);lt=setTimeout(fill,reduce?0:speed)}
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));quiet();draw(false)},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
