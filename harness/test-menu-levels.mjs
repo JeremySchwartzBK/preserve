@@ -168,6 +168,17 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
     if (off === 'levelsTabs') assert.ok(then.includes('Scooters one'), then); else if (!off) { assert.equal(then, list('Parts')); assert.equal(await tap('Boards'), list('Boards')); assert.equal(await tap('Scooters'), list('Scooters')); }
     delete process.env.PRESERVE_OFF; await p.context().close(); await q.context().close();
   }
+  // Words on another row's own control are not this row's doing (Premiata's language box).
+  for (const off of ['', 'levelsOthersWords']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px;height:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}</style></head><body><button id="burger" data-pv-at="1">=</button><div id="box" data-pv-at="2">${['Men', 'Women', 'Kids', 'Lang'].map((n) => `<button class="fold" id="${n}"><span>${n}</span></button><div hidden><a href="/${n}1">${n} one</a><a href="/${n}2">${n} two</a><a href="/${n}3">${n} three</a></div>`).join('')}</div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');document.querySelectorAll('.fold').forEach(f=>f.onclick=()=>{const v=f.nextElementSibling;v.hidden=!v.hidden;if(f.id!=='Lang'&&!v.hidden)document.querySelector('#Lang span').textContent='Last'})</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://lang.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://lang.test/');
+    const out = await recordMenuLevels(p); assert.equal(out.kept, 4, off + JSON.stringify(out));
+    const D = JSON.parse(await p.evaluate(() => document.getElementById('preserve-acts-data').textContent)), said = D.filter((d) => d.k === 'n' && Object.values(d.ch).some((c) => c.w)).length;
+    assert.equal(said, off ? 4 : 0, off + ' rows that write on the language box: ' + JSON.stringify(D)); delete process.env.PRESERVE_OFF; await p.context().close();
+  }
   // A row that leads to another page, with something beside it coming in at the same moment (Spence): no level.
   for (const off of ['', 'levelsLeads']) {
     const src = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button,a{display:block;height:44px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:500px;background:#fff}#box.open{display:block}.more{display:none}.in .more{display:block}</style></head><body><button id="burger" data-pv-at="1" style="width:50px;height:50px">=</button><div id="box" data-pv-at="2"><button class="go">Archive sale</button><a href="/g">Gifts</a><a href="/h">Hats</a><a href="/i">Boots</a><div class="more"><a href="/1">Slide one</a><a href="/2">Slide two</a><a href="/3">Slide three</a></div></div><main style="height:2000px"></main>

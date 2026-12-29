@@ -373,7 +373,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
   await page.unroute('**/*', stay).catch(() => {});
   // Into the page's list of states, each hanging from the one it opens inside.
-  out.kept = await page.evaluate(async ([found, url0, jumps]) => {
+  out.kept = await page.evaluate(async ([found, url0, jumps, othersOff]) => {
     const L = window.__pvLv, el = document.getElementById('preserve-acts-data'); if (location.href.split('#')[0] !== url0.split('#')[0] || !L) return 0;
     L.mend();
     const D = JSON.parse(el.textContent); let n = 0, top = 0; for (const e of document.querySelectorAll('[data-pv-at]')) top = Math.max(top, +e.getAttribute('data-pv-at') || 0);
@@ -385,7 +385,13 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     for (const f of found) {
       const up = f.path.length ? byRow[`${f.i}|${f.path[f.path.length - 1]}`] : D[f.i]; if (!up || !(Object.keys(f.changes).length || (L.kept.get(f.row) || []).length)) continue;
       const t = id(f.row); if (t === null) continue;
-      const ch = {}; for (const k in f.changes) { const x = id(+k); if (x === null) continue; ch[x] = f.changes[k];
+      // (Words that stand on another row's own control are that control's, not this row's doing: Premiata's language box, a
+      // row that opens a list, said the last language tried after any other row was pressed; Shopify, 2026-12-29.
+      // PRESERVE_OFF=levelsOthersWords)
+      const row = L.els.get(f.row), others = othersOff ? [] : found.filter((g) => g.row !== f.row && !g.u.tab && !(f.also || []).includes(g.row)).map((g) => L.els.get(g.row)).filter((e) => e && !e.contains(row));
+      const ch = {}; for (const k in f.changes) { let c = f.changes[k]; const el = L.els.get(+k);
+        if (c.w && el && !othersOff && ((c.w[0] === c.w[1] && !f.u.tab) || (!row?.contains(el) && others.some((e) => e.contains(el))))) { const { w, ...rest } = c; if (!Object.keys(rest).length) continue; c = rest; }
+        const x = id(+k); if (x === null) continue; ch[x] = c;
         // Words on the row itself ("more", "less") go back when it shuts; a heading keeps them while the level slides away, as live.
         if (ch[x].w && f.u.tab) { const w = L.rest.get(L.els.get(+k))?.['::words']; if (w !== undefined) ch[x] = { ...ch[x], w: [w, ch[x].w[1]] }; }
         else if (ch[x].w && !L.els.get(f.row)?.contains(L.els.get(+k))) ch[x] = { ...ch[x], w: [null, ch[x].w[1]] }; }
@@ -404,7 +410,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       const o = (changes[k] ||= {}); if (x.c) o.c = x.c; if (x.s) o.s = x.s; if (x.a) o.a = { ...(o.a || {}), ...x.a };
     }
     return { i: f.i, row: f.row, also: f.also, path: f.path, u: f.u, changes };
-  }), url0, out.jumps || []]).catch((e) => { out.error = String(e.message).split('\n')[0]; return 0; });
+  }), url0, out.jumps || [], ruleOff('levelsOthersWords')]).catch((e) => { out.error = String(e.message).split('\n')[0]; return 0; });
   await putBack().catch(() => {});
   // The menu opened again for its rows can draw its lists anew and keep them: SoccerMaxx's submenus put a fresh list in
   // place of the old each time the menu opens and shuts. The press recorder had hidden the one left beside the list its
