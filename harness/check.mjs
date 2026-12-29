@@ -397,24 +397,38 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
       // ended there, nothing could be pressed and it read as broken (AI Fringe, 2026-12-10). Other platforms only for now.
       const off = () => page.evaluate(([i, gone]) => { const b = document.querySelector(`[data-pv-gn="${i}"]`); return !!b && (b.getAttribute('aria-disabled') === 'true' || b.disabled === true || /(^|[\s_-])disabled\b/.test(String(b.className)) || (gone && !b.getClientRects().length)); }, [g.i, otherPlatform()]).catch(() => false);
       let stuck = false;
-      if (g.arrow) for (let k = 0; k < 6 && (stuck = await off()); k++) {
+      const stepBack = async () => {
         const back = await page.evaluate(([i, sel]) => {
           const n = document.querySelector(`[data-pv-gn="${i}"]`), blk = n && (n.closest('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id],[data-pv-part]') || n.parentElement);
           const p = blk && [...blk.querySelectorAll(sel)].find((e) => e.getAttribute('aria-disabled') !== 'true' && !e.disabled && !/(^|[\s_-])disabled\b/.test(String(e.className)));
           if (p) p.setAttribute('data-pv-gp', i); return !!p;
         }, [g.i, PREV_SEL]).catch(() => false);
-        if (!back) break;
+        if (!back) return false;
         await page.locator(`[data-pv-gp="${g.i}"]`).first().click({ timeout: 3000 }).catch(() => {}); await sleep(900);
         await page.evaluate((i) => document.querySelector(`[data-pv-gp="${i}"]`)?.removeAttribute('data-pv-gp'), g.i).catch(() => {});
-      }
+        return true;
+      };
+      if (g.arrow) for (let k = 0; k < 6 && (stuck = await off()); k++) if (!(await stepBack())) break;
       if (g.arrow && stuck && (await off())) r.next = 'unknown';
       else if (g.arrow) {
-        const before = await shot(g.i);
-        { const nb = page.locator(`[data-pv-gn="${g.i}"]`); await nb.click({ timeout: 3000 }).catch(async () => { const r = await nb.boundingBox().catch(() => null); if (r) await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); }); }
-        await sleep(1200);
-        await page.evaluate(() => document.activeElement?.blur()); await page.mouse.move(0, 0); await sleep(200);
-        const after = await shot(g.i);
-        r.next = !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
+        const press = async () => {
+          const before = await shot(g.i);
+          { const nb = page.locator(`[data-pv-gn="${g.i}"]`); await nb.click({ timeout: 3000 }).catch(async () => { const r = await nb.boundingBox().catch(() => null); if (r) await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); }); }
+          await sleep(1200);
+          await page.evaluate(() => document.activeElement?.blur()); await page.mouse.move(0, 0); await sleep(200);
+          const after = await shot(g.i);
+          return !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
+        };
+        r.next = await press();
+        // A blog row whose later pages show nothing, live as in the copy: the drag moves the copy on to the first empty
+        // page (the live row takes no drag), "next" goes from there to another empty one, and the picture stays as it
+        // was (60-site test, 2026-12-29). A "next" that changed nothing after a drag that did is stepped back until the
+        // picture changes, and pressed once more from there. PRESERVE_OFF=galNextFromBack
+        if (r.next === 'fail' && r.drag === 'pass' && !ruleOff('galNextFromBack')) for (let k = 0; k < 4; k++) {
+          const p0 = await shot(g.i); if (!(await stepBack())) break;
+          const p1 = await shot(g.i); if (!p0 || !p1 || !moved(p0, p1)) continue;
+          r.next = await press(); break;
+        }
         if (r.next === 'pass') r.blankSlides = Math.max(r.blankSlides, await blank(g.i));
       }
       out.push(r);
