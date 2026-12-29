@@ -642,6 +642,13 @@ export default {
       if (!obj) return new Response(null, { status: 404 });
       return new Response(obj.body, { headers: { 'content-type': TYPES.js, 'cache-control': 'public, max-age=300', 'x-robots-tag': ROBOTS } });
     }
+    // The lightbox script designers paste once on their own site (Share tab, help /open-in-a-lightbox/): links to a
+    // Preserve then open over their page. One copy for every site, so fixes reach them all; preserve.studio uses it too.
+    if (url.pathname === '/_p/lightbox.js') {
+      const obj = await env.COPIES.get('platform/lightbox.js');
+      if (!obj) return new Response(null, { status: 404 });
+      return new Response(obj.body, { headers: { 'content-type': TYPES.js, 'cache-control': 'public, max-age=300', 'x-robots-tag': ROBOTS, 'access-control-allow-origin': '*' } });
+    }
     if (url.pathname === '/robots.txt') {
       // Search engines may crawl (that's how they read "don't index"); AI-training crawlers and archives stay out.
       return new Response(AI_BOTS.map((b) => `User-agent: ${b}\nDisallow: /\n`).join('\n') + '\nUser-agent: *\nAllow: /\n', { headers: { 'content-type': 'text/plain', 'x-robots-tag': ROBOTS } });

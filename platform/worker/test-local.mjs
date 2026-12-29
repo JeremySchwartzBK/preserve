@@ -116,6 +116,9 @@ await store.put('platform/tour.js', fs.readFileSync(new URL('../tour/tour.js', i
 for (const f of ['inter', 'newsreader']) await store.put(`platform/fonts/${f}.woff2`, fs.readFileSync(new URL(`../fonts/${f}.woff2`, import.meta.url)), 'font/woff2');
 r = await get('/_p/fonts/inter.woff2'); ok('our fonts are served', r.status === 200 && r.headers.get('content-type') === 'font/woff2');
 r = await get('/_p/fonts/other.woff2'); ok('only our two fonts', r.status === 404);
+r = await get('/_p/lightbox.js'); ok('lightbox script missing: 404', r.status === 404);
+await store.put('platform/lightbox.js', fs.readFileSync(new URL('../lightbox/lightbox.js', import.meta.url)), 'text/javascript');
+r = await get('/_p/lightbox.js'); ok('lightbox script served to any site', r.status === 200 && /javascript/.test(r.headers.get('content-type')) && (await r.text()).includes('PreserveLightbox'));
 
 // Adobe Fonts connection: the studio's kit loads last, from Adobe, and the page's rules let it in only then.
 await store.kvPut(`adobe:${id}`, { kit: 'abc1def', names: { 'gilmer-un3uon': 'gilmer-un3uon-1' } });

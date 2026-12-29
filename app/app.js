@@ -36,6 +36,7 @@ const ICON_PATHS = {
   back: '<path d="M13 8H3M7 4L3 8l4 4"/>',
   next: '<path d="M3 8h10M9 4l4 4-4 4"/>',
   more: '<circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/>',
+  download: '<path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/>',
 };
 const ic = (name, size = 14) => `<svg class="ico" viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name]}</svg>`;
 const COPY_ICON = ic('copy');
@@ -213,12 +214,33 @@ function wireFramePicker(box, get, put) {
   box.querySelectorAll('[data-co]').forEach((b) => (b.onclick = () => put({ ...get(), corners: b.dataset.co })));
   box.querySelectorAll('[data-fc]').forEach((b) => (b.onclick = () => put({ ...get(), color: b.dataset.fc })));
 }
+// Lightbox (thread "Open Preserves in a lightbox", Jeremy 2026-12-29): one line the designer pastes once on their site;
+// then any link to a Preserve opens over their page (platform/lightbox/lightbox.js, served by the viewer).
+const lightboxCode = () => `<script src="${store.view}/_p/lightbox.js" defer></script>`;
+const LIGHTBOX_GUIDE = `${HOME}/help/open-in-a-lightbox/`;
+// "Download image": the top of the Preserve as it looks on a computer (its desktop still, cropped to a 16:10 first
+// screen), as a JPEG most site builders take.
+async function downloadStill(c) {
+  try {
+    const r = await fetch(`${store.view}/c/${c.id}/desktop-still.webp`, { mode: 'cors' });
+    if (!r.ok) throw new Error(String(r.status));
+    const img = await createImageBitmap(await r.blob());
+    const w = img.width, h = Math.min(img.height, Math.round(w * 10 / 16));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0);
+    const blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.9));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${c.name || c.id}.jpg`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    return null;
+  } catch { return 'The image couldn’t be made just now. Try again in a minute.'; }
+}
 function embedCard(c) {
   const dlg = $('#cdlg');
   if (!embedFrame) embedFrame = studioFrame();
   // Auto (layout by frame width) was dropped 2026-11-18 (Jeremy: a Preserve shouldn't switch layout by device). Auto codes
   // already pasted on sites keep working: the code itself picks the layout, and the viewer serves both.
   const LABEL = { desktop: 'Desktop embed', phone: 'Phone embed' };
+  const LB = { link: 'Link', code: 'Lightbox code' };
   const draw = () => {
     const mini = (l, w, h) => framePreview(embedFrame, l, w, h);
     dlg.innerHTML = `<form method="dialog"><h2>Copy embed code</h2><p class="sub">Paste this code on your site to embed the Preserve. Note: The frame you choose becomes part of the embed code, so future updates to the frame will <em>not</em> change embeds you’ve already set up.</p>
@@ -227,9 +249,15 @@ function embedCard(c) {
     <div class="frameprev">${mini('desktop', 220, 140)}${mini('phone', 84, 150)}</div>
     <div class="row" style="flex-wrap:wrap">${Object.entries(LABEL).map(([l, t]) => `<button type="button" class="btn small" data-emb="${l}">${COPY_ICON}<span>${t}</span></button>`).join('')}</div>
     <p class="fine copied" id="copied" aria-live="polite"></p>
+    <div class="lbox">
+    <h3>Or open it in a lightbox</h3>
+    <p class="sub">Link any picture, button or text on your site to this Preserve’s link. Paste the lightbox code once on your site, and the Preserve opens over your page instead of in a new one. <a href="${esc(LIGHTBOX_GUIDE)}" target="_blank" rel="noopener">Where to paste it</a> on Squarespace, Webflow, Wix, WordPress and more.</p>
+    <div class="row" style="flex-wrap:wrap">${Object.entries(LB).map(([k, t]) => `<button type="button" class="btn small" data-lb="${k}">${COPY_ICON}<span>${t}</span></button>`).join('')}<button type="button" class="btn small secondary" id="lbimg">${ic('download')}<span>Download image</span></button></div>
+    <p class="fine" id="lbnote" aria-live="polite">The image is the top of your Preserve on a computer, to link from your portfolio. Any picture of your own works too.</p>
+    </div>
     <div class="row end"><button class="btn secondary" value="">Done</button></div></form>`;
     wireFramePicker(dlg, () => embedFrame, (f) => { embedFrame = f; draw(); });
-    wire();
+    wire(); wireLightbox();
   };
   const wire = () => {
   // Copying keeps the card open: the button turns into a tick for a moment and the line below says what to do next.
@@ -241,6 +269,24 @@ function embedCard(c) {
     $('#copied', dlg).textContent = `${LABEL[l]} code copied. Paste it where your site lets you add HTML or embed code.`;
     clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${COPY_ICON}<span>${LABEL[l]}</span>`; }, 2500);
   }));
+  };
+  const wireLightbox = () => {
+  // The lightbox code is the same for every Preserve, and served by us, so fixes reach every site that pasted it.
+  dlg.querySelectorAll('[data-lb]').forEach((b) => (b.onclick = async () => {
+    const k = b.dataset.lb, text = k === 'link' ? store.link(c) : lightboxCode();
+    try { await navigator.clipboard.writeText(text); } catch { prompt(`Copy the ${LB[k].toLowerCase()}:`, text); return; }
+    dlg.querySelectorAll('[data-lb]').forEach((x) => { x.classList.remove('done'); x.innerHTML = `${COPY_ICON}<span>${LB[x.dataset.lb]}</span>`; });
+    b.classList.add('done'); b.innerHTML = `${CHECK_ICON}<span>Copied</span>`;
+    $('#lbnote', dlg).textContent = k === 'link' ? 'Link copied. Link a picture, button or text on your site to it.' : 'Lightbox code copied. Paste it once in your site’s code settings, then link anything to this Preserve.';
+    clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${COPY_ICON}<span>${LB[k]}</span>`; }, 2500);
+  }));
+  dlg.querySelector('#lbimg').onclick = async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    const err = await downloadStill(c);
+    b.disabled = false;
+    if (err) $('#lbnote', dlg).textContent = err;
+  };
   };
   draw();
   dlg.returnValue = '';

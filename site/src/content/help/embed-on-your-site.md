@@ -24,3 +24,7 @@ Use both side by side on a case study page: a wide Desktop embed next to a narro
 On a phone, a Desktop embed shows a picture of your desktop design. Visitors tap it to see the full desktop version in a new tab. Phone embeds stay live.
 
 Leave some of your page showing above or below an embed, so visitors can scroll past it.
+
+## Or open it in a lightbox
+
+Instead of an embed, you can link a picture, button or text to your Preserve and have it open over your page. See [Open a Preserve in a lightbox](/help/open-in-a-lightbox/).
