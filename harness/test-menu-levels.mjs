@@ -147,6 +147,27 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
     }
     delete process.env.PRESERVE_OFF; await p.context().close();
   }
+  // Tabs over a menu's lists, with a heading that says which one is out (Penny Skateboards): one takes the other's place,
+  // the first can be gone back to, and the heading starts on the first one's words.
+  for (const off of ['', 'levelsTabs', 'levelsTabs,levelsWordsBack']) {
+    const names = ['Boards', 'Scooters', 'Parts'], src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}button,a,h2{display:block;height:44px;font:16px sans-serif;margin:0}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}#tabs{display:flex}#tabs button{width:33%}#tabs .lit{background:#cde}.list{display:none}.list.lit{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><div id="tabs">${names.map((n, i) => `<button class="tab${i ? '' : ' lit'}">${n}</button>`).join('')}</div><h2>Boards</h2>${names.map((n, i) => `<div class="list${i ? '' : ' lit'}"><button class="fold">${n} more</button><div class="in" hidden><a href="/${i}8">${n} eight</a><a href="/${i}9">${n} nine</a></div><a href="/${i}1">${n} one</a><a href="/${i}2">${n} two</a><a href="/${i}3">${n} three</a></div>`).join('')}</div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');const T=[...document.querySelectorAll('.tab')],V=[...document.querySelectorAll('.list')];T.forEach((t,i)=>t.onclick=()=>{T.forEach((x,j)=>x.classList.toggle('lit',i===j));V.forEach((x,j)=>x.classList.toggle('lit',i===j));document.querySelector('h2').textContent=t.textContent});document.querySelectorAll('.fold').forEach(f=>f.onclick=()=>{const v=f.nextElementSibling;v.hidden=!v.hidden})</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://tabs.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://tabs.test/');
+    const out = await recordMenuLevels(p); assert.equal(out.kept, 5, off + JSON.stringify(out)); assert.equal(out.tabs || 0, off ? 0 : 2, off + JSON.stringify(out));
+    await p.evaluate(() => document.querySelectorAll('script:not([type])').forEach((s) => s.remove()));
+    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')), 'mobile.html'); fs.writeFileSync(f, (await p.content()).replace('</body>', `${ACT_SCRIPT}</body>`));
+    const q = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await q.goto('file://' + f);
+    const seen = () => q.evaluate(() => [document.querySelector('h2'), ...document.querySelectorAll('.list a')].filter((e) => e.getClientRects().length).map((e) => e.innerText).join(', '));
+    const tap = async (t) => { await q.locator('button', { hasText: t }).first().tap(); await q.waitForTimeout(150); return seen(); };
+    const list = (n) => `${n}, ${n} one, ${n} two, ${n} three`, first = await tap('=');
+    if (/Back/.test(off)) assert.ok(!first.startsWith('Boards,'), first); else assert.equal(first, list('Boards'));
+    await tap('Scooters'); const then = await tap('Parts');
+    if (off === 'levelsTabs') assert.ok(then.includes('Scooters one'), then); else if (!off) { assert.equal(then, list('Parts')); assert.equal(await tap('Boards'), list('Boards')); assert.equal(await tap('Scooters'), list('Scooters')); }
+    delete process.env.PRESERVE_OFF; await p.context().close(); await q.context().close();
+  }
   // A menu whose list the site made once and brings out again at each press (Primitive Skate): the page keeps that very
   // list, hidden by our recording of the first press, and it is looked at without our hiding.
   for (const off of ['', 'levelsUnhide']) {

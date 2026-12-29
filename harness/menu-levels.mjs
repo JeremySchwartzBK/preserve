@@ -199,13 +199,16 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   // Back from a level: what it brought is gone and what stood there before shows.
   const wentBack = (now, at0, more) => { const s = new Set(now); return more.filter((x) => s.has(x)).length <= Math.max(more.length >= 5 ? 1 : 0, more.length * 0.1) && at0.filter((x) => s.has(x)).length >= at0.length * 0.9; };
   // Everything as it was at rest, by hand: the menu's own closing can leave a level open inside it.
-  const putBack = () => page.evaluate(([src, fl]) => {
+  const putBack = () => page.evaluate(([src, fl, off]) => {
     window.__pvLv.mend();
     const L = window.__pvLv, LAZY = new RegExp(src, fl);
     for (const [e, was] of L.rest) { if (!e.isConnected) continue; for (const a of [...e.attributes]) if (!/^(data-pv-|data-preserve)/.test(a.name) && !(a.name in was) && !(LAZY.test(a.name) && /^(img|source)$/.test(e.localName))) e.removeAttribute(a.name);
       for (const a in was) if (a !== '::words' && e.getAttribute(a) !== was[a] && !(LAZY.test(a) && /^(img|source)$/.test(e.localName))) e.setAttribute(a, was[a]);
       if (e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && e.checked !== ('checked' in was)) e.checked = 'checked' in was; }
-  }, [LAZY_ATTR.source, LAZY_ATTR.flags]);
+    // (Words a row's press wrote too: Penny's menu said "Z-Flex", the last brand tab tried, over the Penny tab each time it
+    // was opened in the copy; Shopify working set, 2026-12-29. PRESERVE_OFF=levelsWordsBack)
+    if (!off) for (const e of L.worded) { const w = L.rest.get(e)?.['::words']; if (w !== undefined && e.isConnected && !e.childElementCount && e.textContent !== w) e.textContent = w; }
+  }, [LAZY_ATTR.source, LAZY_ATTR.flags, ruleOff('levelsWordsBack')]);
   // A press the site answers by going to another page is held back at the request, and the page stays.
   const stay = (r) => { const q = r.request(); if (!ruleOff('cartStays') && fillsCart(q)) return r.abort(); let main = q.isNavigationRequest(); if (main) try { main = q.frame() === page.mainFrame(); } catch {} return main ? r.abort('aborted') : r.fallback(); };
   const found = [];
@@ -291,7 +294,19 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
               const l = more.map((k) => [k, L.els.get(k)]).filter(([, e]) => e.localName !== 'a' || !e.getAttribute('href') || /^#/.test(e.getAttribute('href')) || here(e));
               const says = l.filter(([, e]) => /back|return|previous|prev\b|‹|←|zurück|retour|tilbage|terug|indietro|volver|voltar|戻|返回|뒤로|назад/i.test([e.innerText, e.getAttribute('aria-label'), e.getAttribute('class')].join(' ')));
               return [says.map((x) => x[0]), [...says, ...l.filter((x) => !says.includes(x)).sort((x, y) => x[1].getBoundingClientRect().top - y[1].getBoundingClientRect().top)].slice(0, 3).map((x) => x[0])]; }, [more, ruleOff('levelsBackLink')]);
-            for (const b of back) if (await press(b)) { { let at2 = await showing(); if (!wentBack(at2, at0, more) && !same(at2, at1)) { await sleep(1000); at2 = await showing(); } if (wentBack(at2, at0, more)) { u = { by: [b] }; break; } if (!same(at2, at1)) break; } }
+            // Tabs: a row that takes the lit look from the row beside it, and that one takes it back. Penny's brand tabs stood
+            // open one over the other in the copy, and the first could not be gone back to (Shopify working set, 2026-12-29).
+            // PRESERVE_OFF=levelsTabs
+            if (!u && !says.length && !ruleOff('levelsTabs')) {
+              const lost = await page.evaluate(([row, ch]) => { const L = window.__pvLv, e = L.els.get(row), cls = (v) => String(v || '').split(/\s+/).filter(Boolean);
+                const mine = ch.find((x) => x[0] === row)?.[1].class; if (!e || !mine) return null;
+                const got = cls(mine[1]).filter((c) => !cls(mine[0]).includes(c));
+                const l = ch.filter(([k, d]) => { const o = L.els.get(k); return k !== row && d.class && o && o.parentElement === e.parentElement && o.localName === e.localName && got.some((c) => cls(d.class[0]).includes(c) && !cls(d.class[1]).includes(c)); });
+                return l.length === 1 ? l[0][0] : null; }, [q.row, r.ch]);
+              if (lost !== null && same(await showing(), at1) && await press(lost) && wentBack(await showing(), at0, more)) { u = { by: [lost], tab: 1 }; out.tabs = (out.tabs || 0) + 1; }
+              else if (lost !== null) await press(q.row);
+            }
+            if (!u) for (const b of back) if (await press(b)) { { let at2 = await showing(); if (!wentBack(at2, at0, more) && !same(at2, at1)) { await sleep(1000); at2 = await showing(); } if (wentBack(at2, at0, more)) { u = { by: [b] }; break; } if (!same(at2, at1)) break; } }
             if (!u && says.length) u = { by: says.slice(0, 1) }; // it says it leads back
           }
           found.push({ ...q, i, ch: r.ch, u: u || {} });
@@ -339,9 +354,10 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       const t = id(f.row); if (t === null) continue;
       const ch = {}; for (const k in f.changes) { const x = id(+k); if (x === null) continue; ch[x] = f.changes[k];
         // Words on the row itself ("more", "less") go back when it shuts; a heading keeps them while the level slides away, as live.
-        if (ch[x].w && !L.els.get(f.row)?.contains(L.els.get(+k))) ch[x] = { ...ch[x], w: [null, ch[x].w[1]] }; }
+        if (ch[x].w && f.u.tab) { const w = L.rest.get(L.els.get(+k))?.['::words']; if (w !== undefined) ch[x] = { ...ch[x], w: [w, ch[x].w[1]] }; }
+        else if (ch[x].w && !L.els.get(f.row)?.contains(L.els.get(+k))) ch[x] = { ...ch[x], w: [null, ch[x].w[1]] }; }
       const add = L.place(f.row).map(mark);
-      const u = f.u.by ? { by: f.u.by.map(id).filter((x) => x !== null) } : f.u;
+      const u = f.u.by ? { ...f.u, by: f.u.by.map(id).filter((x) => x !== null) } : f.u;
       const s = { k: 'n', id: `n${n}`, in: (up.id ||= `p${f.i}`), t: [t], ch, add, u }; D.push(s); byRow[`${f.i}|${f.row}`] = s; n++;
     }
     el.textContent = JSON.stringify(D); return n;
