@@ -37,7 +37,9 @@ n.addEventListener('mouseleave',function(){t=setTimeout(function(){if(d){d.remov
   const late = async (off) => {
     process.env.PRESERVE_PLATFORM = 'any'; if (off) process.env.PRESERVE_OFF = 'leaveLate';
     const c2 = await browser.newContext({ viewport: { width: 1280, height: 800 } }); await c2.route('https://late.test/**', (r) => r.fulfill({ contentType: 'text/html', body: LATE })); await c2.addInitScript(LISTEN_INIT);
-    const p2 = await c2.newPage(); await p2.goto('https://late.test/'); await sleep(400);
+    // (The pointer is off the menu's word before the page loads, as in a capture: an older Chromium, 141, has it at the
+    // top left corner by itself, and the menu was open before the recorder looked.)
+    const p2 = await c2.newPage(); await p2.mouse.move(640, 700); await p2.goto('https://late.test/'); await sleep(400);
     const r2 = await recordInteractions(p2, 'desktop'); delete process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_OFF; await c2.close();
     return [(r2.states || []).length, r2.leftOpen || 0];
   };

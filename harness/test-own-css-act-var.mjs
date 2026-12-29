@@ -83,7 +83,8 @@ for (const off of ['', 'menuTakesPointer']) {
   const pg = `<!doctype html><html><head><style>body{margin:0}header{height:60px}.li{width:100px;height:60px}.d{position:absolute;top:60px;left:0;width:400px;height:200px;background:#cde;opacity:0;pointer-events:none}.d[data-open]{opacity:1}header:hover .d[data-open]{pointer-events:auto}</style></head><body><header><div class="li" data-pv-at="li">Menu<div class="d" data-pv-at="d"><a href="#">Inside</a></div></div></header>
 <script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(act)}</script>${ACT_SCRIPT}</body></html>`;
   for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(st, `${l}.html`), pg);
-  const rep = await ownCss(st); if (!off) takesRep = JSON.stringify(rep).slice(0, 700); await p.mouse.move(700, 500); await p.goto('file://' + path.join(st, 'desktop.html')); await p.waitForTimeout(200);
+  // (With a pointer resting on the menu's word while we measure, as the runner's older Chromium has it by itself.)
+  process.env.PV_TEST_CORNER = '1'; const rep = await ownCss(st); delete process.env.PV_TEST_CORNER; if (!off) takesRep = JSON.stringify(rep).slice(0, 700); await p.mouse.move(700, 500); await p.goto('file://' + path.join(st, 'desktop.html')); await p.waitForTimeout(200);
   const hit = () => p.evaluate(() => document.elementFromPoint(300, 200)?.getAttribute('data-pv-at') || '');
   const shut = await hit(); await p.mouse.move(40, 30, { steps: 4 });
   // (Read once the menu is open, however long a busy machine takes over it.)

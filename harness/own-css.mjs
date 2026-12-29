@@ -444,8 +444,16 @@ async function layoutCss(base, stage, layout, report) {
       const cn = Node.prototype.cloneNode; Node.prototype.cloneNode = function (...a) { return strip(cn.apply(this, a)); };
       const im = Document.prototype.importNode; Document.prototype.importNode = function (...a) { return strip(im.apply(this, a)); };
     });
+    // No pointer in here: an older Chromium (141, the runner's) takes it to rest at the page's top left corner, where it
+    // opened a menu whose word stands there while we measured, so opening it changed nothing and its look was left out
+    // (test-own-css-act-var on GitHub, 2026-12-29). Nothing in this step moves a pointer. PRESERVE_OFF=noPointerHere
+    if (otherPlatform() && !ruleOff('noPointerHere')) await ctx.addInitScript(() => {
+      for (const n of ['mouseenter', 'mouseover', 'mousemove', 'mouseleave', 'mouseout', 'pointerenter', 'pointerover', 'pointermove', 'pointerleave', 'pointerout']) window.addEventListener(n, (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }, true);
+    });
     const page = await ctx.newPage();
     await page.goto(`${base}/.oc-${layout}.html`, { waitUntil: 'load', timeout: 60000 });
+    if (process.env.PV_TEST_CORNER) await page.mouse.move(1, 1); // (that older browser's pointer, for the test)
+    if (otherPlatform() && !ruleOff('noPointerHere')) await page.mouse.move(-10, -10).catch(() => {});
     await stayPut(page);
     if (!ruleOff('holdRealSwipers')) await page.evaluate(HOLD_REAL_SWIPERS).catch(() => {});
     const swipersBack = async () => { if (ruleOff('realSwiperPlace')) return; if (await page.evaluate(REAL_SWIPERS_BACK).catch(() => 0)) await sleep(60); };
