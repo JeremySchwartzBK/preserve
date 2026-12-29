@@ -241,6 +241,28 @@ export function noteCurrent() {
   }
   window.__pvCur0 = out; return out.length;
 }
+// The site's own code is told so as well, by pointing at the one that stood open: Sharge remembers which panel it opened
+// last and shuts that one, so with only the look put back, pointing at the second shut the fourth and left the first
+// open beside it, and the copy was saved with two open (2026-12-29). Before the parts to press are picked, since which
+// one is "open" is read there. Desktop. PRESERVE_OFF=currentPointed
+const pointCurrent = async (page) => {
+  const off = () => page.evaluate(() => (window.__pvCur0 || []).map(([p, r], n) => (p.isConnected && p.children.length === r.length && r.every(([e]) => e.parentElement === p) && r.some(([e, v]) => e.getAttribute('aria-current') !== v) ? n : -1)).filter((n) => n >= 0)).catch(() => []);
+  const rows = (await off()).slice(0, 8); if (!rows.length) return 0; let n = 0;
+  const y0 = await page.evaluate(() => scrollY).catch(() => 0);
+  for (const i of rows) {
+    const q = await page.evaluate(async (i) => { const e = window.__pvCur0[i][1].find((r) => r[1] === 'true')[0]; e.scrollIntoView({ block: 'center', behavior: 'instant' }); await new Promise((r) => setTimeout(r, 250));
+      const b = e.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2, t = document.elementFromPoint(x, y); return t && e.contains(t) ? { x, y } : null; }, i).catch(() => null);
+    if (!q) continue; await page.mouse.move(q.x, q.y); await page.mouse.move(q.x + 2, q.y); await sleep(400); await parkPointer(page); n++;
+  }
+  await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y0).catch(() => {}); await sleep(200);
+  return n;
+};
+// Put back once more as the page is saved, after the passes at other window widths. PRESERVE_OFF=currentAtSave
+export function putCurrent() {
+  let n = 0;
+  for (const [p, r] of window.__pvCur0 || []) if (p.isConnected && p.children.length === r.length && r.every(([e, , c]) => e.parentElement === p && e.getAttribute('class') === c)) for (const [e, v] of r) if (e.getAttribute('aria-current') !== v) { if (v == null) e.removeAttribute('aria-current'); else e.setAttribute('aria-current', v); n++; }
+  return n;
+}
 // A number a press of ours changed goes back to what it was, told to the page as a visitor's typing is, so what the
 // store writes from it goes back too: "+" beside the quantity was pressed, rightly not kept, and United Boxing's copy
 // said "Add to cart, $350.00" for a $175.00 bag (Shopify held-back run 2, 2026-12-27). PRESERVE_OFF=numbersBack
@@ -405,6 +427,7 @@ export async function recordInteractions(page, prof, opts = {}) {
   const capMs = opts.capMs ?? Math.max(300000, 10 * (opts.budgetMs ?? actsTime(prof)));
   const cap = (async () => { for (const t = Date.now(); !stop.done && Date.now() - t < capMs;) await sleep(Math.min(1000, capMs)); if (!stop.done) throw new Error(STALLED); })();
   try {
+    if (restRule() && prof !== 'mobile' && !ruleOff('currentPointed')) await within(pointCurrent(page), 12000, 0);
     const out = await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop), cap]);
     if (restRule() && !ruleOff('numbersBack')) { const n = await within(numbersBack(page), 5000, 0); if (n) out.numbersBack = n; }
     if (restRule()) { if (prof !== 'mobile') await parkPointer(page); await sleep(700); const n = await within(backToRest(page), 5000, 0); if (n) out.atRest = n; }
