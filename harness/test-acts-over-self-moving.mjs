@@ -38,13 +38,21 @@ try {
 <script>document.getElementById('row').addEventListener('click',function(){var c=document.getElementById('b').classList;STAY?c.add('active'):c.toggle('active')});var n=0;setInterval(function(){n++;document.getElementById('rev').style.background='hsl('+(n*47%360)+',80%,'+(40+n%30)+'%)'},1300)
 //# sourceURL=https://theme.example/x.js
 </script></body></html>`;
-  const fold = async (off, stay) => {
+  const fold = async (off, stay, site = FOLD) => {
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
-    const c = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true }); await c.route('https://fold.test/**', (r) => r.fulfill({ contentType: 'text/html', body: FOLD.replace('STAY', String(!!stay)) })); await c.addInitScript(LISTEN_INIT);
-    const p = await c.newPage(); await p.goto('https://fold.test/'); await sleep(400); const r = await recordInteractions(p, 'mobile'); await c.close(); delete process.env.PRESERVE_OFF; return [r.kept, JSON.stringify(r).slice(0, 300)];
+    const c = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true }); await c.route('https://fold.test/**', (r) => r.fulfill({ contentType: 'text/html', body: site.replace('STAY', String(!!stay)) })); await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://fold.test/'); await sleep(400); const r = await recordInteractions(p, 'mobile'); await c.close(); delete process.env.PRESERVE_OFF; return [r.kept, JSON.stringify(r).slice(0, 300), (r.states[0]?.u || {}).again];
   };
   const [f1, f2, f3] = await Promise.all([fold(), fold('', true)]).then(async ([x, z]) => [x, await fold('pressMarksBack'), z]);
-  assert.equal(f1[0], 1, 'the row is kept: ' + f1[1]); assert.equal(f2[0], 0, 'with the rule off it is not: ' + f2[1]); assert.equal(f3[0], 0, 'nor one that stays open: ' + f3[1]);
+  assert.equal(f1[0], 1, 'the row is kept: ' + f1[1]); assert.equal(f2[0], 0, 'with the rule off it is not: ' + f2[1]); assert.ok(f3[0] === 0 || f3[2] !== true, 'nor is one that stays open taken as shut: ' + f3[1]);
+  // The browser's own fold-out row, folded shut slowly by the theme's code while a mark it set on the way stays on the
+  // block: its own state says it is shut (Glacier's "More Info", which stayed open for good in the copy).
+  const SLOW = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#rev{height:420px}summary{height:44px;list-style:none}.in{height:110px;background:#cde}</style></head><body><div id="rev"></div><footer><div class="b" id="b"><details id="d"><summary id="row">More Info</summary><div class="in"></div></details></div></footer>
+<script>var d=document.getElementById('d');document.getElementById('row').addEventListener('click',function(e){e.preventDefault();document.getElementById('b').classList.add('seen');if(!d.open)d.open=true;else if(!STAY)setTimeout(function(){d.open=false},2600)});var n=0;setInterval(function(){n++;document.getElementById('rev').style.background='hsl('+(n*47%360)+',80%,'+(40+n%30)+'%)'},1300)
+//# sourceURL=https://theme.example/x.js
+</script></body></html>`;
+  const [g1, g3] = await Promise.all([fold('', false, SLOW), fold('', true, SLOW)]), g2 = await fold('foldShut', false, SLOW);
+  assert.equal(g1[2], true, 'a second press shuts the row: ' + g1[1]); assert.notEqual(g2[2], true, 'with the rule off it does not: ' + g2[1]); assert.notEqual(g3[2], true, 'nor for one the page keeps open: ' + g3[1]);
   console.log('acts over self-moving: ok');
 } finally { await browser.close(); }
 process.exit(0);

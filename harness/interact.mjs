@@ -950,6 +950,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // can move such a box along, which no attribute records (see "sc" in stop). Not on Squarespace until a site check.
     if (scr) {
       if (!window.__pvScrBoxes) window.__pvScrBoxes = [...document.body.querySelectorAll('*')].filter((e) => { if (e.scrollWidth - e.clientWidth < 8 && e.scrollHeight - e.clientHeight < 8) return false; const c = getComputedStyle(e); return /auto|scroll|hidden/.test(c.overflowX + ' ' + c.overflowY); }).slice(0, 500);
+      if (!window.__pvScrAt) window.__pvScrAt = new Map(window.__pvScrBoxes.map((e) => [e, e.scrollLeft]));
       window.__pvM.sc = window.__pvScrBoxes.filter((e) => e.isConnected).map((e) => [e, e.scrollLeft, e.scrollTop]);
     }
     // An empty part the page takes out and makes anew in the same place is the page's own upkeep, not the press's doing:
@@ -1944,6 +1945,17 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         // a press there can follow a link in it or open the next one.)
         const q = c.why === 'script-link' ? null : await where(c.i, false, true);
         if (q) { await press(q); undo.again = await closed(); }
+        // A fold-out row of the browser's own (<details>) the second press shut again says so itself, however slowly the
+        // theme's code folds it and whatever else has moved on the page: Glacier's footer row "More Info" opened in the
+        // copy and stayed open for good (Shopify, 2026-12-29). Other platforms only. PRESERVE_OFF=foldShut
+        if (q && !undo.again && SHOP && c.k === 'c' && !ruleOff('foldShut')) for (let k = 0; k < 6 && !undo.again; k++) {
+          const st = await page.evaluate((i) => {
+            const t = document.querySelector(`[data-preserve-ic~="${i}"]`), d = t && t.closest('details'), L = window.__pvLast;
+            if (!d || !L || !(t === d || t.closest('summary')?.parentElement === d)) return null;
+            const m = L.ch.find(([e]) => e === d)?.[1].open; return m && m[0] === null && m[1] !== null ? !d.open : null;
+          }, c.i).catch(() => null);
+          if (st === null) break; if (st) undo.again = true; else await sleep(500);
+        }
         if (!undo.again) { await page.keyboard.press('Escape'); undo.esc = await closed(); }
         // A close button in what opened (a slide-out's "x"), then a click well away from it.
         if (!undo.again && !undo.esc) {
@@ -2014,13 +2026,15 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         // (A box the pointer left scrolled along, and only one inside what is pointed at: a hover's own doing.)
         // (And a strip one of a set of presses moves along: the dots under SoccerMaxx's product photos scroll the strip they
         // stand for, which no attribute records, so in the copy the dot lit up and the photo stayed; Shopify, 2026-12-29.
+        // (Only from where the page had it at first: a strip an earlier press of ours had left further on came back with the
+        // next one, Glacier's product tabs.)
         // As a share of the way it can go as well, since a wider phone has wider photos. PRESERVE_OFF=pressStrips)
         // (Not the arrows of a row, which move it on from wherever it stands: scrollers.mjs has those.)
         const dot = !t.closest('[data-pv-scr-by]') && (/^(true|page|step|location)$/.test(t.getAttribute('aria-current') || '') || ['aria-selected', 'aria-pressed'].some((k) => t.getAttribute(k) === 'true')
           || document.querySelectorAll(`[data-preserve-grp="${CSS.escape(t.getAttribute('data-preserve-grp') || '')}"]`).length >= 3);
         const share = (e, x) => { const w = e.scrollWidth - e.clientWidth; return w > 0 ? Math.round(Math.min(1, Math.max(0, x / w)) * 1e4) / 1e4 : 0; };
         const sc = kind === 'h' ? (window.__pvLast.sc || []).filter(([e]) => t.contains(e)).map(([e, a, b]) => [id(e), a, b])
-          : strips && rs && dot ? (window.__pvLast.sc || []).filter(([e, a, b]) => !e.contains(t) && !t.contains(e) && Math.abs(b[0] - a[0]) >= 40 && e.clientWidth >= 100 && /auto|scroll|hidden/.test(getComputedStyle(e).overflowX) && !e.closest('[data-pv-gal],[data-pv-swiper]')).map(([e, a, b]) => [id(e), a, b, [share(e, a[0]), share(e, b[0])]]) : [];
+          : strips && rs && dot ? (window.__pvLast.sc || []).filter(([e, a, b]) => !e.contains(t) && !t.contains(e) && Math.abs(b[0] - a[0]) >= 40 && Math.abs(a[0] - (window.__pvScrAt?.get(e) ?? 0)) < 4 && e.clientWidth >= 100 && /auto|scroll|hidden/.test(getComputedStyle(e).overflowX) && !e.closest('[data-pv-gal],[data-pv-swiper]')).map(([e, a, b]) => [id(e), a, b, [share(e, a[0]), share(e, b[0])]]) : [];
         // (And where each stood, for the end of the pass: see movedBackHome.)
         if (moves) for (const [n] of window.__pvLast.moved || []) { const was = window.__pvLast.removed.find((x) => x[0] === n); if (was) (S.home ||= []).push([n, was[1], was[2]]); }
         // A part lifted out onto the page itself is as well off where it was, unless something round its home holds what
