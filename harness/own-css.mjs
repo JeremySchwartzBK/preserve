@@ -715,11 +715,11 @@ async function layoutCss(base, stage, layout, report) {
     // sits in it, whose steps can change it. The looks a page takes further down (scrollSpy below, no gi) are read here
     // with the page at its top, where the copy measures again; scrolled down it does not, so all are held: Aruwant's
     // page moved 43 px once its top bar had shrunk. Other platforms. PRESERVE_OFF=stepVarsHeld
-    const holdVars = async (gi) => { if (!otherPlatform() || !Object.keys(restVars).length) return;
+    const holdVars = async (gi, waitOnly = false) => { if (!otherPlatform() || !Object.keys(restVars).length) return;
       // Two frames first: the copy measures again a frame after a part changes size, and a value written after ours
       // would stand in the reading.
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
-      if (ruleOff('stepVarsHeld')) return;
+      if (waitOnly || ruleOff('stepVarsHeld')) return;
       // (And the copy's measuring leaves a held value alone until the next state is tried: a header gliding to its other
       // height is measured again at every frame, and 75.03 px of 104 was written for one slide of Aruwant's hero; its
       // phone page dropped 29 px each time that slide came round, 2026-12-28. PRESERVE_OFF=heldVarsKept)
@@ -733,7 +733,7 @@ async function layoutCss(base, stage, layout, report) {
         return n; }, [gi, restVars, !ruleOff('heldVarsKept')]);
       if (n) report.stepVarsHeld = (report.stepVarsHeld || 0) + n; };
     // (The looks of a pinned top bar, just below, are such looks too: PRESERVE_OFF=pinnedVarsHeld.)
-    const holdPinned = async () => { if (!ruleOff('pinnedVarsHeld')) await holdVars(null); };
+    const holdPinned = () => holdVars(null, ruleOff('pinnedVarsHeld'));
     // A header switched by a class name once the page scrolls (capture.mjs headerScroll): its scrolled look, every
     // marked class on.
     if (await page.evaluate(() => !!document.querySelector('[data-pv-hscroll]'))) {
@@ -889,6 +889,23 @@ async function layoutCss(base, stage, layout, report) {
             if (ids.length) {
               for (const nodeId of ids) await actCdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
               const after = await took();
+              // (Where the browser's own forcing says nothing, the page's rules do: one that sets pointer-events, asks for
+              // the pointer on a box around the menu's opener, and fits the part but for that.)
+              const still = shut.filter((k) => !after[k] || after[k] === 'none'), said = still.length ? await page.evaluate(([ks, chain]) => {
+                const at = (k) => document.querySelector(`[data-pz="${k}"]`), boxes = chain.map(at).filter(Boolean), out = {};
+                const fits = (e, q) => { try { return e.matches(q); } catch { return false; } };
+                const walk = (rules) => { for (const r of rules) {
+                  if (r.media && !matchMedia(r.media.mediaText).matches) continue;
+                  const v = r.selectorText && r.style?.pointerEvents;
+                  if (v && v !== 'none') for (const q of r.selectorText.split(/,(?![^(]*\))/)) { const at = q.indexOf(':hover'); if (at < 0) continue;
+                    const by = q.slice(0, at).trim(), whole = q.replace(/(^|[\s>+~]):hover/g, '$1*').replace(/:hover/g, '');
+                    if (!boxes.some((b) => fits(b, !by || /[\s>+~]$/.test(q.slice(0, at)) ? by + ' *' : by))) continue;
+                    for (const k of ks) { const e = document.querySelector(`[data-pz="${k}"]`); if (e && fits(e, whole.trim())) out[k] = v; } }
+                  if (r.cssRules) walk(r.cssRules); } };
+                for (const sh of document.styleSheets) { try { walk(sh.cssRules); } catch {} }
+                return out; }, [still, chain]).catch(() => ({})) : {};
+              const R = report.menuTakes ||= { shut: 0, forced: 0, said: 0 }; R.shut += shut.length; R.forced += shut.length - still.length; R.said += Object.keys(said).length;
+              Object.assign(after, said);
               for (const nodeId of ids) await actCdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
               for (const k of shut) if (after[k] && after[k] !== 'none') { const l = ((dd[k] ||= {})[''] ||= []).filter(([n]) => n !== 'pointer-events'); l.push(['pointer-events', after[k]]); dd[k][''] = l; }
             }
