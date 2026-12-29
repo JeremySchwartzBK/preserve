@@ -24,6 +24,13 @@ await p.setContent(`<!doctype html>
 <script>document.getElementById('f').animate([{opacity:0.001},{opacity:1}],{duration:1,fill:'forwards'})</script>`);
 await p.waitForTimeout(100);
 assert.equal(await p.evaluate(() => document.getElementById('f').style.opacity), '0.001');
+// A line a timer shows and hides (Glacier's "Happy New Year", 2026-12-29): its turn ending is no opening.
+await p.evaluate((r) => { const g = document.createElement('p'); g.id = 'g'; g.setAttribute('data-pv-tp', '{"v":["is-out"],"s":[["is-out"],[]]}'); g.setAttribute('data-pv-reveal', r); document.body.append(g); }, rv(-3, [...fade].reverse().map((k, i) => ({ ...k, offset: i }))).replace(/&quot;/g, '"'));
+assert.equal(await p.evaluate(openingsAtEnd, [false, false, true]), 2, 'the timed line is left alone');
+assert.equal(await p.evaluate(() => document.getElementById('g').style.opacity), '', 'nothing is written on it');
+await p.evaluate(() => { for (const i of ['a', 'b']) document.getElementById(i).style.cssText = 'opacity:0;transform:translateY(10px)'; });
+assert.equal(await p.evaluate(openingsAtEnd, [false, false]), 3, 'the rule off: it is written away, as before');
+await p.evaluate(() => { document.getElementById('g').remove(); for (const i of ['a', 'b']) document.getElementById(i).style.cssText = 'opacity:0;transform:translateY(10px)'; });
 assert.equal(await p.evaluate(openingsAtEnd, [false, false]), 2, 'with the switch off, two openings were saved away from their end');
 assert.equal(await p.evaluate(() => document.getElementById('f').style.opacity), '0.001', 'and the one held by its own animation is left');
 assert.equal(await p.evaluate(openingsAtEnd), 1, 'with it on, the one held by its own animation is written too');

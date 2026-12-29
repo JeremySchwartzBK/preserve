@@ -3309,8 +3309,8 @@ export function writeMuted() { let n = 0; for (const v of document.querySelector
 // and since the copy's reveal script passes over a part that is unseen, the hero had no buttons at all (custom-built
 // sites, round 4, 2026-12-23). Its end look is written on it. Not on Squarespace until a site check there.
 // PRESERVE_OFF=openingsAtEnd -> parts set
-export function openingsAtEnd(firstOnly = false, inlineToo = true) {
-  if (Array.isArray(firstOnly)) [firstOnly, inlineToo] = firstOnly;  // (as page.evaluate passes one argument)
+export function openingsAtEnd(firstOnly = false, inlineToo = true, notTimed = false) {
+  if (Array.isArray(firstOnly)) [firstOnly, inlineToo, notTimed] = firstOnly;  // (as page.evaluate passes one argument)
   let n = 0; const sameDepth = !window.__pvNoOpenSameDepth;
   // (The holders' class names as the openings left them; see markIntros.)
   // (Only a holder of the same kind: its first class name the same.)
@@ -3349,6 +3349,10 @@ export function openingsAtEnd(firstOnly = false, inlineToo = true) {
   for (const e of document.querySelectorAll('[data-pv-reveal]')) {
     let c; try { c = JSON.parse(e.getAttribute('data-pv-reveal')); } catch { continue; }
     if (!(c && c.f < 0 && c.a && c.a.length) || c.a.some((x) => x.pe)) continue;
+    // (Nor a part a timer shows and hides, round and round: its "opening" was its turn ending, and that end, written on
+    // it, held it unseen at every later turn. Glacier's "Happy New Year" line came up blank, phone, 2026-12-29. Its
+    // round is played by timed-parts.mjs. Other platforms. PRESERVE_OFF=openingsNotTimed)
+    if (notTimed && e.hasAttribute('data-pv-tp')) continue;
     const cs = getComputedStyle(e); let any = 0;
     // (Every animation of the opening: a fade and a move are two; see markIntros.)
     for (const x of c.a.slice(0, firstOnly ? 1 : c.a.length)) {
@@ -8628,11 +8632,11 @@ export async function capture(url, outDir, opts = {}) {
     if (otherPlatform() && !ruleOff('mutedWritten')) { const mw = await page.evaluate(writeMuted).catch(() => 0); if (mw) (info.mutedWritten ||= {})[prof] = mw; }
     // (And once more as the page is saved: putting pressed parts back home can write a part's look from before its
     // opening ended, as Petra Labs' Framer headline was, at 0.001, on a full capture though not on the step alone.)
-    if (otherPlatform() && !ruleOff('openingsAtEnd')) { await page.evaluate(([off, each]) => { window.__pvNoOpenSameDepth = off; window.__pvNoOpenOneEach = each; }, [ruleOff('openingsSameDepth'), ruleOff('openingsOneEach')]).catch(() => {}); const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
+    if (otherPlatform() && !ruleOff('openingsAtEnd')) { await page.evaluate(([off, each]) => { window.__pvNoOpenSameDepth = off; window.__pvNoOpenOneEach = each; }, [ruleOff('openingsSameDepth'), ruleOff('openingsOneEach')]).catch(() => {}); const oe = await page.evaluate(openingsAtEnd, [ruleOff('introJsMove'), !ruleOff('openingsInlineEnd'), !ruleOff('openingsNotTimed')]).catch(() => 0); if (oe) (info.openingsAtEnd ||= {})[prof] = oe; }
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     if (info.rowPlaces?.[prof]) info.rowPlaces[prof].kept = await markRowPlaces(page);
     if (otherPlatform() && !ruleOff('hoverMarksOff')) { const hm = await hoverMarksOff(page).catch(() => 0); if (hm) (info.hoverMarksOff ||= {})[prof] = hm; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('loadMarksAgain') ? `try { (${loadMarksAgain})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('galleryOneMark') ? `try { (${galleryOneMark})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('loadMarksAgain') ? `try { (${loadMarksAgain})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('galleryOneMark') ? `try { (${galleryOneMark})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true, !ruleOff('openingsNotTimed')])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);

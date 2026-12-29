@@ -3112,6 +3112,9 @@ function settleTimedParts($) {
     // scrolled to (the recorder saw it fade while it scrolled), and that entrance held it hidden at every stop after
     // (three of BetterPet's five pictures on phone).
     $(e).removeAttr('data-pv-reveal').removeAttr('data-pv-appear');
+    // (Nor is it tied to the scroll: a turn that came while we scrolled read as a switch at that place, and would have
+    // hidden Glacier's line there whatever its round says; 2026-12-29. Other platforms. PRESERVE_OFF=timedNotSpied)
+    if (otherPlatform() && !ruleOff('timedNotSpied') && $(e).attr('data-pv-spy')) { let v = null; try { v = JSON.parse($(e).attr('data-pv-spy')).v; } catch {} if (Array.isArray(v) && v.every((x) => /^\[aria-/.test(x) || (p.v || []).includes(x))) $(e).removeAttr('data-pv-spy'); }
     for (const x of p.v || []) $(e).toggleClass(x, p.s[cur].includes(x));
     if (Array.isArray(p.t) && typeof p.t[cur] === 'string' && !$(e).children().length) $(e).text(p.t[cur]);
     // A part shown or hidden by its own style (a slide) is shown as at the saved stop.

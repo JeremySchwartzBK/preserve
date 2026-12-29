@@ -55,6 +55,9 @@ try {
   const $ = cheerio.load(await p.content()); await p.close();
   const cur0 = m.root.cur, cur1 = m.root.more[0].cur;
   $('.pic').removeClass('is-on').eq((cur0 + 1) % 3).addClass('is-on'); $('.dt').removeClass('open'); $('.dd').attr('style', 'display:none');
+  // (A turn that came as the page was scrolled is not tied to the scroll too; Glacier, 2026-12-29.)
+  const spied = (v) => { const q = cheerio.load($.html()); q('.pic').eq(0).attr('data-pv-spy', JSON.stringify({ v, s0: [], b: [] })); process.env.PRESERVE_PLATFORM = 'shopify'; settleTimedParts(q); delete process.env.PRESERVE_PLATFORM; return !!q('.pic').eq(0).attr('data-pv-spy'); };
+  assert.equal(spied(['is-on', '[aria-hidden=true]']), false, 'the scroll mark that only repeats the round goes'); assert.equal(spied(['is-on', 'stuck']), true, 'one that does more stays');
   assert.equal(settleTimedParts($), 7);
   assert.equal($('.pic.is-on').length, 1); assert.ok(JSON.parse($('.pic.is-on').attr('data-pv-tp')).s[cur0].includes('is-on'), 'the picture of the first round\'s saved stop');
   assert.equal($('.dt.open').length, 1); assert.ok(JSON.parse($('.dt.open').attr('data-pv-tp')).s[cur1].includes('open'), 'the item of the second round\'s saved stop');
