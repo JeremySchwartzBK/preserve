@@ -43,6 +43,14 @@ export const LEVELS_INIT = () => {
     }
     return true;
   };
+  // A title with a sign beside its words, straight before a block of links that is out of sight, with nothing that says
+  // it can be pressed (Sharge's third level: a <div> the page's code hears from the top; Shopify, 2026-12-29). Once seen
+  // so it stays one, as its block comes into view. PRESERVE_OFF=levelsTitles
+  const titles = new Set();
+  const title = (e) => { if (titles.has(e)) return true; const n = e.nextElementSibling;
+    if (window.__pvNoLvTitles || !n || !/^(div|p|span|h[1-6]|dt|strong)$/.test(e.localName) || !/^(div|ul|ol|dd|section|nav)$/.test(n.localName) || e.closest(CTRL) || e.querySelector(CTRL)) return false;
+    if (!n.querySelector('a[href],button') || !e.querySelector('svg,img,i,[class*=icon],[class*=arrow]') || !text(e) || (e.innerText || '').trim().length > 60 || !shows(e) || [...n.querySelectorAll('a[href],button')].some(shows)) return false;
+    titles.add(e); return true; };
   const point = (e) => { const r = box(e); return [Math.min(innerWidth - 3, Math.max(3, r.left + r.width / 2)), Math.min(innerHeight - 3, Math.max(3, r.top + r.height / 2))]; };
   const hit = (e) => { const h = document.elementFromPoint(...point(e)); return !!h && (h === e || e.contains(h) || (h.contains(e) && !!h.closest(CTRL))); };
   const L = window.__pvLv = {
@@ -114,7 +122,7 @@ export const LEVELS_INIT = () => {
       });
     },
     // Controls showing now, those further down a menu that scrolls too.
-    now(root) { L.follow(); return [...(root || document).querySelectorAll(CTRL + ',[tabindex],label')].filter((e) => (e.matches(CTRL) || homemade(e)) && shows(e)).map((e) => [L.ref(e), text(e)]); },
+    now(root) { L.follow(); return [...(root || document).querySelectorAll(CTRL + ',[tabindex],label,div,p,span,h1,h2,h3,h4,h5,h6,dt,strong')].filter((e) => (e.matches(CTRL) || homemade(e) || title(e)) && shows(e)).map((e) => [L.ref(e), text(e)]); },
     menuOf(trigger, before) {
       const had = new Set(before), l = L.now().map(([k]) => L.els.get(k)).filter((e) => !had.has(L.ref(e)) && !trigger.contains(e) && !e.closest('main,#main,#MainContent,[role=main]'));
       return l.length >= 3 ? l : null;
@@ -145,7 +153,7 @@ export const LEVELS_INIT = () => {
         const n = [text(e), e.getAttribute('aria-label'), e.id, e.getAttribute('class'), e.getAttribute('aria-controls')].join(' ');
         if (/close|cart|search|\bbag\b|log ?in|account|country|currency|language|locali[sz]|subscribe|sign ?up|wishlist|(?<![a-z])back/i.test(n)) return false;
         // Every row that says it holds more, a bare button, a link to nowhere, or a link whose list item holds a list.
-        if (e.matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]') || (homemade(e) && text(e))) return true;
+        if (e.matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]') || ((homemade(e) || title(e)) && text(e))) return true;
         if (e.localName === 'button' || e.getAttribute('role') === 'button') return !e.closest('form');
         const h = e.getAttribute('href'); return e.localName === 'a' && (h === null || /^(#|javascript:)/.test(h.trim()) || (!window.__pvNoLvLink && !!e.closest('li')?.querySelector('ul,ol') && L.nowhere(e.closest('li')) === e));
       });
@@ -178,6 +186,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   const popups = !ruleOff('levelsPopups'), again = !ruleOff('levelsAgain');
   if (!again) await page.evaluate(() => { window.__pvNoLvAgain = 1; });
   if (ruleOff('levelsFlatButton')) await page.evaluate(() => { window.__pvNoLvFlat = 1; });
+  if (ruleOff('levelsTitles')) await page.evaluate(() => { window.__pvNoLvTitles = 1; });
   if (ruleOff('levelsRowLink')) await page.evaluate(() => { window.__pvNoLvLink = 1; });
   if (ruleOff('levelWords')) await page.evaluate(() => { window.__pvNoLvWords = 1; });
   if (popups) await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-levels-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});

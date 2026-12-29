@@ -1595,13 +1595,19 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // changes were the hero's, and every link in the header, the search icon first, lost its "snapshot" note
     // (Shopify round 3). Other platforms only.
     // Where such a slideshow stands in the window is left out of "what changed on screen" too.
-    const selfMoved = !SHOP ? [] : await page.evaluate(() => {
+    // (A Swiper that plays by itself has a mark of its own, data-pv-swiper. Sharge's two stood in the press that opens its
+    // phone menu, slides, dots and all, and stepped back with it as the menu shut. Not where the pressed control is inside
+    // it: what that does to its own slide is the press's doing; Shopify working set, 2026-12-29. PRESERVE_OFF=swiperSelf)
+    const selfMoved = !SHOP ? [] : await page.evaluate(([i, sw]) => {
       const M = window.__pvM; if (!M || !M.at.size) return [];
       const plays = new Map(), auto = (g) => { if (!plays.has(g)) { let v = false; try { v = JSON.parse(g.getAttribute('data-pv-gal')).auto > 0; } catch {} plays.set(g, v); } return plays.get(g); };
       const hit = new Set();
       for (const e of M.at.keys()) { const g = e.closest && e.closest('[data-pv-gal]'); if (g && auto(g)) { e.setAttribute('data-preserve-noise', ''); hit.add(g); } }
+      if (sw) { const at = document.querySelector(`[data-preserve-ic~="${i}"]`), own = new Map();
+        const runs = (g) => { if (!own.has(g)) { let v = false; try { v = JSON.parse(g.getAttribute('data-pv-swiper')).autoplay > 0 && !g.contains(at); } catch {} own.set(g, v); } return own.get(g); };
+        for (const e of M.at.keys()) { const g = e.closest && e.closest('[data-pv-swiper]'); if (g && runs(g)) { e.setAttribute('data-preserve-noise', ''); hit.add(g); } } }
       return [...hit].map((g) => { const r = g.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
-    }).catch(() => []);
+    }, [c.i, !ruleOff('swiperSelf')]).catch(() => []);
     // Parts the capture already found moving on their own timer (a set stepping between places, a ticker) are left out
     // of what changed on screen too, on every platform: ramp.com's hero fan stepped while a header menu was hovered,
     // and the menu was judged "does not close" (2026-12-12).
@@ -1614,9 +1620,9 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // plays by itself and fills the first screen, its header menu and its phone menu open over it, and both presses
     // read as "nothing visible changed", so neither menu opened in the copy (Webflow baseline, 2026-12-21). Not the
     // self-moving part's own pieces, nor a box that holds it.
-    const shownOver = !selfMoved.length ? [] : await page.evaluate(() => {
+    const shownOver = !selfMoved.length ? [] : await page.evaluate((sw) => {
       const M = window.__pvM; if (!M) return [];
-      const SELF = '[data-pv-gal],[data-pv-cycle],[data-pv-tick],[data-pv-tp]', out = [];
+      const SELF = '[data-pv-gal],[data-pv-cycle],[data-pv-tick],[data-pv-tp]' + (sw ? ',[data-pv-swiper]' : ''), out = [];
       for (const e of [...M.at.keys(), ...M.added]) {
         if (!e.isConnected || e.nodeType !== 1 || e.hasAttribute('data-preserve-noise') || e.closest(SELF) || e.querySelector(SELF)) continue;
         const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.05) continue;
@@ -1624,7 +1630,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         out.push({ x: r.left, y: r.top, w: r.width, h: r.height });
       }
       return out.slice(0, 60);
-    }).catch(() => []);
+    }, SHOP && !ruleOff('swiperSelf')).catch(() => []);
     // A press that restyles a part tied to the scroll would fight that part's own stand-in: not kept.
     // Every platform but Squarespace: what a press writes into the style of a part that follows the scroll is left out
     // of its record, and the press is judged by the rest. The scroll's stand-in writes that style itself in the copy.
