@@ -81,7 +81,8 @@ const pin = async (off) => {
   await ownCss(stage);
   return (fs.readFileSync(path.join(stage, 'desktop.html'), 'utf8').match(/[^{}]*\.slim[^{}]*\{[^}]*\}/g) || []).join('\n');
 };
-const [held, loose] = [await pin(), await pin('pinnedVarsHeld')];
+// (A held value is left alone by the measuring until the next state since heldVarsKept, so both are off here.)
+const [held, loose] = [await pin(), await pin('pinnedVarsHeld,heldVarsKept')];
 delete process.env.PRESERVE_OFF;
 assert.ok(/background/.test(held) && !/margin-top/.test(held), 'the pinned bar changes and the page stays where it is: ' + held);
 assert.ok(/margin-top:-\d/.test(loose), 'the rule off: the page moves with the bar, as before: ' + loose);

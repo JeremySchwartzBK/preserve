@@ -47,14 +47,16 @@ try {
     const c = await browser.newContext({ viewport: { width: 1200, height: 800 } }); await c.addInitScript(LISTEN_INIT);
     await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body }));
     const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(300); const r = await recordInteractions(p, 'desktop');
-    const by = await p.evaluate(() => window.byButton || 0); await c.close(); return [r.states.some((s) => /button/.test(s.what)), by];
+    const by = await p.evaluate(() => window.byButton || 0); await c.close(); return [r.states.some((s) => /button/.test(s.what)), by, r.dialogsShut || 0];
   };
-  assert.deepEqual(await left(), [true, 1], 'the window is shut by its close button and the menu button is recorded');
-  assert.equal((await left('leftDialogs'))[0], false, 'with the rule off the window stays and hides it');
+  assert.deepEqual((await left()).slice(0, 2), [true, 1], 'the window is shut by its close button and the menu button is recorded');
+  // (With the rule off a press on the window's own button can still shut it on the way, sooner or later by the machine's
+  // pace, so what is looked at is that no step of ours shut it.)
+  assert.equal((await left('leftDialogs'))[2], 0, 'with the rule off no step of ours shuts it');
   // The same window with its "open" mark written away: still modal, still over the page.
   const BARE = LEFT.replace('d.show()', "d.showModal();d.removeAttribute('open')").replace('dialog{', 'dialog{display:block;').replace('</style>', 'dialog:not(:modal){visibility:hidden}</style>');
-  assert.equal((await left('', BARE))[0], true, 'a modal window without its mark is shut too');
-  assert.equal((await left('leftDialogs', BARE))[0], false, 'with the rule off it stays');
+  const bare = await left('', BARE); assert.ok(bare[0] && bare[2] > 0, 'a modal window without its mark is shut too: ' + JSON.stringify(bare));
+  assert.equal((await left('leftDialogs', BARE))[2], 0, 'with the rule off it is not');
   // A small button that puts a thing in the shop's cart: the request stays here, and the cart keeps its count
   // (Contour & Kin's phone copy showed a "1").
   const CART = `<!doctype html><html><body style="margin:0"><header style="height:60px">Cart <b id="n">0</b></header><button id="q" style="margin:100px;padding:20px">+</button><div style="height:900px"></div>

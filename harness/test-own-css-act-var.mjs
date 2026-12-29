@@ -85,7 +85,9 @@ for (const off of ['', 'menuTakesPointer']) {
   for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(st, `${l}.html`), pg);
   await ownCss(st); await p.mouse.move(700, 500); await p.goto('file://' + path.join(st, 'desktop.html')); await p.waitForTimeout(200);
   const hit = () => p.evaluate(() => document.elementFromPoint(300, 200)?.getAttribute('data-pv-at') || '');
-  const shut = await hit(); await p.mouse.move(40, 30, { steps: 4 }); await p.waitForTimeout(500); takes.push([shut, await hit()]);
+  const shut = await hit(); await p.mouse.move(40, 30, { steps: 4 });
+  // (Read once the menu is open, however long a busy machine takes over it.)
+  await p.waitForSelector('.d[data-open]', { state: 'attached', timeout: 20000 }); await p.waitForTimeout(500); takes.push([shut, await hit()]);
   await p.mouse.move(700, 500);
 }
 // One panel serving two states that share their nearest mark (both hide the box beside it) and differ by a class on

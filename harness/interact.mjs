@@ -356,7 +356,7 @@ async function shutOwnWindows(page) {
 export async function recordInteractions(page, prof, opts = {}) {
   // Pop-ups we know only by what they do (a layer that takes every tap) are found now, while one may be open.
   await page.evaluate(markPromos).catch(() => 0);
-  if (otherPlatform() && !ruleOff('leftDialogs')) await shutLeftDialogs(page);
+  const leftShut = otherPlatform() && !ruleOff('leftDialogs') ? await shutLeftDialogs(page) : 0;
   const ownShut = otherPlatform() && !ruleOff('ownWindowShut') ? await shutOwnWindows(page).catch(() => 0) : 0;
   // What the page holds before any press, to tell later what our presses left behind (see LEFT OVER below).
   // (With the pointer off the page first: a menu that opens on hover, opened by where the steps before left the
@@ -409,6 +409,7 @@ export async function recordInteractions(page, prof, opts = {}) {
     if (restRule() && !ruleOff('numbersBack')) { const n = await within(numbersBack(page), 5000, 0); if (n) out.numbersBack = n; }
     if (restRule()) { if (prof !== 'mobile') await parkPointer(page); await sleep(700); const n = await within(backToRest(page), 5000, 0); if (n) out.atRest = n; }
     if (ownShut) out.ownShut = ownShut;
+    if (leftShut) out.dialogsShut = (out.dialogsShut || 0) + leftShut;
     if (lateRule()) { const n = await within(holdLateStyles(page), 5000, 0); if (n) out.lateStyles = n; }
     return out;
   }
@@ -1813,8 +1814,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
           // is waited for, up to three seconds more. Other platforms. PRESERVE_OFF=leaveLate
           if (!undo.leave && otherPlatform() && !ruleOff('leaveLate')) {
             const showing = () => page.evaluate(() => (window.__pvLast ? window.__pvLast.added : []).some((n) => n.isConnected && Object.keys(n).some((k) => (k.startsWith('__') || k.startsWith('$$')) && !k.startsWith('__pv')) && n.checkVisibility({ visibilityProperty: true, opacityProperty: true }))).catch(() => false);
+            const had = await page.evaluate(() => (window.__pvLast ? window.__pvLast.added : []).some((n) => Object.keys(n).some((k) => (k.startsWith('__') || k.startsWith('$$')) && !k.startsWith('__pv')))).catch(() => false);
             const t1 = Date.now(); while (Date.now() - t1 < 3000 && await showing()) await sleep(250);
-            if (Date.now() - t1 > 200 && !(await showing())) undo.leave = await closed();
+            // (Gone between the wait above and this look counts too: on a slow machine it was lost, 2026-12-29.)
+            if (had && !(await showing())) undo.leave = await closed();
           }
           if (!undo.leave) { const btn = await findClose(); if (btn) { await press(btn); undo.close = await closed(); } }
           await page.mouse.move(away.x, away.y);
