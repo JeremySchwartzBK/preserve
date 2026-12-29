@@ -402,7 +402,12 @@ async function layoutCss(base, stage, layout, report) {
   const els = elements($m);
   els.forEach((el, i) => $m(el).attr('data-pz', String(i)));
   const marked = path.join(stage, `.oc-${layout}.html`);
-  fs.writeFileSync(marked, $m.html());
+  // A picture's address held in a custom property on a part and used by a rule in a stylesheet FILE is looked up from
+  // the file's folder: read so, our own rule named a picture that is not there (a/a/x.jpg), and Steeltown's colour chips
+  // with a small picture were blank (Shopify working set, 2026-12-29). Written whole while the looks are read, as in the
+  // two photos (shots). Other platforms. PRESERVE_OFF=ownCssVarUrlsRead
+  const whole = (h) => (otherPlatform() && !ruleOff('ownCssVarUrlsRead') ? h.replace(/(--[\w-]+\s*:\s*url\((?:'|&quot;|&#39;)?)(a\/[^)'&\s]+)/g, (m, x, u) => `${x}${base}/${u}`) : h);
+  fs.writeFileSync(marked, whole($m.html()));
 
   const browser = await launch();
   const t0 = Date.now();

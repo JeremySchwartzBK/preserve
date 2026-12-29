@@ -277,6 +277,8 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
     if (off) continue;
     const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.route('http://line.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await g.goto('http://line.test/');
     const r = await pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, 'seats'); await g.close(); assert.deepEqual([r.name, r.opened], ['seats', 3], JSON.stringify(r));
+    const h = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await h.route('http://line.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await h.goto('http://line.test/x/mobile.html');
+    const r2 = await pressMenuRow(h, async () => { await h.locator('#burger').tap(); return true; }, 'seats'); await h.close(); assert.deepEqual([r2.name, r2.opened], ['seats', 3], 'a copy has a file name: ' + JSON.stringify(r2));
   }
   // A menu whose own code still takes it for open (Mackage): the first press only shuts it, the second opens it.
   for (const off of ['', 'levelsMenuAgain']) {
