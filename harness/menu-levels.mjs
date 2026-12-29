@@ -138,7 +138,7 @@ export const LEVELS_INIT = () => {
     // A line's own second link that leads to this very page ("./", with no place named), beside its list: a button by another name.
     // (A copy's page has a file name, so "./" there is its folder: the check found no arrow in Kidznbaby's copy and called a
     // working row dead; 2026-12-29.)
-    nowhere(li) { return [...li.querySelectorAll('a[href]')].find((x) => x.closest('li') === li && shows(x) && !x.getAttribute('href').includes('#') && [location.href.split(/[?#]/)[0], location.href.split(/[?#]/)[0].replace(/[^/]*\.html$/, '')].includes(x.href.split(/[?#]/)[0]) && [...li.querySelectorAll('a')].some((y) => y !== x && y.closest('li') === li && shows(y))) || null; },
+    nowhere(li) { return [...li.querySelectorAll('a[href]')].find((x) => x.closest('li') === li && shows(x) && !x.getAttribute('href').includes('#') && [location.href.split(/[?#]/)[0], location.href.split(/[?#]/)[0].replace(document.getElementById('pv-css') || document.getElementById('preserve-acts-data') ? /[^/]*$/ : /[^/]*\.html$/, '')].includes(x.href.split(/[?#]/)[0]) && [...li.querySelectorAll('a')].some((y) => y !== x && y.closest('li') === li && shows(y))) || null; },
     rows(ids) {
       const arrows = ids.map((k) => { const e = L.els.get(k); return e && e.isConnected && shows(e) && (e.localName === 'li' || e.localName === 'a') ? L.arrow(e) : null; }).filter(Boolean).map((e) => L.ref(e));
       const plain = ids.filter((k) => { const e = L.els.get(k); if (!e || !e.isConnected || !shows(e) || (e.localName === 'li' && L.arrow(e))) return false;
