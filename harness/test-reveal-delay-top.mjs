@@ -24,7 +24,17 @@ const tiles = `<!doctype html><style>body{margin:0;height:4000px;position:relati
 ${Array.from({ length: 16 }, (_, i) => `<div class="t" style="left:${i * 24}px;top:${1700 + i * 37}px"></div>`).join('')}
 <script>var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting)x.target.classList.add('in')})},{rootMargin:'0px 0px 16px 0px'});
 document.querySelectorAll('.t').forEach(function(e){io.observe(e)});</script>`;
-const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url === '/tiles' ? tiles : live); }).listen(0);
+// A card that comes in once its photo has arrived, 0.6 s after it was asked for, beside a heading
+// still fading in, which keeps the recorder at that step (Dorina's product cards, 2026-12-29).
+const photo = `<!doctype html><style>body{margin:0}.gap{height:1800px}
+#card{height:400px;opacity:0;transition:opacity .5s linear .3s}#card.in{opacity:1}#card img{width:300px;height:300px}
+#head{height:40px;opacity:0;transition:opacity 1s linear}#head.in{opacity:1}</style>
+<div class="gap"></div><div id="head">Best sellers</div><div id="card"><img alt=""></div><div class="gap"></div>
+<script>var c=document.getElementById('card'),i=c.firstChild;i.onload=function(){c.classList.add('in')};
+new IntersectionObserver(function(es,o){es.forEach(function(x){if(x.isIntersecting){o.disconnect();document.getElementById('head').className='in';i.src='/slow.svg'}})}).observe(c);</script>`;
+const srv = http.createServer((q, r) => {
+  if (q.url === '/slow.svg') return void setTimeout(() => { r.writeHead(200, { 'content-type': 'image/svg+xml' }); r.end('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#36c"/></svg>'); }, 600);
+  if (q.url === '/photo') { r.writeHead(200, { 'content-type': 'text/html' }); return void r.end(photo); } r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url === '/tiles' ? tiles : live); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
 const base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
@@ -55,5 +65,16 @@ try {
   const at = await edge(), was = await edge('revealFootZero');
   assert.ok(at.length >= 14 && at.every((f) => f === 0), 'tiles set off just below the edge start at the edge: ' + at.join());
   assert.ok(was.length >= 14 && was.some((f) => f < 0 && f > -0.05), 'the rule off: below it, as before: ' + was.join());
+  const slow = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off;
+    const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+    await page.goto(base + '/photo', { waitUntil: 'load' }); await sleep(300);
+    await scrollReveals(page);
+    const r = await page.evaluate(() => { const e = document.querySelector('#card[data-pv-reveal]'); return e ? JSON.parse(e.getAttribute('data-pv-reveal')) : null; });
+    await page.close(); delete process.env.PRESERVE_OFF; return r && r.st + Math.max(...r.a.map((x) => x.dl || 0));
+  };
+  const own = await slow(), net = await slow('revealAfterPhoto');
+  assert.ok(own !== null && own >= 150 && own < 500, `the card keeps its own wait, not the photo's: ${own} ms`);
+  assert.ok(net >= 700, `the rule off: the photo's way here is in it: ${net} ms`);
   console.log('reveal delay top: ok');
 } finally { await browser.close(); srv.close(); }

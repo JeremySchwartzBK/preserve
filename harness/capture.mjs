@@ -2888,7 +2888,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft, poseLate, delayTop, tinyW }) => {
+  const seen = await page.evaluate(async ({ photo, step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft, poseLate, delayTop, tinyW }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -2903,6 +2903,13 @@ export async function scrollReveals(page) {
     const shift = (e, own) => { let y = 0; for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) { const c = getComputedStyle(n); let d = 0; if (c.transform !== 'none') d += new DOMMatrix(c.transform).f; if (c.translate !== 'none') d += parseFloat(c.translate.split(' ')[1]) || 0; if (!d) continue; y += d; if (own && n.hasAttribute('data-preserve-rv')) own.push([n, d]); } return y; };
     const lt = (e) => { if (!('offsetTop' in e)) return e.getBoundingClientRect().top; let y = 0, n = e; while (n) { y += n.offsetTop; n = n.offsetParent; } return y + shift(e, e.__pvSh = []) - scrollY; };
     let vh = innerHeight, tS = 0, fresh = 0;
+    // A part that comes in once its photo has loaded waits for the network, not by the site's design: Dorina's product
+    // cards were recorded on a slow line, 3.3 seconds after the scroll, and the copy left their row empty that long while
+    // the live page showed them at once. The wait is counted from the photo's arrival there. Shopify working set,
+    // 2026-12-29. Other platforms. PRESERVE_OFF=revealAfterPhoto
+    const came = (ev) => { const i = ev.target; if (i && i.localName === 'img') i.__pvCame = document.timeline.currentTime; };
+    if (photo) document.addEventListener('load', came, true);
+    const from = (e, t, at) => { if (!photo) return t; let v = t; for (const i of e.localName === 'img' ? [e] : e.querySelectorAll('img')) if (i.__pvCame > v && i.__pvCame <= at) v = i.__pvCame; return v; };
     const take = (e) => {
       if (e.__pvRv || e.__pvLoopOut) return;
       const as = (byT.get(e) || []).filter((a) => (a.startTime == null || a.startTime > t0) && isFinite(a.effect.getTiming().iterations) && a.playState !== 'finished');
@@ -2942,7 +2949,7 @@ export async function scrollReveals(page) {
       const st = Math.min(...as.map((x) => (x.startTime == null ? document.timeline.currentTime : x.startTime)));  // not yet started: starts now
       // Started this long after the step that brought it to its point (a template that sets a row's tiles going one
       // after another: La Playa's start 50 ms apart), less the frame it takes to notice.
-      e.__pvRv = { a, l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: isFinite(st) ? Math.max(0, Math.round(st - tS - 17)) : 0, sh: e.__pvSh };
+      e.__pvRv = { a, l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: isFinite(st) ? Math.max(0, Math.round(st - from(e, tS, st) - 17)) : 0, sh: e.__pvSh };
       fresh++;
     };
     // Moved by the site's own script frame by frame (GSAP, Webflow's interactions): nothing the browser lists as an
@@ -3009,7 +3016,7 @@ export async function scrollReveals(page) {
           }
         }
       }
-      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - T.tS - 17)), sh: e.__pvSh, tt: e.__pvTrT ? vary.join(',') + '|' + Math.round(d / 50) : 0 };
+      e.__pvRv = { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], l: (vh - e.__pvTop - step) / vh, u: (vh - e.__pvTop) / vh, st: Math.max(0, Math.round(T.t0 - from(e, T.tS, T.t0) - 17)), sh: e.__pvSh, tt: e.__pvTrT ? vary.join(',') + '|' + Math.round(d / 50) : 0 };
       fresh++;
     };
     let active = 0;
@@ -3101,9 +3108,9 @@ export async function scrollReveals(page) {
     }
     // (Those still watched once the foot is reached are seen out.)
     for (const t1 = performance.now() + 2700; loopsLeft && els.some((e) => e.__pvTr && e.__pvTr.h) && performance.now() < t1;) { await frame(); all(); }
-    document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true);
+    document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true); document.removeEventListener('load', came, true);
     return els.filter((e) => e.__pvRv).length;
-  }, { step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, delayTop: otherPlatform() && !ruleOff('revealDelayTop'), tinyW: otherPlatform() && !ruleOff('revealTinyWidth'), lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') , poseLate: otherPlatform() && !ruleOff('revealPoseLate')});
+  }, { photo: otherPlatform() && !ruleOff('revealAfterPhoto'), step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, delayTop: otherPlatform() && !ruleOff('revealDelayTop'), tinyW: otherPlatform() && !ruleOff('revealTinyWidth'), lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') , poseLate: otherPlatform() && !ruleOff('revealPoseLate')});
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
