@@ -2906,7 +2906,7 @@ export async function scrollReveals(page) {
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ photo, lost, step, last, H, t0, own, first, lateToo, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft, poseLate, delayTop, tinyW }) => {
+  const seen = await page.evaluate(async ({ photo, lost, step, last, H, t0, own, first, lateToo, lateInside, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft, poseLate, delayTop, tinyW }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -3076,6 +3076,7 @@ export async function scrollReveals(page) {
     const flat = (v) => { if (v === 'none') return true; try { const m = new DOMMatrix(v); return Math.abs(Math.abs(m.a) - 1) < 0.01 && Math.abs(Math.abs(m.d) - 1) < 0.01 && Math.abs(m.b) < 0.01 && Math.abs(m.c) < 0.01 && Math.abs(m.e) < 1 && Math.abs(m.f) < 1; } catch { return false; } };
     const really = (cs) => parseFloat(cs.opacity) < 0.99 || !flat(cs.transform) || cs.translate !== 'none' || cs.scale !== 'none' || cs.rotate !== 'none' || cs.clipPath !== 'none';
     let ahead = 0;
+    const ownStart = (e) => (e.style.opacity !== '' && parseFloat(e.style.opacity) <= 0.02) || (!!e.style.transform && !flat(e.style.transform)) || (e instanceof SVGGraphicsElement && !!e.getAttribute('transform') && !flat(getComputedStyle(e).transform));
     const lateHidden = () => {
       if (!lateToo || ahead >= 200) return;
       const vh = innerHeight;
@@ -3084,7 +3085,13 @@ export async function scrollReveals(page) {
         if (e.hasAttribute('data-preserve-rv') || e.querySelector('[data-preserve-rv]')) continue;
         // (Inside a part already watched only when that part does not itself hide anything: a holder that merely carries a
         // transform that moves nothing, as Betterment's chart row does, kept every bar and label inside it unwatched.)
-        { const a = e.parentElement && e.parentElement.closest('[data-preserve-rv]'); if (a && really(getComputedStyle(a))) continue; }
+        // (Unless it has a start pose of its own written on it, as the holder does: Betterment's plan-card pictures are
+        // drawn in late, and a script brings their parts in one after another as the card is scrolled through, each from
+        // opacity 0 inside a group that is itself coming in. Only the groups were watched, so the parts inside them were
+        // simply there in the copy, five phone entrances the check held as lost every round (custom-built sites, round
+        // 13, 2026-12-28). As revealHeldInside does for the list made at the start. Other platforms.
+        // PRESERVE_OFF=revealLateInside)
+        { const a = e.parentElement && e.parentElement.closest('[data-preserve-rv]'); if (a && really(getComputedStyle(a)) && !(lateInside && ownStart(e))) continue; }
         const r = e.getBoundingClientRect(); if (r.top < vh || r.top > vh * 1.6 || r.width < 8 || r.height < 8 || r.width > innerWidth * 0.9) continue;
         // (A transform that moves nothing, or only mirrors the part, as pictures often are, is how it looks, not a start.)
         const cs = getComputedStyle(e); if (!really(cs) || cs.visibility === 'hidden' || cs.position === 'fixed' || cs.position === 'sticky' || e.closest(own)) continue;
@@ -3137,7 +3144,7 @@ export async function scrollReveals(page) {
     for (const t1 = performance.now() + 2700; loopsLeft && els.some((e) => e.__pvTr && e.__pvTr.h) && performance.now() < t1;) { await frame(); all(); }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true); document.removeEventListener('load', came, true); counting = false;
     return els.filter((e) => e.__pvRv).length;
-  }, { photo: otherPlatform() && !ruleOff('revealAfterPhoto'), lost: otherPlatform() && !ruleOff('revealLostFrames'), step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, delayTop: otherPlatform() && !ruleOff('revealDelayTop'), tinyW: otherPlatform() && !ruleOff('revealTinyWidth'), lateToo: otherPlatform() && !ruleOff('revealLateHidden'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') , poseLate: otherPlatform() && !ruleOff('revealPoseLate')});
+  }, { photo: otherPlatform() && !ruleOff('revealAfterPhoto'), lost: otherPlatform() && !ruleOff('revealLostFrames'), step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, delayTop: otherPlatform() && !ruleOff('revealDelayTop'), tinyW: otherPlatform() && !ruleOff('revealTinyWidth'), lateToo: otherPlatform() && !ruleOff('revealLateHidden'), lateInside: otherPlatform() && !ruleOff('revealLateInside'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') , poseLate: otherPlatform() && !ruleOff('revealPoseLate')});
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -5095,6 +5102,17 @@ export async function scrollSpy(page) {
     const s = (await settle()) || (await read());
     s.cls.forEach((c, i) => { if (c !== down[j].cls[i]) once.add(i); });
     ups.push([j, s]);
+  }
+  // A part that slides as its name switches changes its own switching place: an owner's script fades each picture up
+  // 35 px as it comes into the window and measures the picture as drawn, so coming back up the name goes 35 px later
+  // than it came. Where a reading fell in between, up and down disagreed, the part was set aside, and it stayed in its
+  // hidden start for good: pictures missing from a photographer's page (60-site test, 2026-12-29). Up and down may
+  // differ right at a switch, by one reading, where the part agrees elsewhere while switched. PRESERVE_OFF=spyEdgeLag
+  if (once.size && !ruleOff('spyEdgeLag')) for (const i of [...once]) {
+    const at = (j) => down[j]?.cls[i];
+    const off = ups.filter(([j, s]) => s.cls[i] !== at(j)), sws = down.filter((_, j) => j && at(j) !== at(j - 1)).length;
+    if (off.length > sws || !off.every(([j, s]) => s.cls[i] === at(j - 1) || s.cls[i] === at(j + 1))) continue;
+    if (ups.some(([j, s]) => s.cls[i] === at(j) && at(j) !== at(0))) once.delete(i);
   }
   // A part can carry names that follow the place on the page beside one that follows the way the page last moved:
   // Dawn's header section takes "shopify-section-header-sticky animate" once the page has left the top, whichever

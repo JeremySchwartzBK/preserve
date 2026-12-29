@@ -242,7 +242,22 @@ function areaBridge() {
   function put(d, r) { d.style.left = r.left + 'px'; d.style.top = r.top + 'px'; d.style.width = r.width + 'px'; d.style.height = r.height + 'px'; d.style.display = 'block'; }
   function draw() {
     marks.forEach(function (m) { m.remove(); }); marks = [];
-    picked.forEach(function (e) { var m = box('pa-pick'); put(m, e.getBoundingClientRect()); marks.push(m); });
+    picked.forEach(function (e) { var m = box('pa-pick'); pick(m, e.getBoundingClientRect()); marks.push(m); });
+  }
+  // A picked part's frame sits just outside it, so a part that fills the window (a full-bleed hero) had its frame off
+  // screen, and only a faint tint showed it was picked (Jeremy, 2026-12-29). A part that reaches the window's edge is
+  // framed just inside that edge instead; a side that runs on past the window (the hero's bottom, below the fold) gets
+  // no line, so the frame never shows an edge the part doesn't have there.
+  function pick(d, r) {
+    var W = document.documentElement.clientWidth, H = innerHeight, g = 4;
+    if (r.left >= g && r.top >= g && r.right <= W - g && r.bottom <= H - g) { d.className = 'pa-pick'; return put(d, r); }
+    var l = Math.max(r.left, 0), t = Math.max(r.top, 0), rr = Math.min(r.right, W), b = Math.min(r.bottom, H);
+    if (rr <= l || b <= t) { d.style.display = 'none'; return; }
+    d.className = 'pa-pick pa-edge';
+    // A side within a few px of the window's edge is the part's real edge; one further out runs on past the window.
+    d.style.borderLeftWidth = r.left >= -2 ? '3px' : '0'; d.style.borderTopWidth = r.top >= -2 ? '3px' : '0';
+    d.style.borderRightWidth = r.right <= W + 2 ? '3px' : '0'; d.style.borderBottomWidth = r.bottom <= H + 2 ? '3px' : '0';
+    put(d, { left: l, top: t, width: rr - l, height: b - t });
   }
   // done: the owner let go without Shift, so the app goes straight on to the note (Jeremy, 2026-12-18: no Done step).
   function send(done) {
@@ -281,6 +296,7 @@ function areaBridge() {
     st.textContent = '#preserve-area-layer div{position:fixed;pointer-events:none;box-sizing:border-box;display:none}' +
       '#preserve-area-layer .pa-hover{outline:2px dashed #2f6fed;outline-offset:2px;background:rgba(47,111,237,.07)}' +
       '#preserve-area-layer .pa-pick{outline:2px solid #2f6fed;outline-offset:2px;box-shadow:0 0 0 5px rgba(255,255,255,.75);background:rgba(47,111,237,.1)}' +
+      '#preserve-area-layer .pa-edge{outline:0;box-shadow:none;border:0 solid #2f6fed;background:rgba(47,111,237,.1)}' +
       '#preserve-area-layer .pa-band{border:1.5px dashed #2f6fed;background:rgba(47,111,237,.06)}';
     layer.appendChild(st);
     hover = box('pa-hover'); band = box('pa-band');

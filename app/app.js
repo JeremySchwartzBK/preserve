@@ -936,12 +936,18 @@ function noteDialog(kind, current, save) {
   f.querySelector('input,textarea')?.focus();
 }
 
-// The bar over the preview while a stop's area is being selected: what to do, and Done once something is selected.
+// The bar over the preview while a stop's area is being selected: what to do, and Write tour stop once something is
+// selected (Jeremy's words, 2026-12-29). A touch screen has no Shift, and a tap picks one element and goes straight on
+// to writing the stop, so there it says only how to pick one.
+const areaWords = (n) => matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches
+  ? 'Tap an element on the page to highlight at this tour stop.'
+  : n ? `${n === 1 ? '1 element' : `${n} elements`} selected. Shift-click to select more.`
+    : 'Select elements on the page to highlight at this tour stop. Shift-click to select multiple elements.';
 function areaHint() {
   const h = $('#hint'); if (!h) return;
   const n = view.area?.sels?.length || 0;
   h.classList.add('act');
-  h.innerHTML = `<span class="grip" title="Drag to move" aria-hidden="true">⠿</span><span>${n ? (n === 1 ? 'One part selected.' : `${n} parts selected.`) + ' Shift-click or shift-drag to add more, then Done.' : 'Click or drag across what this stop is about. Hold Shift to pick several.'}</span> <button type="button" class="pbtn" id="adone" ${n ? '' : 'disabled'}>Done</button> <button type="button" class="pbtn ghost" id="acancel">Cancel</button>`;
+  h.innerHTML = `<span class="grip" title="Drag to move" aria-hidden="true">⠿</span><span>${areaWords(n)}</span> <button type="button" class="pbtn" id="adone" ${n ? '' : 'disabled'}>Write tour stop</button> <button type="button" class="pbtn ghost" id="acancel">Cancel</button>`;
   $('#adone').onclick = areaDone;
   $('#acancel').onclick = () => { view.pinFor = null; sendMode(); copyPage(view.id); };
   moveableBar(h);

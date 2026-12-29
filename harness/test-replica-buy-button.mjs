@@ -4,7 +4,9 @@
 // Usage: node test-replica-buy-button.mjs
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
-import { REPLICA_SCRIPT } from './build.mjs';
+import * as cheerio from 'cheerio';
+import { REPLICA_SCRIPT, NO_PLAYER_SCRIPT, otherPlayer } from './build.mjs';
+import { currentReplica } from '../platform/worker/src/index.js';
 const b = await launch();
 try {
   const p = await b.newPage({ viewport: { width: 1000, height: 700 } });
@@ -73,4 +75,13 @@ try {
   await new Promise((r) => setTimeout(r, 800));
   assert.match(await note(), /Forms and checkout/, 'and one that brings nothing over the window shows the note');
   console.log('ok');
+  // A play button whose film is a player the copy does not start says so too, with the notes a copy and the viewer carry
+  // (Squarespace, 2026-12-29). One inside a link, and a box with no player's address, are left alone.
+  const $ = cheerio.load('<section style="height:120px"><div class="ps-video-wrapper" id="ig" data-html="&lt;iframe width=&quot;6&quot; src=&quot;https://www.instagram.com/p/x/embed/&quot;&gt;&lt;/iframe&gt;"><div role="button" tabindex="0" id="pl" style="width:40px;height:40px">Play</div></div><a href="/x"><div class="ps-video-wrapper" id="ln" data-html="&lt;iframe src=&quot;https://www.instagram.com/p/x/embed/&quot;&gt;&lt;/iframe&gt;">a</div></a><div class="ps-video-wrapper" id="no" data-html="">b</div></section>');
+  assert.deepEqual(['#ig', '#ln', '#no'].map((q) => otherPlayer($, $(q)[0])), [true, false, false]);
+  for (const [name, html] of [['the copy', (x) => x], ['the viewer', currentReplica]]) for (const press of ['click', 'Enter']) {
+    await p.setContent('<!doctype html>' + html(`<body>${$('section').parent().html()}${REPLICA_SCRIPT}${NO_PLAYER_SCRIPT}</body>`));
+    if (press === 'click') await p.click('#pl'); else { await p.focus('#pl'); await p.keyboard.press('Enter'); }
+    await p.waitForTimeout(300); assert.match(await note(), /replica|snapshot/, `${name}, ${press}: the note`); assert.equal(await p.locator('a[href*="player.invalid"]').count(), 0);
+  }
 } finally { await b.close(); }

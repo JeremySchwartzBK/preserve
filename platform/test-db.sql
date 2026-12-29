@@ -582,7 +582,7 @@ select approve_copy('pay00001', 1);
 select t.is((select status || ' ' || paid_with from copy where id = 'pay00001'), 'ready free', 'pay: free before payments start');
 select t.is((select (q->>'pay')::boolean from accept_quote('pay00002') q), false, 'pay: quote says free');
 reset role;
-update payment_settings set paying_from = now() - interval '1 minute', first_pages_free = false, packs = '[{"preserves": 3, "cents": 6000}]';
+update payment_settings set paying_from = now() - interval '1 minute', first_pages_free = false, home_cents = 2500, packs = '[{"preserves": 3, "cents": 6000}]';
 set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
 select t.is((select (q->>'total_cents')::int || ' ' || (q->>'pages')::int from accept_quote('pay00002') q), '3500 2', 'pay: $25 + two pages (one left out)');
 select t.fails($$select approve_copy('pay00002', 1)$$, 'payment-needed');
@@ -600,6 +600,8 @@ select t.is((select stripe_customer_id from studio where id = (select s from pay
 select checkout_paid('cs_1', 'pi_1', 3640);
 select checkout_paid('cs_1', 'pi_1', 3640);
 select t.is((select status || ' ' || paid_with from copy where id = 'pay00002'), 'ready card', 'pay: paid and Live');
+select t.is((select hosted_until = (date_trunc('month', now() at time zone 'UTC') + interval '37 months') at time zone 'UTC' from copy where id = 'pay00002'), true, 'pay: hosted three years, to the 1st of the month after');
+select t.is(hosted_until_from('2027-01-14 15:00Z')::date || ' ' || hosted_until_from('2027-01-25 23:00Z')::date, '2030-02-01 2030-02-01', 'pay: one month ends together');
 select t.is((select count(*)::int from purchase where state = 'paid'), 1, 'pay: heard twice, counted once');
 -- Unaccept: money back with its tax share; offline; can't be made Live again.
 select t.is((select (unaccept_copy('00000000-0000-0000-0000-0000000000f1', 'pay00002')->>'refund_cents')::int), 3640, 'pay: unaccept refunds all');
@@ -671,7 +673,7 @@ select t.is((select accept_by::date from copy where id = 'pay00007'), (now() + i
 select t.is((select accept_by(id, now() + interval '1 day')::date from copy where id = 'pay00007'), (now() + interval '15 days')::date, 'deadline: the date for an email about to go out');
 update payment_settings set deadlines_from = null; select refresh_accept_by();
 select t.is((select accept_by from copy where id = 'pay00007'), null, 'deadline: switched off again');
-update payment_settings set paying_from = null, first_pages_free = false, packs = '[]';
+update payment_settings set paying_from = null, first_pages_free = false, home_cents = 3500, packs = '[]';
 -- Tracking for marketing (schema-tracking.sql): first landing kept once, partner landings in order, funnel steps.
 select t.is((select count(*) > 0 from funnel_event where step = 'start'), true, 'tracking: starts are recorded');
 select t.is((select count(*) > 0 from funnel_event where step = 'signed_up'), true, 'tracking: sign-ups are recorded');
@@ -755,5 +757,68 @@ select t.is((select click_to_open_pct from email_weekly where kind = 'outreach')
 set role anon;
 select t.fails($$select * from email_send$$, 'permission denied');
 select t.fails($$select unsubscribe_email('s1', 'link')$$, 'permission denied');
+reset role;
+-- Adding pages during review (schema-add-pages.sql).
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000a1', 'adds@designer.co');
+create temp table adds as select studio_id s from studio_member where person_id = '00000000-0000-0000-0000-0000000000a1';
+grant select on adds to public;
+update studio set page_limit = 2, daily_limit = 100 where id = (select s from adds);
+insert into copy (id, studio_id, source_url, status) values ('add00001', (select s from adds), 'https://www.add-site.com/', 'review'), ('add00002', (select s from adds), 'https://add-two.com/', 'processing');
+insert into copy_version (copy_id, version, verdict) values ('add00001', 1, 'pass');
+insert into copy_page (copy_id, page_id, path, source_url) values ('add00001', 'ab12', 'about', 'https://add-site.com/about');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000a1');
+select t.fails($$select add_copy_pages('add00002', array['https://add-two.com/x'])$$, 'not-in-review');
+select t.fails($$select add_copy_pages('add00001', array['https://other.com/x'])$$, 'bad-page');
+select t.fails($$select add_copy_pages('add00001', array['https://add-site.com/x', 'https://add-site.com/y'])$$, 'page-limit');
+select t.is(add_copy_pages('add00001', array['https://add-site.com/', 'https://add-site.com/about', 'https://www.add-site.com/work/']), 1, 'add pages: only the new one counts');
+select t.fails($$select approve_copy('add00001', 1)$$, 'pages-being-made');
+select t.fails($$select add_copy_pages('add00001', array['https://add-site.com/more'])$$, 'page-limit');
+reset role;
+select t.is((select path || ' ' || waiting from copy_page where copy_id = 'add00001' and path = 'work'), 'work true', 'add pages: waiting');
+select t.is((select count(*)::int from copy_job where copy_id = 'add00001' and kind = 'pages' and state = 'queued' and attempt = 0), 1, 'add pages: a pages job');
+-- Another person can't add pages to it.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-00000000000b');
+select t.fails($$select add_copy_pages('add00001', array['https://add-site.com/z'])$$, 'not-found');
+reset role;
+-- One job per Preserve at a time: the pages job waits while a refinement of the same Preserve runs.
+insert into copy_job (copy_id, attempt, url, state, lease_until) values ('add00001', 2, 'https://www.add-site.com/', 'working', now() + interval '5 minutes');
+update copy_job set state = 'failed' where state = 'queued' and copy_id <> 'add00001';
+select t.is((select count(*)::int from claim_copy_job('w1')), 0, 'claim: not while the same Preserve has a job running');
+update copy_job set state = 'ready', lease_until = null where copy_id = 'add00001' and attempt = 2;
+select t.is((select attempt from claim_copy_job('w1')), 0, 'claim: the pages job once it has finished');
+-- Refinement rounds don't count pages jobs.
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000a1');
+insert into copy_pin (copy_id, kind, body, block_id) values ('add00001', 'issue', 'off', 'b1');
+select t.is(refine_copy('add00001'), 1, 'refine: rounds without the pages job (one refinement job so far, no first job here)');
+reset role;
+-- Deadlines: pages added in the last three days add three days, once; a pages job's email doesn't restart the clock.
+update copy set status = 'review' where id = 'add00001';
+update payment_settings set deadlines_from = now() - interval '30 days';
+update copy set ready_emailed_at = now() - interval '12 days' where id = 'add00001';
+update copy_page set waiting = false where copy_id = 'add00001';
+update studio set page_limit = 5 where id = (select s from adds);
+select t.is((select (accept_by - ready_emailed_at)::text from copy where id = 'add00001'), '14 days', 'deadline: 14 days');
+update copy_job set emailed_at = now() where copy_id = 'add00001' and kind = 'pages';
+select t.is((select (accept_by(id) - ready_emailed_at)::text from copy where id = 'add00001'), '14 days', 'deadline: a pages job''s email doesn''t restart it');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000a1');
+select add_copy_pages('add00001', array['https://add-site.com/late']);
+reset role;
+select t.is((select (accept_by - ready_emailed_at)::text from copy where id = 'add00001'), '17 days', 'deadline: late pages add three days');
+update copy_page set waiting = false where copy_id = 'add00001';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000a1');
+select add_copy_pages('add00001', array['https://add-site.com/later']);
+reset role;
+select t.is((select (accept_by - ready_emailed_at)::text from copy where id = 'add00001'), '17 days', 'deadline: only once');
+update payment_settings set deadlines_from = null; select refresh_accept_by();
+-- Not while three other Preserves wait unpaid, once Accept is paid for.
+insert into copy (id, studio_id, source_url, status) select 'add0010' || n, (select s from adds), 'https://add-more-' || n || '.com/', 'review' from generate_series(1, 3) n;
+update payment_settings set paying_from = now() - interval '1 minute';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000a1');
+select t.fails($$select add_copy_pages('add00001', array['https://add-site.com/last'])$$, 'unpaid-limit');
+reset role;
+update payment_settings set paying_from = null;
+update copy set live_version = 1, status = 'ready' where id = 'add00001';
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000a1');
+select t.fails($$select add_copy_pages('add00001', array['https://add-site.com/last'])$$, 'accepted');
 reset role;
 \echo database rules: all checks pass

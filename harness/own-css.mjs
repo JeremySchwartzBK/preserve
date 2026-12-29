@@ -1122,11 +1122,18 @@ async function layoutCss(base, stage, layout, report) {
     // keyed on that class. Our stylesheet otherwise kept only the look at rest, so Breathpod's phone pictures and the
     // dots under them stayed on the first one while the owner's code moved "active" along (Jeremy's review, 2026-11-30).
     let realSwipers = [];
-    const ownerCls = await page.evaluate(() => {
+    const ownerCls = await page.evaluate((LATER) => {
       const s = new Set();
       for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/classList\s*\.\s*(?:add|remove|toggle)\(\s*['"]([\w-]+)['"]/g)) s.add(m[1]);
       // The same asked of jQuery (addClass('is-visible'), removeClass('in out')): names written out, one or several.
       for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/\.\s*(?:add|remove|toggle)Class\(\s*['"]([\w\s-]+)['"]/g)) for (const c of m[1].split(/\s+/)) if (c) s.add(c);
+      // A name the code keeps in a variable (var HOVER_CLASS = "card-on"; ... classList.add(HOVER_CLASS)): the cards an
+      // owner's script lights under the pointer went on being lit in the copy and looked no different (60-site test,
+      // 2026-12-29). PRESERVE_OFF=ownerNamesLater
+      if (LATER) for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/(?:classList\s*\.\s*(?:add|remove|toggle)|\.\s*(?:add|remove|toggle)Class)\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)) {
+        const at = new RegExp('(?:^|[^\\w$.])' + m[1].replace(/\$/g, '\\$&') + '\\s*=\\s*[\'"]([\\w\\s-]+)[\'"]').exec(sc.textContent);
+        if (at) for (const c of at[1].split(/\s+/)) if (c) s.add(c);
+      }
       // A carousel the owner's kept code runs with the real Swiper (the element carries .swiper): Swiper moves its marks
       // along (the slide in view, the ones beside it, the dot that is lit) and sites style by them (Volatus's trips: the
       // slide in view full size and clear, the rest smaller and faded, the card's text shown only on the one in view).
@@ -1136,12 +1143,29 @@ async function layoutCss(base, stage, layout, report) {
       const real = [...document.querySelectorAll('[data-pv-swiper]')].filter((e) => e.swiper);
       const sw = real.length ? ['swiper-slide-active', 'swiper-pagination-bullet-active', 'swiper-slide-next', 'swiper-slide-prev'].filter((c) => real.some((e) => (e.parentElement || e).querySelector('.' + c))) : [];
       return { cls: [...sw, ...[...s].filter((c) => !sw.includes(c)).slice(0, 12)], real: sw.length ? real.map((e) => e.getAttribute('data-pv-swiper')) : [] };
-    }).then((r) => { realSwipers = r.real; return r.cls; });
+    }, !ruleOff('ownerNamesLater')).then((r) => { realSwipers = r.real; return r.cls; });
     if (ownerCls.length) {
       let rules = 0, tried = 0;
       for (const C of ownerCls) {
-        const cand = await page.evaluate(([C, NO_PLAIN_KIND, TWINS_DEEP]) => {
+        const cand = await page.evaluate(([C, NO_PLAIN_KIND, TWINS_DEEP, LATER]) => {
           const out = new Set();
+          // A name nothing carries while the page rests (it comes with the pointer, or with a press): the parts the
+          // site's own stylesheets say it changes, found by those rules with the name taken out.
+          if (LATER && !document.querySelector('.' + CSS.escape(C))) {
+            const name = new RegExp('\\.' + C + '(?![\\w-])'), walk = (rs) => { for (const r of rs) {
+              if (r.cssRules && r.cssRules.length) walk(r.cssRules);
+              if (!r.selectorText || !name.test(r.selectorText)) continue;
+              for (const one of r.selectorText.split(/,(?![^(]*\))/)) {
+                const m = name.exec(one); if (!m) continue;
+                // (Up to the end of the part that would carry the name; what is inside it or after it is its doing.)
+                const rest = one.slice(m.index + m[0].length), end = rest.search(/[\s>+~]/), own = (one.slice(0, m.index) + (end < 0 ? rest : rest.slice(0, end))).replace(/::?(before|after|hover|focus(-\w+)?|active)\b/g, '').trim();
+                if (!own || /[\s>+~]$/.test(own) || /^(\*|html|body)$/i.test(own)) continue;
+                try { for (const e of document.querySelectorAll(own)) if (e.hasAttribute('data-pz') && e !== document.body) out.add(+e.getAttribute('data-pz')); } catch {}
+              }
+            } };
+            for (const sh of document.styleSheets) try { walk(sh.cssRules); } catch {}
+            return [...out].slice(0, 40);
+          }
           for (const e of document.querySelectorAll('.' + CSS.escape(C))) {
             if (!e.hasAttribute('data-pz')) continue; out.add(+e.getAttribute('data-pz'));
             const kind = [...e.classList].find((x) => x !== C && !/^(z|u)[0-9a-z]+$/.test(x));
@@ -1187,7 +1211,7 @@ async function layoutCss(base, stage, layout, report) {
             }
           }
           return [...out].slice(0, 40);
-        }, [C, ruleOff('plainKind'), !ruleOff('ownerTwinsDeep')]);
+        }, [C, ruleOff('plainKind'), !ruleOff('ownerTwinsDeep'), !ruleOff('ownerNamesLater')]);
         for (const E of cand) {
           if (tried++ >= 120) break;
           await startObs(); await page.evaluate(([E, C]) => document.querySelector(`[data-pz="${E}"]`).classList.toggle(C), [E, C]); await sleep(60);

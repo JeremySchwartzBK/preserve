@@ -34,3 +34,4 @@ schema-embed-default.sql
 schema-tracking.sql
 schema-waitlist.sql
 schema-portfolio-audit.sql
+schema-add-pages.sql

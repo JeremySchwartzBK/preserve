@@ -35,7 +35,7 @@ export const LISTEN_INIT = `(() => {
   const SQ = /(^|\\.)(squarespace\\.com|sqspcdn\\.com|squarespace-cdn\\.com)(:|\\/|$)/;
   const KIND = { click: 'c', mousedown: 'c', mouseup: 'c', pointerdown: 'c', pointerup: 'c', touchstart: 'c', touchend: 'c',
     mouseenter: 'h', mouseover: 'h', pointerenter: 'h', pointerover: 'h' };
-  const reg = new Map(), deleg = { c: 0, h: 0 }, own = new Set();
+  const reg = new Map(), deleg = { c: 0, h: 0, m: 0 }, own = new Set();
   window.__pvL = { reg, deleg, own };
   const orig = EventTarget.prototype.addEventListener;
   const fromPlugin = () => {
@@ -52,6 +52,8 @@ export const LISTEN_INIT = `(() => {
         if (this instanceof Element) { const r = reg.get(this) || {}; r[k] = 1; reg.set(this, r); }
         else if (this === document || this === window) deleg[k]++;
       }
+      // (The page's own code following every move of the pointer: see hoverSweep.)
+      else if ((type === 'mousemove' || type === 'pointermove') && (this === document || this === window) && fromPlugin()) deleg.m++;
       // What the site builder's own code listens on for a press is noted apart (see "own-scroll" below).
       else if (k === 'c' && this instanceof Element) own.add(this);
     } catch (e) { /* never get in the page's way */ }
@@ -446,19 +448,24 @@ export async function recordInteractions(page, prof, opts = {}) {
 // circle that follows it), is not a hover effect. Off: PRESERVE_OFF=hoverSweep.
 async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens = 10 } = {}) {
   const t0 = Date.now();
-  const ok = await page.evaluate(() => {
+  // An owner's script can work out from every move of the pointer which card it is over, with no listener on the card
+  // and none for the pointer arriving: cards whose text shows under the pointer stayed blank in the copy (60-site
+  // test, 2026-12-29). PRESERVE_OFF=sweepOnMoves
+  const ok = await page.evaluate(([moves, nearest]) => {
     const L = window.__pvL; if (!L) return false;
-    const all = document.body.getElementsByTagName('*').length; let h = L.deleg.h;
+    const all = document.body.getElementsByTagName('*').length; let h = L.deleg.h + (moves ? L.deleg.m || 0 : 0);
     for (const [e, r] of L.reg) if (r.h && e !== document.body && e !== document.documentElement && e.getElementsByTagName('*').length > all * 0.5) h++;
     if (!h) return false;
     const S = window.__pvHS = { log: [], cur: -1, at: [], marks: 0, was: new Map() };
-    S.mo = new MutationObserver((rs) => { for (const r of rs) { S.log.push([S.cur, r.target]); const o = S.was.get(r.target) || {}; if (!(r.attributeName in o)) { o[r.attributeName] = r.oldValue; S.was.set(r.target, o); } } });
+    // (A write that leaves the attribute as it was changed nothing: a site that takes its "open" name off whatever the
+    // pointer leaves, open or not, had every row it left counted as one that answers. PRESERVE_OFF=sweepNearest)
+    S.mo = new MutationObserver((rs) => { for (const r of rs) { if (nearest && r.oldValue === r.target.getAttribute(r.attributeName)) continue; S.log.push([S.cur, r.target]); const o = S.was.get(r.target) || {}; if (!(r.attributeName in o)) { o[r.attributeName] = r.oldValue; S.was.set(r.target, o); } } });
     S.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style', 'class'], attributeOldValue: true });
     // What already answers the pointer by a listener of its own, or says it opens something, is tried anyway: the
     // sweep stays off it (a menu opened in passing and left open would be the page the presses are then measured on).
     S.known = [...L.reg].filter(([e, r]) => r.h && e !== document.body && e !== document.documentElement && e.getElementsByTagName('*').length <= all * 0.5).map(([e]) => e);
     return true;
-  }).catch(() => false);
+  }, [!ruleOff('sweepOnMoves'), !ruleOff('sweepNearest')]).catch(() => false);
   if (!ok) return 0;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
@@ -496,23 +503,38 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
       }, w === 3).catch(() => 0);
       if (process.env.PV_DEBUG_IA) console.log('sweep left', w, left); if (!left) break; await sleep(250);
     }
-    marks = await page.evaluate(([n, maxMarks]) => {
+    marks = await page.evaluate(([n, maxMarks, nearest]) => {
       const S = window.__pvHS, quiet = new Set(S.log.filter((l) => l[0] < 0).map((l) => l[1]));
-      const first = new Map(), where = new Map();
+      const first = new Map(), where = new Map(), large = [];
       for (const [i, t] of S.log) { if (i < 0 || quiet.has(t) || !t.isConnected) continue; if (!first.has(t)) first.set(t, i); if (!where.has(t)) where.set(t, new Set()); where.get(t).add(i); }
       for (const [t, i] of first) {
         if (S.marks >= maxMarks) break;
         // Restyled wherever the pointer went: it follows the pointer.
         if (where.get(t).size > Math.max(4, n * 0.5)) continue;
-        const at = S.at[i]; if (!at || !at.isConnected) continue;
-        let c = at; while (c && !c.contains(t)) c = c.parentElement;
-        if (!c || c === document.body || c === document.documentElement) continue;
-        const r = c.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.width * r.height > innerWidth * innerHeight * 0.35) continue;
+        // Of the points it changed at, the one nearest to it: code that answers a moment late logs its first change
+        // under the next point, half a screen away, and the card was passed over in one run and found in the next
+        // (60-site test, 2026-12-29). PRESERVE_OFF=sweepNearest
+        let c = null, area = Infinity;
+        for (const j of nearest ? new Set([...where.get(t)].flatMap((k) => k ? [k, k - 1] : [k])) : [i]) {
+          const at = S.at[j]; if (!at || !at.isConnected) continue;
+          let q = at; while (q && !q.contains(t)) q = q.parentElement;
+          if (!q || q === document.body || q === document.documentElement) continue;
+          const b = q.getBoundingClientRect(); if (b.width * b.height < area) { area = b.width * b.height; c = q; }
+        }
+        if (!c) continue;
+        const r = c.getBoundingClientRect(); if (r.width < 8 || r.height < 8) continue;
+        if (r.width * r.height > innerWidth * innerHeight * 0.35) {
+          // A large card that itself changes with the pointer on it, no more than a screen: tried once the smaller
+          // parts have theirs (the first of six cards filled most of the window, 2026-12-29).
+          if (nearest && c === t && r.width * r.height <= innerWidth * innerHeight) large.push(c);
+          continue;
+        }
         if (c.closest('[data-preserve-hs]') || c.querySelector('[data-preserve-hs]')) continue;
         c.setAttribute('data-preserve-hs', ''); S.marks++;
       }
+      for (const c of large) if (S.marks < maxMarks && !c.closest('[data-preserve-hs]') && !c.querySelector('[data-preserve-hs]')) { c.setAttribute('data-preserve-hs', ''); S.marks++; }
       return S.marks;
-    }, [pts.length, maxMarks]).catch((e) => { if (process.env.PV_DEBUG_IA) console.log('sweep marks failed', e.message.slice(0, 200)); return marks; });
+    }, [pts.length, maxMarks, !ruleOff('sweepNearest')]).catch((e) => { if (process.env.PV_DEBUG_IA) console.log('sweep marks failed', e.message.slice(0, 200)); return marks; });
   }
   await page.evaluate((y) => { const S = window.__pvHS; if (S) { S.mo.disconnect(); delete window.__pvHS; } scrollTo(0, y); }, y0).catch(() => 0);
   await sleep(600);
@@ -1497,6 +1519,14 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         return { x: Math.round(x), y: Math.round(y) };
       }
       return a0; }, [p, away, c.i]).catch(() => away);
+    // That place can lie on a part that answers the pointer: in a large card itself, so the pointer never left it and nothing
+    // changed when it "arrived", or in the card beside it, whose own effect going off was then saved as this one's.
+    if (c.k === 'h' && c.why === 'sweep' && !ruleOff('sweepNearest')) away = await page.evaluate(([a0, p, ids]) => {
+      const R = ids.map((i) => document.querySelector(`[data-preserve-ic~="${i}"]`)).filter(Boolean).map((e) => e.getBoundingClientRect()), on = ([x, y]) => R.some((r) => x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2);
+      if (!on([a0.x, a0.y])) return a0;
+      const q = [[3, innerHeight / 2], [innerWidth - 3, innerHeight / 2], [innerWidth / 2, innerHeight - 3], [innerWidth / 2, 3], [3, innerHeight - 3], [innerWidth - 3, innerHeight - 3]].filter((z) => Math.hypot(z[0] - p.x, z[1] - p.y) > 40).find((z) => !on(z));
+      return q ? { x: Math.round(q[0]), y: Math.round(q[1]) } : a0; }, [away, p, order.filter((o) => o.k === 'h').map((o) => o.i)]).catch(() => away);
+    if (process.env.PV_DEBUG_IA && c.why === 'sweep') console.log('sweep try', JSON.stringify([p, away, await page.evaluate((i) => { const r = document.querySelector(`[data-preserve-ic~="${i}"]`).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, innerHeight].map(Math.round); }, c.i)]));
     if (aside) away = { x: aside.x, y: Math.round(p.y) };
     if (c.k === 'h') await page.mouse.move(away.x, away.y);
     // A click with a mouse arrives over the element first. When a plugin opens something on hover too (a "Book now"
@@ -1566,6 +1596,19 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // by the site's own script): nothing opens, so nothing was kept and the control did nothing in the copy (four
     // sightings on one site, 2026-12-14). Where the page comes to rest is kept with the control (pressScroll).
     let went = c.k === 'c' && !ruleOff('pressScroll') ? await page.evaluate(pressScroll, [c.i, sy0]).catch(() => false) : false;
+    // An older Squarespace template's "scroll down" arrow takes presses only while the page stands at the top: brought
+    // into view for the press, the page has scrolled, the site has put the arrow away, and the press landed on what
+    // lies under it, so the copy's arrow did nothing (two sites on the first-copy cause list and one in the 60-site
+    // test, 2026-12-29). Such a control is pressed once more through the page, with the page back at the top.
+    // PRESERVE_OFF=scrollArrowAtTop
+    let fromTop = false;   // (what else changed then, the site's bar and the arrow itself coming back, is not the press's doing)
+    if (!went && c.why === 'own-scroll' && sy0 > 0 && !ruleOff('scrollArrowAtTop')) {
+      await page.evaluate(() => scrollTo({ top: 0, left: scrollX, behavior: 'instant' })).catch(() => {}); await sleep(900);
+      await press({ x: p.x, y: p.y, direct: c.i }); await sleep(450);
+      fromTop = went = await page.evaluate(pressScroll, [c.i, 0]).catch(() => false);
+      await page.evaluate((y) => scrollTo({ top: y, left: scrollX, behavior: 'instant' }), sy0).catch(() => {});
+      if (went) await sleep(600);
+    }
     if (went) { await sleep(300); await settle(); }
     await page.evaluate(() => { window.__pvHit1 = window.__pvHits(); }).catch(() => {});
     // (For a builder's own button: whether a window now lies over most of the page. A tap at most of the grid's spots
@@ -1701,7 +1744,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (process.env.PV_DEBUG_IA) console.log('interact', c.k, c.tag, String(c.cls || '').slice(0, 40), JSON.stringify({ n: s.n, added: s.added, removed: s.removed, seen: +seen.toFixed(4), left }));
     // A press that also opened something (a panel that opens and is scrolled into view) is that opening, as before:
     // with the page back where it was, what it opened still shows.
-    if (went && (left || ((s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
+    if (went && (left || (!fromTop && (s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
     // (Believed when it does so a second time. A window an earlier step left half open had put the page away at the place
     // it was then; the first press anywhere shut it and the page went back there, so Guests on Earth's menu button was
     // kept as one that scrolls down the page and its menu was never recorded; Shopify, 2026-12-29. PRESERVE_OFF=goesTwice)
@@ -1735,6 +1778,9 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // (The window can also come back between the look at the control and the press, which then lands on the window: the
     // control is tried once more at the end.)
     else if (!s.n && !s.added && ownWin && c.k === 'c' && !c.over && await page.evaluate(pinnedOver, [c.i, false]).catch(() => false)) { c.over = 1; order.push(c); }
+    // A part the sweep saw change is tried once more: an owner's script that works its cards out again every four
+    // seconds took the effect off just as the picture was taken (2026-12-29). PRESERVE_OFF=sweepNearest
+    else if (!s.n && !s.added && c.why === 'sweep' && !c.again && !ruleOff('sweepNearest')) { c.again = true; order.push(c); }
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
     // One that takes elements out of the page (swaps them for others) is not something our stand-in can play: the page

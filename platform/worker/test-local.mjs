@@ -217,7 +217,7 @@ for (const prof of ['desktop', 'mobile']) {
     await page.click('#pv-gone', { force: true }); await sleep(1200);
     ok('page links: a left-out page\'s link stays put', page.url() === `${base}/acme/paged/`, page.url());
     await ctx.close(); }
-  // One Tour across pages: Next names the next page and goes there, opening its stop; the last stop leads back home.
+  // One Tour across pages: Next names the next page and goes there, opening its stop; the last stop leads to the Team.
   { const ctx = await browser2.newContext({ ...PROFILES.desktop.context }); const page = await ctx.newPage();
     await page.goto(`${base}/acme/paged/`, { waitUntil: 'load' }); await sleep(1000);
     await page.click('.pt-pill'); await sleep(400);
@@ -227,8 +227,9 @@ for (const prof of ['desktop', 'mobile']) {
     await page.locator('.pt-card .pt-next').click(); await page.waitForURL((u) => u.pathname.endsWith('/work/kosa/'), { timeout: 15000 }).catch(() => {}); await sleep(2000);
     const card = await page.locator('.pt-card').textContent().catch(() => '');
     ok('tour across pages: the next page opens on its stop', page.url() === `${base}/acme/paged/work/kosa/` && card.includes('Kosa stop') && !card.includes(' of 2') && (await page.locator('.pt-card .pt-title .pt-num').textContent()) === '2', page.url() + ' ' + card);
-    await page.getByText('Back to home').click(); await page.waitForURL((u) => u.pathname === '/acme/paged/', { timeout: 15000 }).catch(() => {}); await sleep(2000);
-    ok('tour across pages: it ends back home, on the Talent', page.url() === `${base}/acme/paged/` && (await page.locator('.pt-panel').textContent().catch(() => '')).includes('Studio'), page.url());
+    // The last stop leads on to the Team where it is (Jeremy, 2026-12-29: "See the Team", not "Back to home").
+    await page.getByText('See the Team').click(); await sleep(800);
+    ok('tour across pages: it ends on the Team, on the page it is on', page.url() === `${base}/acme/paged/work/kosa/` && (await page.locator('.pt-panel').textContent().catch(() => '')).includes('Studio'), page.url());
     await ctx.close(); }
   fs.rmSync(home, { recursive: true, force: true });
 }
