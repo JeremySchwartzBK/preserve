@@ -1101,6 +1101,23 @@ addEventListener('resize',upd);addEventListener('load',upd);if(window.ResizeObse
 if(F.length){addEventListener('scroll',move,{passive:true});addEventListener('resize',move);addEventListener('load',move);if(window.ResizeObserver)new ResizeObserver(move).observe(document.documentElement);move()}
 })();</script>`;
 
+// The site puts each of those layers in place in one step the first time its section comes into view, and the capture may
+// record that step as an entrance (16 ms long). Played in the copy it holds the layer where it stood at that moment,
+// over the place PARALLAX7_SCRIPT gives it: six full-screen photos of a photographer's page were white (2026-12-29).
+// Moves are taken out of the entrances of a layer and its picture; a fade stays. PRESERVE_OFF=parallax7NoEntrance
+export function parallax7Entrances($) {
+  if (ruleOff('parallax7NoEntrance')) return 0;
+  let n = 0;
+  $('[data-parallax-item][data-parallax-id][data-pv-reveal],[data-parallax-item][data-parallax-id] [data-parallax-image-wrapper][data-pv-reveal]').each((_, el) => {
+    let c; try { c = JSON.parse($(el).attr('data-pv-reveal')); } catch { return; }
+    if (!Array.isArray(c && c.a) || !c.a.some((x) => (x.k || []).some((f) => 'transform' in f || 'translate' in f))) return;
+    c.a = c.a.map((x) => ({ ...x, k: (x.k || []).map(({ transform, translate, ...f }) => f) })).filter((x) => x.k.some((f) => Object.keys(f).some((k) => !/^(offset|easing|composite)$/.test(k))));
+    if (c.a.length) $(el).attr('data-pv-reveal', JSON.stringify(c)); else $(el).removeAttr('data-pv-reveal');
+    n++;
+  });
+  return n;
+}
+
 // Squarespace's "liquid" image effect (capture.mjs mediaBackgrounds, data-pv-liquid; Xanadu, 2026-11-27): the picture
 // ripples slowly, as if seen through moving water. Our own drawing, not Squarespace's: smooth noise that drifts along
 // "rotation" at "speed" and changes shape at "morphSpeed" bends the picture by "intensity", in blobs sized by "scale",
@@ -3694,7 +3711,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-film]').length && $('[data-pv-film-on]').length) $('body').append(FILM_SCRIPT);
       if ($('video[data-pv-vhov]').length) $('body').append(VHOV_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
-      if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
+      if ($('[data-parallax-item][data-parallax-id]').length) { parallax7Entrances($); $('body').append(PARALLAX7_SCRIPT); }
       // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
       if ($('[data-pv-sfx]').length) { $('[data-pv-sfx]').removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w data-pv-scroll-h data-pv-scroll-hu'); $('body').append(SETTINGS_FX_SCRIPT); }
       { const n = revealOverStep($); if (n) (report.revealOverStep ||= {})[outName] = n; }

@@ -325,7 +325,7 @@
   {"name": "The first section outside the header follows the header height", "file": "test-build-header-pad-menu.mjs", "secs": 1},
   {"name": "Mega menu panels follow the window", "file": "test-megamenu.mjs", "secs": 1},
   {"name": "An inset mega menu keeps its width and margins; its arrow sits under the open name", "file": "test-megamenu-inset.mjs", "secs": 2},
-  {"name": "Fixed parallax pictures follow the page like Squarespace", "file": "test-parallax7-fixed.mjs", "secs": 1},
+  {"name": "Fixed parallax pictures follow the page like Squarespace, also after a one-screen jump", "file": "test-parallax7-fixed.mjs", "secs": 4},
   {"name": "A summary carousel the capture never saw working still pages", "file": "test-summary-pager.mjs", "secs": 2},
   {"name": "Section film grain drawn like the live effect", "file": "test-grain-section.mjs", "secs": 5},
   {"name": "Film grain on an image block drawn like the live effect, from the block's settings", "file": "test-grain-image-block.mjs", "secs": 8},
