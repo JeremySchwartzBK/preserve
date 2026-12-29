@@ -108,7 +108,7 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
   }
   // A level whose row glides in well after the first, on a site that counts how deep its menu stands: shut whole from the
   // third level, the count stays and the next level opens out of the window (Dorina, both).
-  for (const [off, kept] of [['', 4], ['levelsCascade', 3], ['levelsBackOut', 3]]) {
+  for (const [off, kept] of [['', 4], ['levelsCascade', 3], ['levelsBackOut,levelsStepOut', 3]]) {
     const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}button,a{display:block;width:100%;height:44px;font:16px sans-serif}#burger{width:60px}#box{visibility:hidden;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff;overflow:hidden}#box.open{visibility:visible}
 .p{position:absolute;inset:0;background:#fff;visibility:hidden}.p.on{visibility:visible}.late{opacity:0}.on>.late{opacity:1;transition:opacity .2s 2.4s}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
 <div id="box" data-pv-at="2"><div id="track"><button data-to="a">Shop</button><button data-to="b">Care</button><a href="/g">Gifts</a><a href="/n">News</a></div>

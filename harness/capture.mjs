@@ -1944,7 +1944,10 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // SoccerMaxx's fourteen slides, thirty states without a repeat on a busy machine: no round, so no dots (rule pickByMark).
       if (markFirst && !res.stop && !res.skip && !auto) {
         const C = states.map(curOf), L = C.length, n = L - 1 - C.lastIndexOf(C[L - 1], L - 2);
-        if (C[L - 1] && n >= 3 && n < L && L >= n * 2 && new Set(C.slice(L - n)).size === n && C.slice(L - n).every((c, i) => c && c === C[L - 2 * n + i])) { res.stop = 'round by its own mark'; res.join = L - n; }
+        // (A long round needs no second lap in full: five slides or more in the same order again are proof. The same store on
+        // a slower machine still, stopped by the clock after 24 of the 28 steps; 2026-12-29.)
+        const seen = Math.min(n, L - n);
+        if (C[L - 1] && n >= 3 && n < L && seen >= Math.min(n, 5) && new Set(C.slice(L - n)).size === n && C.slice(L - n).every(Boolean) && C.slice(L - seen).every((c, i) => c === C[L - seen - n + i])) { res.stop = 'round by its own mark'; res.join = L - n; }
       }
       res.steps = states.length;
       if (res.skip || states.length < 2) { tObs.disconnect(); if (cObs) cObs.disconnect(); continue; }
