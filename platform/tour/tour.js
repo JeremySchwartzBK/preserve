@@ -972,6 +972,13 @@
   }
 
   order(); render(); fit();
+  // A visitor who closed the Tour and then went on to another page of the Preserve finds it still closed there, even
+  // when the owner has it start open (Jeremy, 2026-12-29: it opened again on every page). As a page is left, whether
+  // the Tour was shut is kept for this tab; a page left with the Tour open (or mid-Tour) lets the next one open it.
+  var SHUT = 'preserve-tour-shut:' + base.site, tab = null;
+  try { tab = window.sessionStorage; tab.getItem(SHUT); } catch (e) { tab = null; }
+  function shutBefore() { return !!tab && tab.getItem(SHUT) === '1'; }
+  addEventListener('pagehide', function () { try { tab && tab.setItem(SHUT, panel || card ? '0' : '1'); } catch (e) {} });
   // The panel starts as the button (Jeremy, 2026-12-05: open felt too prominent) unless the owner switched it on for
   // this view: the full-page link (link), the Desktop embed (desktop) or the Phone embed (phone). A page in a frame is
   // an embed, and its layout says which one. On a phone it always starts closed: open, it covers much of the screen.
@@ -979,7 +986,7 @@
   if (pill && !onPhone && !layer.classList.contains('pt-small') && (tour.spots.length || (tour.credits || []).length)) {
     var framed = true; try { framed = window.top !== window; } catch (e) {}
     var view = framed ? (phone() ? 'phone' : 'desktop') : 'link';
-    if ((tour.start || {})[view] === true) openPanel(tour.spots.length ? 'tour' : 'credits');
+    if ((tour.start || {})[view] === true && !shutBefore()) openPanel(tour.spots.length ? 'tour' : 'credits');
   }
   addEventListener('load', function () { reorder(); setTimeout(reorder, 1500); });
   // Arriving from another page of the Tour: open the stop it was going to, or (#pt-end) finish where it began.
