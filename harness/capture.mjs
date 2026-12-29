@@ -6521,6 +6521,21 @@ function afterCanvasStills() {
 export async function shadowStills(page, outDir, prof, info) {
   const keep = otherPlatform() && !ruleOff('shadowKept');
   await page.evaluate(slottedHelper);
+  // An empty custom element that holds no sealed part at all is drawn by the page's own style rules and stays as it is;
+  // the browser's inspector says so, of a closed part too. Steeltown Garage's colour chips (<variant-swatch>, a colour
+  // and a hairline ring around it) were seventy small photos without the ring, which lies outside the box (Shopify
+  // working set, 2026-12-29). PRESERVE_OFF=stillNotBare
+  if (otherPlatform() && !ruleOff('stillNotBare')) try {
+    const cdp = await page.context().newCDPSession(page), t0 = Date.now(); let bare = 0;
+    try {
+      const { result } = await cdp.send('Runtime.evaluate', { expression: `[...document.querySelectorAll('*')].filter((e) => e.localName.includes('-') && !/^(sqs-|preserve-)/.test(e.localName) && !e.shadowRoot && !e.children.length && !e.textContent.trim() && customElements.get(e.localName) && e.getClientRects().length).slice(0, 600)` });
+      const { result: props } = await cdp.send('Runtime.getProperties', { objectId: result.objectId, ownProperties: true });
+      for (const q of props) { if (!/^\d+$/.test(q.name) || !q.value?.objectId || Date.now() - t0 > 15000) continue;
+        const { node } = await cdp.send('DOM.describeNode', { objectId: q.value.objectId, depth: 0, pierce: true });
+        if (!(node.shadowRoots || []).length) { await cdp.send('Runtime.callFunctionOn', { objectId: q.value.objectId, functionDeclaration: 'function(){this.__pvBare=1}' }); bare++; } }
+    } finally { await cdp.detach().catch(() => {}); }
+    if (bare) (info.shadowBare ||= {})[prof] = bare;
+  } catch {}
   const [n, kept] = await page.evaluate(async ([keep, marker, slots, outer, partsLive, partsWhole, partsRoot]) => {
     let i = 0; const kept = [];
     let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch {}
@@ -6597,6 +6612,7 @@ export async function shadowStills(page, outDir, prof, info) {
       const tag = el.tagName.toLowerCase();
       // ...and any block a refinement's AI pick asked to show as a picture (pins.mjs markPinStills).
       const pinned = el.hasAttribute('data-preserve-pin-still');
+      if (el.__pvBare && !pinned) continue;
       if (!pinned && (!tag.includes('-') || /^(sqs-|preserve-)/.test(tag) || !(el.shadowRoot || (customElements.get(tag) && !el.textContent.trim() && !el.children.length)))) continue;
       const r = el.getBoundingClientRect();
       // A window that a recorded press opened and that is shut now (interact.mjs __pvShOpen): its box as it stood open.

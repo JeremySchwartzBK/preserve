@@ -210,7 +210,8 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     if (!off) for (const e of L.worded) { const w = L.rest.get(e)?.['::words']; if (w !== undefined && e.isConnected && !e.childElementCount && e.textContent !== w) e.textContent = w; }
   }, [LAZY_ATTR.source, LAZY_ATTR.flags, ruleOff('levelsWordsBack')]);
   // A press the site answers by going to another page is held back at the request, and the page stays.
-  const stay = (r) => { const q = r.request(); if (!ruleOff('cartStays') && fillsCart(q)) return r.abort(); let main = q.isNavigationRequest(); if (main) try { main = q.frame() === page.mainFrame(); } catch {} return main ? r.abort('aborted') : r.fallback(); };
+  let went = 0;
+  const stay = (r) => { const q = r.request(); if (!ruleOff('cartStays') && fillsCart(q)) return r.abort(); let main = q.isNavigationRequest(); if (main) try { main = q.frame() === page.mainFrame(); } catch {} if (main) went++; return main ? r.abort('aborted') : r.fallback(); };
   const found = [];
   await page.route('**/*', stay).catch(() => {});
   try {
@@ -259,6 +260,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         const at0 = await showing();
         await page.evaluate((k) => window.__pvLv.mind(k), q.row);
         out.rows++;
+        const went0 = went;
         if (!(await press(q.row))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!q.tried && await clear()) { before = await showing(); queue.unshift({ ...q, tried: true }); } if (!(menu = await open())) break; continue; } // (Covered by a pop-up that came up meanwhile: tried once more.)
         if (again && (await showing()).every((x) => at0.includes(x)) && await page.evaluate(() => { const L = window.__pvLv; return L.diff(L.a, L.snap()).length > 0 && !L.fresh(L.a).length; })) await press(q.row);
         const r = await page.evaluate(() => { const L = window.__pvLv, b = L.snap(); return { ch: L.diff(L.a, b), fresh: L.fresh(L.a).length }; });
@@ -281,7 +283,10 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
           const L = window.__pvLv, s = L.sc, drawn = off ? L.fresh(L.a) : [];
           return L.rows(l).filter((k) => s.contains(L.els.get(k)) && !drawn.some((e) => e.contains(L.els.get(k)))); }, [more, ruleOff('menuDrawn')]);
         let u = null;
-        if (!more.length || !(r.ch.length || r.fresh)) skip('nothing opened'); else if (r.fresh > 4) skip('drawn anew');
+        // (A row that leads to another page opens nothing, whatever turned beside it meanwhile: Spence's "Archive Sale" was kept
+        // for the slideshow next to it; Shopify working set, 2026-12-29. PRESERVE_OFF=levelsLeads)
+        if (went > went0 && !ruleOff('levelsLeads')) skip('goes to another page');
+        else if (!more.length || !(r.ch.length || r.fresh)) skip('nothing opened'); else if (r.fresh > 4) skip('drawn anew');
         else {
           await keep();
           // The way back: the same row again, else the first of what the new level shows that leads back.

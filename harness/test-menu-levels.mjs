@@ -168,6 +168,15 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
     if (off === 'levelsTabs') assert.ok(then.includes('Scooters one'), then); else if (!off) { assert.equal(then, list('Parts')); assert.equal(await tap('Boards'), list('Boards')); assert.equal(await tap('Scooters'), list('Scooters')); }
     delete process.env.PRESERVE_OFF; await p.context().close(); await q.context().close();
   }
+  // A row that leads to another page, with something beside it coming in at the same moment (Spence): no level.
+  for (const off of ['', 'levelsLeads']) {
+    const src = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button,a{display:block;height:44px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:500px;background:#fff}#box.open{display:block}.more{display:none}.in .more{display:block}</style></head><body><button id="burger" data-pv-at="1" style="width:50px;height:50px">=</button><div id="box" data-pv-at="2"><button class="go">Archive sale</button><a href="/g">Gifts</a><a href="/h">Hats</a><a href="/i">Boots</a><div class="more"><a href="/1">Slide one</a><a href="/2">Slide two</a><a href="/3">Slide three</a></div></div><main style="height:2000px"></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');document.querySelector('.go').onclick=()=>{document.querySelector('#box').classList.add('in');location.href='/sale'}</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://leads.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://leads.test/');
+    const o = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; await p.context().close(); assert.deepEqual([o.menus, o.kept], [1, off ? 1 : 0], off + JSON.stringify(o));
+  }
   // A menu whose list the site made once and brings out again at each press (Primitive Skate): the page keeps that very
   // list, hidden by our recording of the first press, and it is looked at without our hiding.
   for (const off of ['', 'levelsUnhide']) {

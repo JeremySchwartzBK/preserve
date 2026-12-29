@@ -11,9 +11,11 @@ const { SHADOW_SCRIPT } = await import('./build.mjs');
 const PAGE = `<!doctype html><body style="margin:0">
 <menu-list id="m"><a href="/a" style="width:100px;height:20px;display:block">Apparel</a><a href="/b" style="width:100px;height:20px;display:block">Cycling</a></menu-list>
 <search-box id="w" style="display:block;width:200px;height:40px"></search-box>
+<colour-chip id="c" style="display:block;width:18px;height:18px;background:#fc0;box-shadow:0 0 0 1px #999"></colour-chip>
 <pic-frame id="p"><span>caption</span></pic-frame>
 <account-button id="a" style="display:flex;width:80px;height:44px"><b slot="avatar" style="width:40px;height:20px;display:block">Account</b></account-button>
 <script>
+customElements.define('colour-chip',class extends HTMLElement{});
 class L extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<form>Sign in <input></form>'}}customElements.define('login-form',L);
 class A extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<style>button{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;padding:0;background:none;font:inherit}dialog{display:block;visibility:hidden;position:fixed}</style><button><slot name="avatar"><svg width="9" height="9"></svg></slot></button><dialog><h2>Sign in</h2><login-form></login-form></dialog>'}}customElements.define('account-button',A);
 class M extends HTMLElement{constructor(){super();const s=this.attachShadow({mode:'open'});s.innerHTML='<link rel="stylesheet" href="data:text/css,.row%7Bgap:10px%7D"><div part="list" class="row"><slot></slot></div>';const sh=new CSSStyleSheet();sh.replaceSync(':host{display:block}.row{display:flex}');s.adoptedStyleSheets=[sh]}}customElements.define('menu-list',M);
@@ -28,6 +30,9 @@ try {
   const [page, info, marks] = await run();
   assert.deepEqual(marks, [[true, false], [false, true], [false, true], [true, false]], 'the account button keeps the page\'s own label; the menu is kept; the search box and the frame with a picture of its own are photographed');
   assert.deepEqual(info.shadowKept.desktop, ['menu-list', 'account-button']);
+  // An empty element coloured by the page's own rules, with nothing sealed in it, stays; the sealed box beside it, a closed one, is still photographed.
+  assert.equal(await page.evaluate(() => document.getElementById('c').hasAttribute('data-preserve-still')), false, 'the colour chip stays'); assert.equal(info.shadowBare.desktop, 1);
+  process.env.PRESERVE_OFF = 'stillNotBare'; { const [q] = await run(); delete process.env.PRESERVE_OFF; assert.equal(await q.evaluate(() => document.getElementById('c').hasAttribute('data-preserve-still')), true, 'photographed with the rule off'); await q.close(); }
   // The copy: no component code, the saved tree attached by our script.
   const html = await page.evaluate(() => document.getElementById('m').outerHTML);
   const copy = await b.newPage({ viewport: { width: 800, height: 600 } });
