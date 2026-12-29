@@ -141,5 +141,28 @@ assert.notDeepEqual(place[1], place[0], 'the rule off: they mix, as before');
   assert.deepEqual(two, ['700,300', '1000,300'], 'a menu held back by the number alone reaches the foot, one that is short stays short');
   assert.deepEqual(feet, [700, 844, 1000], 'the opened menu reaches the foot of every window');
 }
+// A menu three lists deep whose second list stands "current: false" both at rest and with the third one open (Dorina's
+// phone menu opened two places off to the left, empty, 2026-12-29): the third list's look waits for the third list.
+{
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const st = fs.mkdtempSync(path.join(os.tmpdir(), 'pvoal-')); fs.mkdirSync(path.join(st, 'a'));
+  const D = [{ k: 'c', id: 'p0', t: ['b'], ch: { d: { a: { open: [null, ''] } } }, add: [], u: {} },
+    { k: 'n', id: 'n0', in: 'p0', t: ['r1'], ch: { y: { s: { '--lvl': [null, '1'] } }, l1: { a: { 'aria-current': ['true', 'false'] } }, l2: { a: { 'aria-current': ['false', 'true'] } } }, add: [], u: {} },
+    { k: 'n', id: 'n1', in: 'n0', t: ['r2'], ch: { y: { s: { '--lvl': ['1', '2'] } }, l2: { a: { 'aria-current': ['true', 'false'] } }, l3: { a: { 'aria-current': ['false', 'true'] } } }, add: [], u: {} }];
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(st, `${l}.html`), `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;height:2000px}.d{position:fixed;inset:60px auto 0 0;width:300px;background:#fff;visibility:hidden;overflow:hidden}.d[open]{visibility:visible}.y{--lvl:0}ul{margin:0;padding:0;list-style:none}.a{transform:translate(calc(var(--lvl) * -100%))}.a button{display:block;width:300px;height:50px}.a ul{position:absolute;top:0;left:100%;width:100%;display:none}.a ul[aria-current=true],.a ul:has([aria-current=true]){display:block}</style></head><body><button data-pv-at="b" style="width:50px;height:50px">=</button>
+<div class="d" data-pv-at="d"><div class="y" data-pv-at="y"><ul class="a" data-pv-at="l1" aria-current="true"><li><button data-pv-at="r1">Women</button><ul data-pv-at="l2" aria-current="false"><li><button data-pv-at="r2">Shoes</button><ul data-pv-at="l3" aria-current="false"><li><button>Boots</button></li></ul></li></ul></li></ul></div></div><script type="application/json" id="preserve-acts-data">${JSON.stringify(D)}</script>${ACT_SCRIPT}</body></html>`);
+  const lefts = async (off) => {
+    const t = fs.mkdtempSync(path.join(os.tmpdir(), 'pvoam-')); fs.cpSync(st, t, { recursive: true }); if (off) process.env.PRESERVE_OFF = off; await ownCss(t); delete process.env.PRESERVE_OFF;
+    const b3 = await launch(), q = await b3.newPage({ viewport: { width: 390, height: 844 } }), out = []; await q.goto('file://' + path.join(t, 'mobile.html'));
+    for (const i of [0, 1, 2]) { await q.evaluate((i) => window.__pvAct(i, 1), i); await q.waitForTimeout(600); out.push(await q.evaluate(() => Math.round(document.querySelector('[data-pv-at="l1"],.d ul').getBoundingClientRect().left)));
+    out.push(await q.evaluate(() => [...document.querySelectorAll('button')].filter((e) => { const r = e.getBoundingClientRect(); return r.top >= 50 && r.width && r.left >= 0 && r.left < 300; }).map((e) => e.textContent).join())); }
+    await b3.close(); return out;
+  };
+  const [on, off] = [await lefts(), await lefts('levelRestMarks')];
+  assert.deepEqual(on, [0, 'Women', -300, 'Shoes', -600, 'Boots'], 'each list stands where its level puts it, and is drawn');
+  assert.notEqual((await lefts('levelCarries')).at(-1), 'Boots', 'with that rule off the third list goes with the second');
+  assert.equal(off[0], -600, 'with the rule off the menu opened with its first list out of sight');
+  delete process.env.PRESERVE_PLATFORM;
+}
 console.log('own-css act var: ok');
 process.exit(0);

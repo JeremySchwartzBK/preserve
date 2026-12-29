@@ -837,6 +837,7 @@ async function layoutCss(base, stage, layout, report) {
     if (nActs) {
       let rules = 0, shown = 0, actCdp = null; const actCh = {};
       if (otherPlatform() && !ruleOff('actsOwnMark')) actLog = [];
+      const levelDecls = {}; // what each opened state sets, and its parts with no mark but one an inner level takes
       for (let i = 0; i < nActs; i++) {
         // A level inside an opened menu (menu-levels.mjs) is drawn with what it opens inside open, and told from that.
         const over = await page.evaluate((i) => { const D = JSON.parse(document.getElementById('preserve-acts-data').textContent), l = []; for (let d = D[i]; d && d.k === 'n';) { const j = D.findIndex((x) => x.id === d.in); if (j < 0) break; l.unshift(j); d = D[j]; } return l; }, i);
@@ -971,9 +972,36 @@ async function layoutCss(base, stage, layout, report) {
           for (const k in loose) if (ch[k]) {
             const less = {}, words = (v) => (v || '').split(/\s+/).filter((x) => x && !loose[k].c.includes(x)).join(' ');
             for (const at in ch[k]) if (at === 'class') { const c = ch[k][at].map(words); if (c[0].split(' ').sort().join(' ') !== c[1].split(' ').sort().join(' ')) less[at] = c; } else if (!loose[k].a.includes(at)) less[at] = ch[k][at];
-            if (Object.keys(less).length) asked[k] = less;
+            if (Object.keys(less).length) asked[k] = less; else (levelDecls[i] ||= { by: new Set(), dd: null }).by.add(+k);
           }
         }
+        // Nor a mark a level puts back as it stands with the whole menu shut: asked for alone, the level's look came on
+        // with the menu itself. Dorina's second list goes from current="true" to "false" as the third one opens, as it
+        // also is at rest, and the phone menu opened with its first list two places off to the left (Shopify working
+        // set, 2026-12-29). As long as another mark is left. PRESERVE_OFF=levelRestMarks
+        if (over.length && !ruleOff('levelRestMarks')) {
+          const rest = await page.evaluate((i) => {
+            const D = JSON.parse(document.getElementById('preserve-acts-data').textContent), out = {}, seen = new Set(); let d = D[i];
+            for (const id in d.ch) { const pz = document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz'); if (pz) out[pz] = { id }; }
+            for (; d.in && !seen.has(d.in); ) { seen.add(d.in); const up = D.find((x) => x.id === d.in); if (!up) break; d = up;
+              for (const pz in out) { const c = d.ch[out[pz].id]; if (c) for (const at in c.a || {}) (out[pz].a ||= {})[at] = c.a[at][0]; } }
+            return out;
+          }, i).catch(() => ({}));
+          const next = {};
+          for (const k in asked) { const r = rest[k]?.a || {}, less = {}; for (const at in asked[k]) if (at === 'class' || !(at in r) || r[at] !== asked[k][at][1]) less[at] = asked[k][at]; if (Object.keys(less).length) next[k] = less; }
+          if (Object.keys(next).length) { for (const k in asked) if (!next[k]) delete asked[k]; else asked[k] = next[k]; }
+        }
+        // Where that mark was the only one, the look it held is the inner level's to carry on: Dorina's second list, in
+        // which the third one stands, is drawn while its current="true" and went as the third one opened (Shopify
+        // working set, 2026-12-29). PRESERVE_OFF=levelCarries
+        if (over.length > 1 && !ruleOff('levelCarries')) for (const j of over) {
+          const o = levelDecls[j]; if (!o?.dd) continue; const by = [...o.by].filter((k) => ch[k]); if (!by.length) continue;
+          for (const e in o.dd) {
+            const t = T.get(+e); if (!t || !(t.up.some((x) => by.includes(x)) || t.sib.some((l) => l.some((x) => by.includes(x))))) continue;
+            for (const ps in o.dd[e]) { const to = ((dd[e] ||= {})[ps] ||= []), has = new Set(to.map((x) => x[0])); for (const x of o.dd[e][ps]) if (!has.has(x[0])) to.push([...x]); }
+          }
+        }
+        if (levelDecls[i]) levelDecls[i].dd = JSON.parse(JSON.stringify(dd));
         if (Object.keys(ch).length) {
           const r0 = stateRules.length; if (actLog) actLog.n = over.length ? null : i; addState(`act-${i}`, dd, asked, '', over.length ? levelSel(over.length) : stateSel0);
           // A state our stylesheet can't draw is left out of the Preserve (the click or hover then does nothing, as
