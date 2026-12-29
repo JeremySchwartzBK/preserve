@@ -101,5 +101,16 @@ D.forEach(function(e,j){var d=0;e.addEventListener('pointerdown',function(){d=1}
     await recordGalleries(p, { watchMs: 6000, maxSteps: 10, maxMs: 40000 });
     const o = await p.evaluate(() => { const g = document.querySelector('[data-pv-gal]'); return g && JSON.parse(g.getAttribute('data-pv-gal')).dt; }); await p.close(); return o; }));
   for (const d of paces) assert.ok(d && d.length === 5 && Math.min(...d) > 1700 && Math.max(...d) < 2900, 'an even pace: ' + JSON.stringify(paces));
+  // Dots, one per card, that answer a finger and no press made by script (Little Big Bikes' press quotes): the strip's own
+  // lengths say which card each dot stands for. Switched off, none of them does anything in the copy.
+  const dotted = html.replace('</div>\n<button class="prev"', `</div><div class="dots" style="display:flex">${[0, 1, 2, 3, 4].map(() => '<div class="dot" style="width:12px;height:12px;cursor:pointer"></div>').join('')}</div>\n<button class="prev"`)
+    .replace('arm();</script>', "arm();[].forEach.call(document.querySelectorAll('.dot'),function(d,k){d.addEventListener('click',function(e){if(e.isTrusted)go(k)})})</script>");
+  for (const off of ['', 'dotsByPlace']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await b.newPage({ viewport: { width: 1440, height: 900 } }); await p.setContent(dotted); await p.evaluate(SELF_ROWS_ARM);
+    const r = (await recordGalleries(p, { watchMs: 4000, maxSteps: 10, maxMs: 30000 })).find((x) => x.steps >= 5) || {}; const n = await p.evaluate(() => document.querySelectorAll('[data-pv-gal-pick]').length); await p.close();
+    delete process.env.PRESERVE_OFF;
+    if (off) assert.ok(!r.pickPlace, JSON.stringify(r)); else assert.deepEqual([r.pick, r.pickPlace, n], [[0, 1, 2, 3, 4], 1, 5], JSON.stringify(r));
+  }
   console.log('gallery timer order: ok');
 } finally { delete process.env.PRESERVE_OFF; await b.close(); }

@@ -1167,7 +1167,7 @@ export async function loadPlaceholders(page) {
 // one (gallery blocks), otherwise measured here by watching the gallery before touching it. Swiper sliders have their
 // own player (SLIDER_SCRIPT), and carousels from a site's own code are not Squarespace's, so both are left out. The gallery is put back on its first slide before the page is saved.
 export async function recordGalleries(page, opts = {}) {
-  await page.evaluate(([a, b, c]) => { window.__pvPlainPicks = a; window.__pvMarkOrder = b; window.__pvStatedPace = c; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked'), otherPlatform() && !ruleOff('statedPace')]).catch(() => {});
+  await page.evaluate(([a, b, c, d]) => { window.__pvDotsByPlace = d; window.__pvPlainPicks = a; window.__pvMarkOrder = b; window.__pvStatedPace = c; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked'), otherPlatform() && !ruleOff('statedPace'), otherPlatform() && !ruleOff('dotsByPlace')]).catch(() => {});
   const out = await recordGalleriesInPage(page, opts);
   // A row found by its own code's moves (SELF_ROWS_ARM) glides from step to step by a script tween: what was noted on
   // the way are frames of that tween, not stages of the site's, and played back as stages the copy's row jumped. Each
@@ -2192,6 +2192,16 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
             if (N >= 3) { const off = at.map((k, i) => (k >= base ? ((k - base - i) % N + N) % N : -1)), tally = new Map(); for (const v of off) if (v >= 0) tally.set(v, (tally.get(v) || 0) + 1);
               const [o, cnt] = [...tally.entries()].sort((x, y) => y[1] - x[1])[0] || [0, 0];
               if (cnt < N && cnt >= Math.max(3, Math.ceil(N * 0.7))) { for (let i = 0; i < N; i++) at[i] = base + (i + o) % N; res.pickFilled = N - cnt; } } }
+          // Dots that answer a finger only: Little Big Bikes' six dots under its press quotes ignore every press made by a
+          // script, the row played on, four or fewer seemed to match and all six did nothing in the copy. Where there is
+          // one dot per slide, each shown as something to press, and the row is one strip moved along by a different
+          // length for every slide, the lengths give the slides their order, and the dots stand in it, whatever the presses seemed to
+          // bring: a row that plays on can match every dot one slide off (Shopify working set, 2026-12-29). Other platforms. PRESERVE_OFF=dotsByPlace
+          if (plain && window.__pvDotsByPlace && !res.join && picks.length === states.length && picks.every((b) => [b, ...b.querySelectorAll('*')].some((e) => getComputedStyle(e).cursor === 'pointer'))) {
+            const far = (i) => states.map((x) => { const m = /translate(?:X|3d)?\(\s*(-?[\d.]+)(px|%)/.exec(x[i]?.[1] || ''); return m ? Math.abs(+m[1]) : NaN; });
+            const strip = states[0].map((_, i) => far(i)).find((f) => f.every((v) => v === v) && new Set(f).size === f.length);
+            if (strip) { const order = strip.map((v, i) => [v, i]).sort((x, y) => x[0] - y[0]).map((x) => x[1]); at.length = 0; at.push(...order); res.pickPlace = 1; }
+          }
           if (window.__pvDbgPick) res.dbgPick = at.slice();
           const hit = at.filter((k) => k >= 0);
           if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
