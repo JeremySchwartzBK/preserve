@@ -428,19 +428,21 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
   // An owner's script can work out from every move of the pointer which card it is over, with no listener on the card
   // and none for the pointer arriving: cards whose text shows under the pointer stayed blank in the copy (60-site
   // test, 2026-12-29). PRESERVE_OFF=sweepOnMoves
-  const ok = await page.evaluate((moves) => {
+  const ok = await page.evaluate(([moves, nearest]) => {
     const L = window.__pvL; if (!L) return false;
     const all = document.body.getElementsByTagName('*').length; let h = L.deleg.h + (moves ? L.deleg.m || 0 : 0);
     for (const [e, r] of L.reg) if (r.h && e !== document.body && e !== document.documentElement && e.getElementsByTagName('*').length > all * 0.5) h++;
     if (!h) return false;
     const S = window.__pvHS = { log: [], cur: -1, at: [], marks: 0, was: new Map() };
-    S.mo = new MutationObserver((rs) => { for (const r of rs) { S.log.push([S.cur, r.target]); const o = S.was.get(r.target) || {}; if (!(r.attributeName in o)) { o[r.attributeName] = r.oldValue; S.was.set(r.target, o); } } });
+    // (A write that leaves the attribute as it was changed nothing: a site that takes its "open" name off whatever the
+    // pointer leaves, open or not, had every row it left counted as one that answers. PRESERVE_OFF=sweepNearest)
+    S.mo = new MutationObserver((rs) => { for (const r of rs) { if (nearest && r.oldValue === r.target.getAttribute(r.attributeName)) continue; S.log.push([S.cur, r.target]); const o = S.was.get(r.target) || {}; if (!(r.attributeName in o)) { o[r.attributeName] = r.oldValue; S.was.set(r.target, o); } } });
     S.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style', 'class'], attributeOldValue: true });
     // What already answers the pointer by a listener of its own, or says it opens something, is tried anyway: the
     // sweep stays off it (a menu opened in passing and left open would be the page the presses are then measured on).
     S.known = [...L.reg].filter(([e, r]) => r.h && e !== document.body && e !== document.documentElement && e.getElementsByTagName('*').length <= all * 0.5).map(([e]) => e);
     return true;
-  }, !ruleOff('sweepOnMoves')).catch(() => false);
+  }, [!ruleOff('sweepOnMoves'), !ruleOff('sweepNearest')]).catch(() => false);
   if (!ok) return 0;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
@@ -1478,13 +1480,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         return { x: Math.round(x), y: Math.round(y) };
       }
       return a0; }, [p, away, c.i]).catch(() => away);
-    // That place can lie on a part the sweep found: in a large card itself, so the pointer never left it and nothing
+    // That place can lie on a part that answers the pointer: in a large card itself, so the pointer never left it and nothing
     // changed when it "arrived", or in the card beside it, whose own effect going off was then saved as this one's.
     if (c.k === 'h' && c.why === 'sweep' && !ruleOff('sweepNearest')) away = await page.evaluate(([a0, p, ids]) => {
       const R = ids.map((i) => document.querySelector(`[data-preserve-ic~="${i}"]`)).filter(Boolean).map((e) => e.getBoundingClientRect()), on = ([x, y]) => R.some((r) => x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2);
       if (!on([a0.x, a0.y])) return a0;
       const q = [[3, innerHeight / 2], [innerWidth - 3, innerHeight / 2], [innerWidth / 2, innerHeight - 3], [innerWidth / 2, 3], [3, innerHeight - 3], [innerWidth - 3, innerHeight - 3]].filter((z) => Math.hypot(z[0] - p.x, z[1] - p.y) > 40).find((z) => !on(z));
-      return q ? { x: Math.round(q[0]), y: Math.round(q[1]) } : a0; }, [away, p, order.filter((o) => o.why === 'sweep').map((o) => o.i)]).catch(() => away);
+      return q ? { x: Math.round(q[0]), y: Math.round(q[1]) } : a0; }, [away, p, order.filter((o) => o.k === 'h').map((o) => o.i)]).catch(() => away);
     if (process.env.PV_DEBUG_IA && c.why === 'sweep') console.log('sweep try', JSON.stringify([p, away, await page.evaluate((i) => { const r = document.querySelector(`[data-preserve-ic~="${i}"]`).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, innerHeight].map(Math.round); }, c.i)]));
     if (aside) away = { x: aside.x, y: Math.round(p.y) };
     if (c.k === 'h') await page.mouse.move(away.x, away.y);
