@@ -15,12 +15,13 @@ const SITE = `<!doctype html><html><head><style>body{margin:0;font:16px sans-ser
 <div id="hdr"><a id="lnk" href="/search">Search</a></div>
 <button id="tog">More</button><div id="panel">Hello there</div>
 <div id="show" data-pv-gal='{"id":0,"auto":8000,"steps":[]}'>${[0, 1, 2].map((j) => `<div class="slide" tabindex="${j ? -1 : 0}" style="background:hsl(${j * 90},50%,60%)">Slide ${j + 1}</div>`).join('')}</div>
-<div id="sw" data-pv-swiper='{"id":0,"autoplay":4000}'>${[0, 1, 2].map((j) => `<div class="sl" aria-hidden="${j > 0}" style="height:30px">Card ${j + 1}</div>`).join('')}</div>
+<div id="sw" class="swiper swiper-initialized">${[0, 1, 2].map((j) => `<div class="sl" aria-hidden="${j > 0}" style="height:30px">Card ${j + 1}</div>`).join('')}</div>
 <button id="arrow" data-pv-gal-next="1" style="width:60px;height:44px">Next</button><div id="row" style="width:900px;height:200px;background:#c84" data-pv-gal='{"id":1,"auto":0,"steps":[]}'>Row</div>
 <script>
 document.getElementById('arrow').addEventListener('click', function () { document.getElementById('row').classList.toggle('on'); });
 document.getElementById('tog').addEventListener('click', function () { document.getElementById('panel').classList.toggle('open'); });
 document.getElementById('hdr').addEventListener('click', function () { document.getElementById('panel').setAttribute('aria-expanded', 'false'); });
+document.getElementById('sw').swiper = { params: { autoplay: { enabled: true, delay: 4000 } } };
 var sws = [].slice.call(document.querySelectorAll('.sl'));
 var i = 0, sl = [].slice.call(document.querySelectorAll('.slide'));
 addEventListener('pointerdown', function () { setTimeout(function () { i = (i + 1) % 3; sl.forEach(function (e, j) { e.setAttribute('tabindex', j === i ? '0' : '-1'); }); sws.forEach(function (e, j) { e.setAttribute('aria-hidden', String(j !== i)); }); }, 150); }, true);

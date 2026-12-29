@@ -237,12 +237,17 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       // Where the press shows nothing, the site may have brought out the very list our recording of the first press left in
       // the page, hidden: our hiding is taken off while the menu stands (putBack writes it again). Primitive Skate's
       // phone menu was passed over, its "Shop" and "Collections" dead (Shopify, 2026-12-28). PRESERVE_OFF=levelsUnhide
-      const unhide = () => page.evaluate((ids) => { let n = 0; for (const id of ids) { const e = document.querySelector(`[data-pv-at="${id}"][data-pv-hide]`); if (!e || e.style.getPropertyPriority('display') !== 'important') continue;
-        const [v, i] = [e.getAttribute('data-pv-hide').replace(/!$/, ''), /!$/.test(e.getAttribute('data-pv-hide'))]; e.style.removeProperty('display'); if (v) e.style.setProperty('display', v, i ? 'important' : ''); n++; } return n; }, d.add || []);
+      const unhide = (own) => page.evaluate(([ids, own]) => { const L = window.__pvLv; let n = 0; for (const id of ids) { const e = document.querySelector(`[data-pv-at="${id}"][data-pv-hide]`); if (!e || e.style.getPropertyPriority('display') !== 'important') continue;
+        if (own && (L.live.get(e)?.isConnected || [...(e.parentElement?.children || [])].some((x) => x !== e && x.localName === e.localName && x.className === e.className && !x.hasAttribute('data-pv-hide') && !x.hasAttribute('data-pv-at')))) continue;
+        const [v, i] = [e.getAttribute('data-pv-hide').replace(/!$/, ''), /!$/.test(e.getAttribute('data-pv-hide'))]; e.style.removeProperty('display'); if (v) e.style.setProperty('display', v, i ? 'important' : ''); n++; } return n; }, [d.add || [], !!own]);
       const open = async () => {
         if (!(await press(trig))) return null;
         let l = await look();
         if (!l && (d.add || []).length && !ruleOff('levelsUnhide') && await unhide()) { await sleep(250); l = await look(); if (l) out.unhid = (out.unhid || 0) + 1; }
+        // And where it does show, the lists the site filled its levels with at the first opening, and keeps, are in the page
+        // under our hiding: Sharge's seven levels stood empty while they were recorded, and the rows inside were never
+        // seen. Not one the site has drawn anew beside ours (SoccerMaxx). 2026-12-29. PRESERVE_OFF=levelsFilled
+        else if (l && (d.add || []).length && !ruleOff('levelsFilled') && await unhide(true)) { await sleep(250); l = await look() || l; out.filled = (out.filled || 0) + 1; }
         return l;
       };
       // Before the menu is shut whole, any level still open is left by its own way back. On a busy machine one of Dorina's

@@ -211,6 +211,19 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
     assert.equal(await p.evaluate(() => document.querySelector('[data-pv-at="3"]').style.cssText), 'display: none !important;', 'and is hidden again afterwards');
     delete process.env.PRESERVE_OFF; await p.context().close();
   }
+  // Levels the site filled when its menu first opened, and keeps: the list is in the page under our own hiding, and the
+  // rows inside it are levels too (Sharge).
+  for (const off of ['', 'levelsFilled']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button,a,summary{display:block;height:44px;font:16px sans-serif}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><details><summary>Shop</summary><div><ul class="sub" data-pv-at="3" data-pv-hide="" style="display:none !important"><li><details><summary>By need</summary><a href="/a">Alpha</a><a href="/b">Beta</a></details></li><li><a href="/c">Gamma</a></li></ul><a href="/all">All</a></div></details><a href="/g">Gifts</a><a href="/n">News</a><a href="/o">Other</a></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: ['3'], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open')</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://filled.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://filled.test/');
+    const out = await recordMenuLevels(p); assert.equal(out.kept, off ? 1 : 2, off + JSON.stringify(out));
+    assert.equal(await p.evaluate(() => document.querySelector('[data-pv-at="3"]').style.cssText), 'display: none !important;', 'and is hidden again afterwards');
+    delete process.env.PRESERVE_OFF; await p.context().close();
+  }
   // A theme that puts a fresh list in place of the old each time its menu opens: the one left beside the list the state
   // holds is hidden again when this step is done (SoccerMaxx's submenus showed their rows twice; levelsTwins).
   for (const off of ['', 'levelsTwins']) {
