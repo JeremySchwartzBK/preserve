@@ -236,7 +236,10 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       };
       const shut = async () => { await page.keyboard.press('Escape').catch(() => {}); await sleep(500); if (!same(await showing(), before)) { await press(trig); } await putBack(); await sleep(300); };
       let menu = await open();
-      if (!menu) { await shut(); if (await clear()) { before = await showing(); menu = await open(); if (!menu) await shut(); } }
+      // Nothing came: pressed once more. The page was put back by hand after the presses were recorded, and the site's own
+      // code can still take its menu for open, so the first press only shuts it (Mackage's "Women" and "Men" were dead in
+      // the copy on both layouts; Shopify working set, 2026-12-29). PRESERVE_OFF=levelsMenuAgain
+      if (!menu) { await shut(); if (await clear() || !ruleOff('levelsMenuAgain')) { before = await showing(); menu = await open(); if (menu) out.menuAgain = (out.menuAgain || 0) + 1; else await shut(); } }
       if (!menu) continue;
       const shown = await showing();
       out.menus++;

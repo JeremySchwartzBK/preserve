@@ -278,6 +278,15 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
     const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.route('http://line.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await g.goto('http://line.test/');
     const r = await pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, 'seats'); await g.close(); assert.deepEqual([r.name, r.opened], ['seats', 3], JSON.stringify(r));
   }
+  // A menu whose own code still takes it for open (Mackage): the first press only shuts it, the second opens it.
+  for (const off of ['', 'levelsMenuAgain']) {
+    const line = (n) => `<li><button class="toggle" aria-expanded="false">${n}</button><ul><li><a href="/c/${n}/1">${n} one</a></li><li><a href="/c/${n}/2">${n} two</a></li><li><a href="/c/${n}/3">${n} three</a></li></ul></li>`;
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;font:16px sans-serif}#box{display:none;position:fixed;inset:60px 0 0;background:#fff}#box.open{display:block}ul{margin:0;padding:0;list-style:none}li ul{display:none}li.on ul{display:block}a,button{display:block;padding:10px}</style></head><body><button id="burger" data-pv-at="0" style="width:40px;height:40px">=</button><div id="box" data-pv-at="1"><nav><ul>${line('women')}${line('men')}<li><a href="/a">about</a></li><li><a href="/b">stores</a></li><li><a href="/d">help</a></li></ul></nav></div><main style="height:2000px"><p>words</p></main><script type="application/x-preserve-acts" id="preserve-acts-data">[{"k":"c","t":["0"],"ch":{"1":{"c":[["open"],[]]}},"add":[],"u":{"again":true}}]</script>
+<script>let open=true;document.querySelector('#burger').onclick=()=>{open=!open;document.querySelector('#box').classList.toggle('open',open)};document.querySelectorAll('.toggle').forEach(t=>t.onclick=()=>t.setAttribute('aria-expanded',t.parentNode.classList.toggle('on')))</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://again.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://again.test/');
+    const o = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; await p.close(); assert.deepEqual([o.menus, o.kept], off ? [0, 0] : [1, 2], off + JSON.stringify(o));
+  }
   // The check: rows that open more on the live page and nothing in a copy without the levels.
   const side = async (file, row) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + file); return pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, row); };
   fs.writeFileSync(f, page(code)); fs.writeFileSync(path.join(dir, 'without.html'), page(ACT_SCRIPT));
