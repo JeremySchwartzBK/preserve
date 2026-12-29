@@ -3,6 +3,7 @@
 //   ship-with-note  only known limitations that known-limitations.md marks "Ship with note" (the note names them)
 //   fail            any failed visual/content check, any "Fail" limitation, or anything we can't account for
 // There is no "close enough" score: every threshold below guards one specific kind of breakage.
+import { probeFoldRows, foldRowFaults } from './fold-rows.mjs';
 import { deadRows } from './menu-levels.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -112,6 +113,8 @@ const BEHAVIOR_TEXT = {
   'dropdown-broken': 'a header menu that opens on the live page doesn\u2019t open',
   'menu-misplaced': 'a header menu opens in another place than on the live page',
   'menu-height-off': 'the opened phone menu ends at another height than on the live page',
+  'row-dead': 'a fold-out row of the phone page opens on the live page, and nothing here',
+  'row-stays-open': 'a fold-out row of the phone page shuts on a second tap on the live page, and stays open here',
   'menu-row-dead': 'a row of the opened phone menu opens more on the live page, and nothing here',
   'top-bar-missing': 'the header shows as the live page opens, and not here',
   'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
@@ -506,6 +509,17 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           info.menuRows = { live, copy, dead };
           if (dead.length) fail('menu-row-dead', L(`in the opened menu, \u201c${dead[0]}\u201d opens more on the live page and nothing here`));
         } else info.menuRows = { live };
+      }
+      // The page's fold-out rows, tapped twice on both pages (fold-rows.mjs): what opens and shuts there does so here. A
+      // fault is looked at a second time before it holds. PRESERVE_OFF=foldRowsCheck
+      if (prof === 'mobile' && otherPlatform() && !ruleOff('foldRowsCheck')) {
+        const side = (u) => withBrowser((b) => probeFoldRows(b, u)).catch(() => []);
+        const look = async () => { const [live, copy] = await Promise.all([side(url), side(`${base}/${id}/mobile`)]); return { live, copy, ...foldRowFaults(live, copy) }; };
+        let f = await look();
+        if (f.dead.length || f.stays.length) { const g = await look(); f = { ...g, dead: g.dead.filter((n) => f.dead.includes(n)), stays: g.stays.filter((n) => f.stays.includes(n)) }; }
+        info.foldRows = f;
+        if (f.dead.length) fail('row-dead', L(`\u201c${f.dead[0]}\u201d opens on the live page and does nothing here`));
+        if (f.stays.length) fail('row-stays-open', L(`\u201c${f.stays[0]}\u201d opens, and a second tap shuts it on the live page, not here`));
       }
       if (c.dropdown === 'fail') fail('dropdown-broken', L('folder dropdown does not open'));
       if (c.replicaNotice === 'fail') fail('replica-notice-missing', L('a link navigated away instead of showing the preview notice'));
