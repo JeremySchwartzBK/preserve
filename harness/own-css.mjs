@@ -1764,6 +1764,16 @@ function iconFont(css, stage, report) {
   return css.replace(ICON_FAMILY, 'pv-icons');
 }
 
+// A photo of the whole page turns the test browser's phone into a device with a mouse, and it stays one: from the first
+// photo on it answers (hover:hover) and (pointer:fine). A site's mouse-only styles then came on in the first photo,
+// whose page still has them, and not in the second, whose stylesheet was written for a phone: a list's titles stood
+// over its pictures, 28% of a phone page and 535 px in height, and a copy that was right was held (2026-12-29). No
+// setting of the browser survives the photo, so the questions themselves are answered in the page's styles as a phone
+// answers them. PRESERVE_OFF=ownCssStayTouch
+export const asTouch = (t) => t.replace(/@media[^{};<]*\{/g, (m) => m
+  .replace(/\(\s*(?:any-)?(?:hover\s*(?::\s*hover\s*)?|pointer\s*:\s*fine\s*)\)/g, '(max-width:0px)')
+  .replace(/\(\s*(?:any-)?(?:hover\s*:\s*none|pointer\s*:\s*coarse)\s*\)/g, '(min-width:0px)'));
+
 // Screenshots of a page at rest (and with the phone menu open), with motion off so they compare like for like. One
 // pixel per CSS pixel: very tall phone pages at 3x come back with tiles left unpainted.
 export async function shots(base, layout, name) {
@@ -1779,6 +1789,7 @@ export async function shots(base, layout, name) {
     // so the two photos would differ over parts no visitor sees (Samuel Sparrow's phone-menu links, which the copy keeps
     // and steady.mjs then freezes; 58-site re-run 2026-11-28). steady.mjs looks after code that builds parts.
     await wholeVarUrls(ctx);
+    const touch = PROFILES[layout].context.hasTouch && !ruleOff('ownCssStayTouch');
     await ctx.route(/\.html(\?|$)/, async (route) => {
       const res = await route.fetch();
       let body = (await res.text()).replace(/<script\b[^>]*data-pv-owner="\d+"[^>]*>[\s\S]*?<\/script>/g, '');
@@ -1790,8 +1801,9 @@ export async function shots(base, layout, name) {
       // stores, 2026-12-23). In both photos such an address is written whole. Not Squarespace until a site check
       // there. PRESERVE_OFF=ownCssVarUrls
       if (otherPlatform() && !ruleOff('ownCssVarUrls')) body = body.replace(/(--[\w-]+\s*:\s*url\((?:'|&quot;|&#39;)?)(a\/[^)'&\s]+)/g, (m, a, u) => `${a}${base}/${u}`);
-      await route.fulfill({ response: res, body });
+      await route.fulfill({ response: res, body: touch ? asTouch(body) : body });
     });
+    if (touch) await ctx.route(/\.css(\?|$)/, async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, body: asTouch(await res.text()) }); });
     const page = await ctx.newPage();
     await page.goto(`${base}/${name}`, { waitUntil: 'load', timeout: 60000 });
     await stayPut(page);
