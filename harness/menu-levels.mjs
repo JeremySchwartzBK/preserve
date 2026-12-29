@@ -275,8 +275,10 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       // arrow's alone, so in Premiata's copy a third level never opened from the words, and the pairs used up the rows a
       // menu may have (Shopify working set, 2026-12-29). Once one such pair was seen to do the same, the next is one
       // row with two places to press, where the words lead nowhere else. PRESERVE_OFF=levelsPairs
+      // (In whatever order a press set its marks: Sharge's title marked a row open and then shown, the row itself the other
+      // way round, and the third level did not open from the title.)
       const pairs = !ruleOff('levelsPairs'); let paired = 0;
-      const does = (f) => JSON.stringify([f.ch.map(([k, d]) => [k, Object.entries(d).map(([a, v]) => [a, v[1]])]).sort((x, y) => x[0] - y[0]), f.u.by || null, !!f.u.again]);
+      const does = (f) => JSON.stringify([f.ch.map(([k, d]) => [k, Object.entries(d).map(([a, v]) => [a, v[1]]).sort((x, y) => (x[0] < y[0] ? -1 : 1))]).sort((x, y) => x[0] - y[0]), f.u.by || null, !!f.u.again]);
       const inOne = (a, b) => page.evaluate(([a, b]) => { const L = window.__pvLv, x = L.els.get(a), y = L.els.get(b); if (!x || !y || !(x.contains(y) || y.contains(x))) return null; const o = x.contains(y) ? x : y; return /^(#.*)?$/.test(o.getAttribute('href') || '') ? 'here' : 'link'; }, [a, b]).catch(() => null);
       while (queue.length && out.rows < (pairs ? TWIN_ROWS : MAX_ROWS) && !late()) {
         const q = queue.shift();

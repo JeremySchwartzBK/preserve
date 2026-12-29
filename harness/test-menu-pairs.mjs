@@ -1,5 +1,6 @@
 // A phone menu whose rows are a link with an arrow drawn in it, both opening the same level (Premiata, 2026-12-29):
-// the level inside that one opens from the words as well as from the arrow. And the menu's X says "chiudere", with no
+// the level inside that one opens from the words as well as from the arrow, also where the two set their marks in
+// another order (Sharge). And the menu's X says "chiudere", with no
 // English word on it: a press shuts the menu in the copy, which was recorded as shutting on Escape.
 // Usage: node test-menu-pairs.mjs
 import assert from 'node:assert/strict';
@@ -13,8 +14,8 @@ const arrow = `<img class="icon--chevron-right" alt="" src="data:image/svg+xml,%
 const inner = (id, words) => `<ul class="lv" id="${id}"><li><a href="#" class="back-arrow">Indietro</a></li>${words.map((w, i) => `<li><a href="${i ? '#' : `/${id}-tutto`}" data-sub="${id}-${i}">${w}${arrow}</a><ul class="lv" id="${id}-${i}"><li><a href="#" class="back-arrow">Indietro</a></li><li><a href="/${id}${i}">Tutto</a></li><li><a href="/${id}${i}b">Novit\u00e0</a></li></ul></li>`).join('')}</ul>`;
 const code = `<script>
 const $=(q)=>document.querySelector(q);$('#burger').onclick=()=>$('#drawer').classList.add('open');const shut=()=>$('#drawer').classList.remove('open');$('#x').onclick=shut;addEventListener('keydown',(e)=>{if(e.key==='Escape')shut()});
-document.querySelectorAll('[data-sub]').forEach((a)=>{const go=(e)=>{e.preventDefault();e.stopPropagation();document.getElementById(a.dataset.sub).classList.add('in')};a.onclick=go;a.querySelector('img').onclick=go});
-document.querySelectorAll('.back-arrow').forEach((a)=>a.onclick=(e)=>{e.preventDefault();e.stopPropagation();a.closest('.lv').classList.remove('in')});
+document.querySelectorAll('[data-sub]').forEach((a)=>{const go=(m)=>(e)=>{e.preventDefault();e.stopPropagation();const l=document.getElementById(a.dataset.sub);l.classList.add('in');m.forEach((x)=>l.setAttribute(x,''))};a.onclick=go(['open','data-on']);a.querySelector('img').onclick=go(['data-on','open'])});
+document.querySelectorAll('.back-arrow').forEach((a)=>a.onclick=(e)=>{e.preventDefault();e.stopPropagation();const l=a.closest('.lv');l.classList.remove('in');l.removeAttribute('open');l.removeAttribute('data-on')});
 //# sourceURL=https://theme.example/x.js
 </script>`;
 const page = (own) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
