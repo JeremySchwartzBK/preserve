@@ -1461,8 +1461,12 @@ export function revealOverStep($) {
 // same note a link to elsewhere does: the press is handed to a link nobody sees, so the words are the viewer's own.
 // PRESERVE_OFF=otherPlayerNote
 export function otherPlayer($, el) {
+  // One whose own press was recorded is left to that. (A recorded change's mark on a box around it says nothing about it:
+  // the phone page's body carries one wherever the menu was opened, and there no play button spoke, 2026-12-29.)
+  const recorded = (e) => { let D; try { D = JSON.parse($('#preserve-acts-data').html() || '[]'); } catch { return false; }
+    return D.some((d) => d.k === 'c' && (d.t || []).some((id) => { const t = $(`[data-pv-at="${id}"]`); return t.is(e) || t.closest(e).length || t.has(e[0]).length; })); };
   const e = $(el), src = (/<iframe\b[^>]*\ssrc=["']((?:https?:)?\/\/[^"']+)/i.exec(e.attr('data-html') || '') || [])[1];
-  if (!src || ruleOff('otherPlayerNote') || e.closest('a[href],[data-pv-at],[data-pv-lightbox-btn]').length || e.find('iframe,video').length) return false;
+  if (!src || ruleOff('otherPlayerNote') || e.closest('a[href],[data-pv-lightbox-btn]').length || e.find('iframe,video').length || recorded(e)) return false;
   e.attr('data-pv-embed-none', ''); return true;
 }
 export const NO_PLAYER_SCRIPT = `<script id="preserve-no-player">(function(){
