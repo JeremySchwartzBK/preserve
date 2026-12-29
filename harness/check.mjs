@@ -1,5 +1,6 @@
 // Checks what works and what breaks on a page: errors, overlays, images, scroll animations, menus,
 // galleries, the replica notice, and pixel difference against the original.
+import { pressMenuRow } from './menu-levels.mjs';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
@@ -11,6 +12,32 @@ import { TIMED_PART_RECTS } from './timed-parts.mjs';
 
 
 
+// A slideshow that plays by itself stands on whichever slide its clock has reached when the picture is taken. The live
+// page's two looks, taken the same time after opening, can agree on slide two while the copy is still on slide one:
+// LeTAO's hero read as 44% of the first screen different (Shopify working set, 2026-12-28). The copy's first screen is
+// filmed until it has been round, and the frame nearest the live picture is compared in full.
+// -> { pct, box } : the smallest difference found, and where the slideshow stands (page pixels); null when it can't be told
+export async function firstScreenInTurn(browser, url, profileName, refPath, block, mask, { ms = 30000, every = 600, out = null } = {}) {
+  if (!fs.existsSync(refPath)) return null;
+  const prof = PROFILES[profileName], ctx = await browser.newContext({ ...prof.context }), dpr = prof.context.deviceScaleFactor || 1;
+  const small = async (x) => sharp(x, { limitInputPixels: false }).resize({ width: 64, height: 48, fit: 'fill' }).removeAlpha().raw().toBuffer();
+  const far = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) n += Math.abs(a[i] - b[i]); return n / a.length; };
+  try {
+    const page = await ctx.newPage(); await page.goto(url, { waitUntil: 'load', timeout: 60000 });
+    const box = await page.evaluate((id) => { const e = document.getElementById(id) || document.querySelector(`[data-block-id="${CSS.escape(id)}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }, block);
+    if (!box) return null;
+    const want = await small(refPath), best = [], t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      const t = Date.now(), png = await page.screenshot(), d = far(want, await small(png));
+      // (A slide's own words can come in after its picture: the nearest few frames are kept, not the first good one.)
+      best.push({ d, png }); best.sort((a, b) => a.d - b.d); best.length = Math.min(best.length, 3);
+      await sleep(Math.max(0, every - (Date.now() - t)));
+    }
+    let pct = Infinity;
+    for (const [i, f] of best.entries()) { const file = `${out || refPath.replace(/\.png$/, '')}-turn${i}.png`; fs.writeFileSync(file, f.png); const r = await diffPct(refPath, file, null, mask, dpr); if (r) pct = Math.min(pct, r.pct); fs.unlinkSync(file); }
+    return Number.isFinite(pct) ? { pct, box } : null;
+  } finally { await ctx.close().catch(() => {}); }
+}
 const BLUR = 2.5;
 export async function diffPct(aPath, bPath, maxH, mask = [], dpr = 1, debugOut = null, opts = {}) {
   if (!fs.existsSync(aPath) || !fs.existsSync(bPath)) return null;
@@ -341,7 +368,16 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // Even right after a step, a slideshow whose next step comes soon changes during the drag and reads as "drags"
           // (Takamo, Dec 8: a fade every five seconds that never drags on the live page held the copy). So a slideshow
           // that plays by itself is first timed the same way with no drag: if it changes then too, a drag can't be judged.
-          r.drag = r.autoplay && (await drag(true)) !== 'fail' ? 'unknown' : await drag();
+          // On the live page some part of a dragged gallery stands elsewhere or is marked otherwise afterwards. A picture
+          // that changed with every part as it was changed for another reason (a pop-up coming in, the hero's progress
+          // bar just above), and the drag can't be judged: LeTAO's row of two fits its box and takes no drag there, yet
+          // read "drags" twice (Shopify working set, 2026-12-28). Other platforms. PRESERVE_OFF=dragMovesParts
+          const parts = () => page.evaluate((i) => { const g = document.querySelector(`[data-pv-g="${i}"]`); return !g ? null : [g, ...g.querySelectorAll('*')].slice(0, 600).map((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return [Math.round(r.left / 3), c.opacity, c.visibility, e.getAttribute('class'), e.getAttribute('aria-hidden')].join(); }).join('|'); }, g.i).catch(() => null);
+          const judge = !isCopy && otherPlatform() && !ruleOff('dragMovesParts');
+          let was = null;
+          const idle = r.autoplay && (await drag(true)) !== 'fail'; if (judge && !idle) was = await parts();
+          r.drag = idle ? 'unknown' : await drag();
+          const stood = was && r.drag === 'pass' && was === await parts();
           // A slideshow whose turns the state watch above does not see (a fade every six and a half seconds: nothing
           // moves, one picture goes see-through over another) reads as still, and a turn that falls into the drag
           // reads as "drags". De Bildung Academie's hero takes no swipe at all on the live page and read "drags" there,
@@ -350,6 +386,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // times more with no drag: a change then is the gallery's own, and the drag can't be judged.
           // PRESERVE_OFF=dragStillWatch
           if (!isCopy && r.drag === 'pass' && !r.autoplay && !ruleOff('dragStillWatch')) for (let k = 0; k < 3; k++) if ((await drag(true)) === 'pass') { r.drag = 'unknown'; r.selfTurns = true; break; }
+          if (stood && r.drag === 'pass') { r.drag = 'unknown'; r.stood = true; }
         }
       }
       // Its arrow: right after an autoplay step (or any time, if it is still), so the next step can't be mistaken for it.
@@ -397,6 +434,8 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
 // marquees and its product animations; on any site it never looked below the third screen. Every screen is now
 // watched, and every screen is cut into cells (a quarter of the width by a third of the
 // height, at fixed places down the page, so the live page and the copy name the same cell the same way).
+// Whether two looks at a part have the same turn (its transform), whatever place its own top and left give it.
+export const sameTurn = (x, y) => { const t = (v) => /^(none|matrix(3d)?\([^)]*\))/.exec(String(v))?.[0]; return !!t(x) && t(x) === t(y); };
 const MOTION_SCREENS = 40, MOTION_GAP_MS = 2000, MOTION_ALT_MS = 370, MOTION_MIN = 0.02, MOTION_COLS = 4, MOTION_ROWS = 3;
 // Which of these cells of the first screen hold a part that comes in as the page opens, seen from inside the page frame
 // by frame. The looks above are taken from outside, and a copy that opens within a second of being asked for can be done
@@ -897,6 +936,12 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
         // picture laid over it, and that picture, counted as shown while it loads, read as fading in once it had
         // loaded and was see-through again (Shopify, 2026-12-27). Other platforms. PRESERVE_OFF=endsUnseen
         if (how === 'fades' && b[2] <= 0.02 && otherPlatform() && !ruleOff('endsUnseen')) continue;
+        // Nor have a slideshow's own arrows, in full view from the first look, when all that changes as the page opens is
+        // the place its script gives them once it knows the pictures' height: Hazlewood's two ran 36 px down in the
+        // first second on the live page, stand there from the start in the copy, and were held as sliding in (Shopify,
+        // 2026-12-28). Other platforms. PRESERVE_OFF=arrowsPlaced
+        if (!i && how === 'slides' && otherPlatform() && !ruleOff('arrowsPlaced') && a[2] >= 0.95 && b[2] >= 0.95 && Math.abs(a[4] - b[4]) < 1 && Math.abs(a[5] - b[5]) < 1 && b[4] <= 120 && sameTurn(a[6], b[6])
+          && await page.evaluate((k) => { for (const e of document.querySelectorAll('button,a,[role=button]')) if (e.__pvLk === k) return /\b(prev|previous|next|arrow)/i.test(`${(e.className.baseVal ?? e.className).toString().replace(/[_-]/g, ' ')} ${e.getAttribute('aria-label') || ''}`); return false; }, k).catch(() => false)) continue;
         const cx = b[0] + b[4] / 2, cy = b[1] + b[5] / 2, key = `in:${Math.floor(cy / ch)}:${Math.min(MOTION_COLS - 1, Math.max(0, Math.floor(cx / cw)))}`;
         // Where the finding's marker goes is given the way every other finding gives it: the block the part sits in and
         // a place inside it from 0 to 1. The first version handed over the part's distance from the left edge of the
@@ -1138,9 +1183,9 @@ async function tapPhoneMenu(page, list = false) {
       if (r) { await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2).catch(() => {}); await sleep(1000); if (await page.evaluate(shown, false)) out.mobileMenu = 'pass'; }
     }
   }
-  let items, at;
-  if (list && out.mobileMenu === 'pass') { await sleep(800); items = (await page.evaluate(menuWords)).filter((t) => !before.has(t)); at = await page.evaluate(() => window.__pvMenuAt).catch(() => null); }
-  return { state: out.mobileMenu, items, at, btn, markMenuButton, tap };
+  let items, at, foot;
+  if (list && out.mobileMenu === 'pass') { await sleep(800); items = (await page.evaluate(menuWords)).filter((t) => !before.has(t)); at = await page.evaluate(() => window.__pvMenuAt).catch(() => null); foot = await page.evaluate(menuFoot, items).catch(() => null); }
+  return { state: out.mobileMenu, items, at, foot, btn, markMenuButton, tap };
 }
 
 export async function probePhoneMenu(browser, url, { list = false, shot = null } = {}) {
@@ -1156,7 +1201,19 @@ export async function probePhoneMenu(browser, url, { list = false, shot = null }
     else await hideOverlays(page).catch(() => {});
     const r = await tapPhoneMenu(page, list);
     if (shot) { await sleep(700); await page.screenshot({ path: shot }).catch(() => {}); }
-    return list ? { state: r.state, items: r.items, at: r.at && r.items && Object.fromEntries(r.items.filter((t) => r.at[t]).map((t) => [t, r.at[t]])) } : r.state;
+    return list ? { state: r.state, items: r.items, foot: r.foot, at: r.at && r.items && Object.fromEntries(r.items.filter((t) => r.at[t]).map((t) => [t, r.at[t]])) } : r.state;
+  } catch (e) { return { error: String(e.message).split('\n')[0] }; }
+  finally { await ctx.close(); }
+}
+
+// One row of the opened phone menu pressed (menu-levels.mjs pressMenuRow), on a page of its own.
+export async function probeMenuRow(browser, url, row, deeper = null) {
+  const ctx = await browser.newContext({ ...PROFILES.mobile.context, ignoreHTTPSErrors: true }), page = await ctx.newPage();
+  try {
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 60000 });
+    await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {}); await sleep(2000);
+    await page.evaluate(markPromos).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
+    return await pressMenuRow(page, async () => (await tapPhoneMenu(page)).state === 'pass', row, deeper);
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
   finally { await ctx.close(); }
 }
@@ -1323,9 +1380,9 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
 
   // Mobile menu or desktop dropdown.
   if (profileName === 'mobile') {
-    const { state, items, at, btn, markMenuButton, tap } = await tapPhoneMenu(page, otherPlatform() && !ruleOff('menuHoldsItsLinks'));
+    const { state, items, at, foot, btn, markMenuButton, tap } = await tapPhoneMenu(page, otherPlatform() && !ruleOff('menuHoldsItsLinks'));
     out.mobileMenu = state;
-    if (items) { out.menuItems = items; if (at) out.menuAt = Object.fromEntries(items.filter((t) => at[t]).map((t) => [t, at[t]])); }
+    if (items) { out.menuItems = items; if (foot != null) out.menuFoot = foot; if (at) out.menuAt = Object.fromEntries(items.filter((t) => at[t]).map((t) => [t, at[t]])); }
     if (state !== 'n/a') {
       if (out.mobileMenu === 'fail') spot('phone-menu-broken', [await btn.evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
       await page.screenshot({ path: `${shotPrefix}-menu-${profileName}.png` });
@@ -1435,6 +1492,24 @@ function menuWords() {
   window.__pvMenuAt = at;   // where each stands, for menuMisplaced
   return [...new Set(out)];
 }
+
+// Where the opened menu's panel ends, below the window's foot (+) or above it (-): the outermost pinned or scrolling
+// box, half a window tall or more, round most of the words the tap brought. Runs in the page.
+function menuFoot(items) {
+  const want = new Set(items), n = new Map(); let all = 0;
+  for (const e of document.querySelectorAll('a,button,summary,[role="button"]')) {
+    const t = (e.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase(), r = e.getBoundingClientRect();
+    if (![...want].some((w) => String(w).toLowerCase() === t) || r.width < 2 || r.height < 2) continue;
+    let top = null; all++;
+    for (let p = e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) { if (p.querySelector('[data-pv-menu-btn]')) break; const s = getComputedStyle(p); if ((/fixed|absolute/.test(s.position) || /auto|scroll/.test(s.overflowY)) && p.getBoundingClientRect().height >= innerHeight / 2) top = p; }
+    if (top) n.set(top, (n.get(top) || 0) + 1);
+  }
+  const best = [...n].sort((a, b) => b[1] - a[1])[0];
+  return best && best[1] >= 3 && best[1] > all / 2 ? Math.round(best[0].getBoundingClientRect().bottom - innerHeight) : null;
+}
+// A menu that ends at the window's foot on the live page and well past it, or short of it, in the copy: Glacier
+// Gaming's ran 55 px past the window, its last row out of reach, and the check passed it (Shopify, 2026-12-29).
+export const menuFootOff = (live, copy) => (live == null || copy == null || Math.abs(live) > 4 || Math.abs(copy) <= 24 ? 0 : copy);
 
 // A menu that opens with its links in the wrong place: of the words both menus hold (three or more), most stand
 // elsewhere across the window, or are spaced differently down it (the whole menu may sit higher: the copy leaves out

@@ -382,13 +382,20 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
     // had started, twice as tall: "the footer sits 250 px off", three copies running, 2026-12-27. A page that goes on
     // growing is left at three times its first length. PRESERVE_OFF=layoutWalkGrows)
     const tall = () => page.evaluate(() => document.documentElement.scrollHeight), H0 = await tall(), grows = !ruleOff('layoutWalkGrows');
-    for (let y = 0, H = H0; y < H; y += Math.round(vh * 0.7)) { await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y); await sleep(250); if (grows) H = Math.max(H, Math.min(await tall(), H0 * 3)); }
-    await page.evaluate(() => scrollTo(0, 0)); await sleep(1500);
+    let far = 0;  // how far down the page the walk came
+    const walk = async (H0) => { for (let y = 0, H = H0; y < H; y += Math.round(vh * 0.7)) { far = Math.max(far, await page.evaluate((y) => { scrollTo({ top: y, behavior: 'instant' }); return scrollY; }, y)); await sleep(250); if (grows) H = Math.max(H, Math.min(await tall(), H0 * 3)); }
+      await page.evaluate(() => scrollTo(0, 0)); await sleep(1500); };
+    await walk(H0);
     if (!isCopy) {
       await page.evaluate(markPromos).catch(() => 0);
       await hideOverlays(page).catch(() => {});
       await page.evaluate(settleScaledText).catch(() => 0);
       await sleep(300);
+      // A page its own pop-up held still was never walked: nothing below the first screen had come in when it was
+      // measured. Little Big Bikes' phone page stood behind a holiday notice, its row of articles 295 px tall where a
+      // visitor who shuts the notice sees 755, and a right copy was held for that and for two texts (2026-12-28). With
+      // the pop-up gone the page is walked now. Not on Squarespace. PRESERVE_OFF=layoutWalkFreed
+      if (otherPlatform() && !ruleOff('layoutWalkFreed') && far < vh / 2 && await tall() > vh * 1.5) await walk(await tall());
     }
     if (process.env.PV_DEBUG_LAYOUT_PAINT) await page.evaluate(() => { window.__pvKeepPaint = 1; });
     const m = await page.evaluate(measure);

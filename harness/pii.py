@@ -17,6 +17,9 @@ PHONE = re.compile(r'(?<![\w/#.=-])(\+?1[\s.\-]?)?\(?([2-9]\d{2})\)?([\s.\- ]{0
 # A number written the way its own country dials it, with the leading 0 (01483 222022, (02) 9999 9999, 01 23 45 67 89):
 # 9 to 11 digits in two to five groups. The Skin and Wellness Clinic's number stayed in its Preserve (Dec 15 spot check).
 NATIONAL_PHONE = re.compile(r'(?<![\w/#.=:,+-])\(?0\d{1,4}\)?(?:[\s.\- ]\d{2,8}){1,4}(?![\w-]|[.,]\d)')
+# A number the page itself calls one ("Cellulare: 379 2271525", "Mob. 612 34 56 78"), whatever its country's way of writing
+# it: 7 to 12 digits right after the word. An Italian store's mobile number stayed beside its replaced landline (2026-12-28).
+NAMED_PHONE = re.compile(r'((?<![A-Za-z])(?:tel(?:e(?:fono|fon|foon|phone))?|t[ée]l(?:[ée]phone)?|phone|call(?: us)?(?: on| at)?|cell(?:ulare|phone)?|cel(?:ular)?|mob(?:ile?)?|m[óo]vil|portable|handy|gsm|fax|whats ?app)\s*(?:no\.?|number)?\s*[.:]?\s*)(\(?\d[\d()]*(?:[\s.\-/]{1,2}\(?\d[\d()]*){0,5})(?![\w-]|[.,]\d)', re.I)
 INTL_PHONE = re.compile(r'(?<![\w/#.=-])\+(?!1\b)(\d{1,3})((?:[\s.\- ]?\(?\d{1,5}\)?){2,6})(?![\w-])')
 SUFFIX = r'(?:St|Street|Ave|Av|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Pl|Place|Ct|Court|Ter|Terrace|Cir|Circle|Pkwy|Parkway|Hwy|Highway|Sq|Square|Plaza|Broadway|Bowery|Row|Trail|Pike|Alley|Loop|Yard|Mews|Close|Gardens|Crescent|Grove|Walk|Rise|Wharf|Quay|Parade|Gate)'
 STREET = re.compile(r'\b\d{1,6}[A-Za-z]?(?:-\d{1,5})?\s+(?:[NSEW]\.?\s+|North\s+|South\s+|East\s+|West\s+)?(?:(?:[A-Z0-9][\w\'.-]*\s+){1,4}' + SUFFIX + r'|Broadway|Bowery)\b\.?(?:\s*(?:,\s*)?(?:#|Apt\.?|Suite|Ste\.?|Unit|Fl\.?|Floor|Rm\.?|Room)\s*[\w-]+)?(?:\s+(?:N|S|E|W|NE|NW|SE|SW)\b\.?)?')
@@ -90,6 +93,12 @@ def make(domain):
         if not 9 <= len(digits) <= 11 or not digits.strip('0'): return m.group(0)
         found.append(('phone', m.group(0)))
         return re.sub(r'\d', '0', m.group(0))
+    def named(m):
+        digits = re.sub(r'\D', '', m.group(2))
+        # (Not a number already replaced, a date or a year range.)
+        if not 7 <= len(digits) <= 12 or not digits.strip('0') or '5550100' in digits or re.match(r'\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$|(19|20)\d\d\D+(19|20)\d\d$', m.group(2)): return m.group(0)
+        found.append(('phone', m.group(2)))
+        return m.group(1) + re.sub(r'\d', '0', m.group(2))
     def street(m):
         found.append(('address', m.group(0)))
         return '123 Main Street'
@@ -99,7 +108,7 @@ def make(domain):
         return 'Anytown' + m.group(2) + st + m.group(4) + '12345'
     def text(t):
         t = EMAIL.sub(email, t)
-        t = PHONE.sub(phone, t); t = INTL_PHONE.sub(intl, t); t = NATIONAL_PHONE.sub(national, t)
+        t = PHONE.sub(phone, t); t = INTL_PHONE.sub(intl, t); t = NATIONAL_PHONE.sub(national, t); t = NAMED_PHONE.sub(named, t)
         t = STREET.sub(street, t); t = CITY.sub(city, t)
         def sub(rx, to, t):
             def f(m): found.append(('address', m.group(0))); return to(m) if callable(to) else to

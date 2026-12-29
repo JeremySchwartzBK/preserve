@@ -3,18 +3,19 @@
 //   ship-with-note  only known limitations that known-limitations.md marks "Ship with note" (the note names them)
 //   fail            any failed visual/content check, any "Fail" limitation, or anything we can't account for
 // There is no "close enough" score: every threshold below guards one specific kind of breakage.
+import { deadRows } from './menu-levels.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, menuLostLinks, menuMisplaced, countBrokenImages } from './check.mjs';
+import { check, diffPct, firstScreenInTurn, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, probeMenuRow, menuLostLinks, menuMisplaced, menuFootOff, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
 import { timeCopy, TARGET_MS } from './loadtime.mjs';
 import { resizeCheck, widthNoise } from './resize.mjs';
-import { probeBehavior, compareBehavior } from './behavior.mjs';
+import { probeBehavior, compareBehavior, hoverAgain } from './behavior.mjs';
 import { currentReplica } from '../platform/worker/src/index.js';
-import { probeControls, compareControls, liveGapsOver } from './controls.mjs';
+import { probeControls, compareControls, liveGapsOver, roundTrips } from './controls.mjs';
 import { inventory } from './inventory.mjs';
 import { probeLayout, compareLayout, LAYOUT_WIDTHS } from './layout.mjs';
 import { policyHeaders } from './policy.mjs';
@@ -109,6 +110,10 @@ const BEHAVIOR_TEXT = {
   'section-backdrop-differs': 'a section has a different background colour than on the live page',
   'top-bar-not-held': 'a bar that stays at the top of the window as the live page scrolls goes away with the page here',
   'dropdown-broken': 'a header menu that opens on the live page doesn\u2019t open',
+  'menu-misplaced': 'a header menu opens in another place than on the live page',
+  'menu-height-off': 'the opened phone menu ends at another height than on the live page',
+  'menu-row-dead': 'a row of the opened phone menu opens more on the live page, and nothing here',
+  'top-bar-missing': 'the header shows as the live page opens, and not here',
   'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
   'top-bar-stays': 'a bar stays at the top of the window as the page scrolls down here, and goes away on the live page',
   'control-does-nothing': 'pressing an arrow, dot or button moves its part on the live page and does nothing here',
@@ -482,6 +487,25 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           const off = menuMisplaced(again[1]?.at, again[0]?.at);
           if (off.length) { info.phoneMenu.misplaced = off.slice(0, 6); fail('phone-menu-broken', L(`the menu opens with its links out of place (${off.slice(0, 3).join(', ')})`)); }
         }
+        // …and ending where the live one ends. Also seen twice. PRESERVE_OFF=menuEndsThere
+        else if (!ruleOff('menuEndsThere') && menuFootOff(live?.foot, c.menuFoot)) {
+          const again = await withBrowser((b) => Promise.all([probePhoneMenu(b, `${base}/${id}/mobile`, { list: true }), probePhoneMenu(b, url, { list: true })])).catch(() => []);
+          const off = menuFootOff(again[1]?.foot, again[0]?.foot);
+          if (off) { info.phoneMenu.foot = [again[1].foot, off]; fail('menu-height-off', L(off > 0 ? 'the opened menu runs past the foot of the screen, which it does not on the live page' : 'the opened menu ends above the foot of the screen, which it does not on the live page')); }
+        }
+      }
+      // …and its rows open what they open there: two of those that hold more are pressed on the live page, then the same
+      // ones here. No copy of 11 Shopify stores opened them, and the check passed every one (2026-12-28). A row that
+      // opens nothing here is pressed a second time before it holds. PRESERVE_OFF=menuRowsOpen
+      if (prof === 'mobile' && otherPlatform() && !ruleOff('menuRowsOpen') && info.phoneMenu?.copy !== 'fail') {
+        const side = (u, rows) => withBrowser((b) => Promise.all(rows.map((r) => (typeof r === 'number' ? probeMenuRow(b, u, r) : probeMenuRow(b, u, r.name, r.inner?.name ?? false))))).catch(() => []);
+        const live = await side(url, [0, 1]), want = live.filter((r) => r.state === 'pressed' && r.opened >= 2);
+        if (want.length) {
+          const copy = await side(`${base}/${id}/mobile`, want); let dead = deadRows(live, copy);
+          if (dead.length) { const l2 = want.filter((r) => dead.some((d) => d === r.name || d.startsWith(r.name + ' \u203a '))); dead = deadRows(l2, await side(`${base}/${id}/mobile`, l2)); }
+          info.menuRows = { live, copy, dead };
+          if (dead.length) fail('menu-row-dead', L(`in the opened menu, \u201c${dead[0]}\u201d opens more on the live page and nothing here`));
+        } else info.menuRows = { live };
       }
       if (c.dropdown === 'fail') fail('dropdown-broken', L('folder dropdown does not open'));
       if (c.replicaNotice === 'fail') fail('replica-notice-missing', L('a link navigated away instead of showing the preview notice'));
@@ -595,7 +619,16 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         // A section holding a slideshow that plays by itself changes while the live page scrolls just from playing; the
         // gallery check above judges that (Arts & Parts, 2026-11-23: its hero showed up as a lost scroll effect).
         const playsLive = new Set((info.liveSelfDiff[prof]?.galleries || []).filter((g) => g.autoplay).map((g) => g.key));
-        let found = compareBehavior(liveB, copyB, prof);
+        // Parts that answer the mouse on the live page only are pointed at once more in the copy (hoverAgain), before
+        // the longer second look below.
+        const compared = async (l, c) => {
+          const f = compareBehavior(l, c, prof), ids = f['hover-effect-lost'].map((x) => x.at?.blockId).filter((k) => k && l?.hoverAt?.[k]);
+          if (!ids.length) return f;
+          const seen = await withBrowser((b) => hoverAgain(b, `${base}/${id}/${prof}`, l, ids));
+          for (const [k, v] of Object.entries(seen)) c.hover[k] = Math.max(c.hover[k] || 0, v);
+          return compareBehavior(l, c, prof);
+        };
+        let found = await compared(liveB, copyB);
         // Confirmed by a second look at both pages before it holds, as for frozen parts above: Back BIPOC's last section
         // read as changing 43% while the live page scrolled once (58-site run m8, 2026-11-30) and 0.1% on four looks
         // after, on the live page and in the copy alike.
@@ -603,7 +636,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           const liveB2 = await withBrowser((b) => probeBehavior(b, url, prof));
           const copyB2 = await withBrowser((b) => probeBehavior(b, `${base}/${id}/${prof}`, prof, { isCopy: true }));
           if (!liveB2.error && !copyB2.error) {
-            const again = compareBehavior(liveB2, copyB2, prof), key = (x) => x.at?.blockId ?? '';
+            const again = await compared(liveB2, copyB2), key = (x) => x.at?.blockId ?? '';
             found = Object.fromEntries(Object.entries(found).map(([code, l]) => [code, l.filter((x) => (again[code] || []).some((y) => key(y) === key(x)))]));
           }
         }
@@ -636,6 +669,13 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           // The same finding on the second look; a press is judged by the same control, so its words match.
           found = Object.fromEntries(Object.entries(found).map(([code, l]) => [code, l.filter((x) => (again[code] || []).some((y) => key(y) === key(x) || (y.at?.blockId && y.at.blockId === x.at?.blockId)))]));
         }
+        // (And each slideshow all the way round, on the copy: controls.mjs roundTrips. Found twice before it holds.)
+        if (otherPlatform() && !ruleOff('roundTrips')) {
+          const round = () => withBrowser((b) => roundTrips(b, `${base}/${id}/${prof}`, prof)).catch(() => []);
+          const r1 = await round(), r2 = r1.length ? await round() : [];
+          const bare = r1.filter((x) => r2.some((y) => y.at.blockId === x.at.blockId));
+          if (bare.length) found = { ...found, 'control-moves-differently': [...(found['control-moves-differently'] || []), ...bare] };
+        }
         for (const [code, list] of Object.entries(found)) {
           if (!list.length) continue;
           layoutSpots[code] = list.slice(0, 3).map((x) => x.at);
@@ -643,8 +683,22 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         }
       }
       if (c.pageErrors) warnings.push(L(`${c.pageErrors} script errors: ${c.errorSamples.join(' | ').slice(0, 200)}`));
-      const d1 = c.diffFirstScreen, d2 = c.diffFullPage, self = info.liveSelfDiff[prof] || {};
+      let d1 = c.diffFirstScreen, d2 = c.diffFullPage; const self = info.liveSelfDiff[prof] || {};
       const allow1 = LIMITS.firstScreenDiffPct + (self.firstScreen?.pct || 0), allow2 = LIMITS.fullPageDiffPct + (self.fullPage?.pct || 0);
+      // The slideshow at the top playing by itself on both sides, each caught on another slide (check.mjs
+      // firstScreenInTurn). Other platforms. PRESERVE_OFF=firstScreenTurns
+      if (d1 && d2 && (d1.pct > allow1 || d2.pct > allow2) && otherPlatform() && !ruleOff('firstScreenTurns')) {
+        const vh = PROFILES[prof].context.viewport.height, turns = (l) => (l || []).filter((g) => g.autoplay === true && g.anchor?.blockId && g.anchor.pageY < vh);
+        const g = turns(liveGal).find((x) => turns(c.galleries).some((y) => y.anchor.blockId === x.anchor.blockId));
+        const refs = (f) => [`live-sub-${f}.png`, `ref-${f}.png`].map((x) => path.join(siteDir, x)).find((x) => fs.existsSync(x));
+        const r = g && refs(prof) ? await withBrowser((b) => firstScreenInTurn(b, `${base}/${id}/${prof}`, prof, refs(prof), g.anchor.blockId, c.videoMask, { out: path.join(siteDir, `gate-${prof}`) })).catch(() => null) : null;
+        if (r && Math.min(r.pct, d1.pct) <= allow1) {
+          info.firstScreenTurns = { ...(info.firstScreenTurns || {}), [prof]: { was: d1.pct, now: r.pct } };
+          d1 = { ...d1, pct: Math.min(r.pct, d1.pct) };
+          // Seen right in turn, the slideshow is left out of the whole-page picture, taken at yet another moment.
+          if (d2.pct > allow2) { const f = await diffPct(refs(`full-${prof}`), path.join(siteDir, `gate-full-${prof}.png`), null, [...(c.videoMask || []), r.box], PROFILES[prof].context.deviceScaleFactor || 1); if (f) d2 = { ...d2, pct: f.pct }; }
+        }
+      }
       if (!d1 || !d2) fail('no-reference', L('missing reference screenshot of the live page'));
       else {
         if (d1.pct > allow1) fail('first-screen-differs', L(`${d1.pct}% of first-screen pixels differ from the live page (allowed ${allow1}%, the live page varies ${self.firstScreen?.pct ?? '?'}% by itself)`));

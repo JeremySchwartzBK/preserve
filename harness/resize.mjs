@@ -164,7 +164,10 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
     if (!copy) await routeFontSwaps(ctx, fontSwaps);
     if (copy) {
       await copyOnly(ctx);
-      await ctx.addInitScript(() => { window.__pvStill = true; });
+      // (__pvGalHeld: a slideshow that plays by itself stays on its first slide. The copy opened at a width and the copy
+      // resized to it were photographed on different slides whenever the machine was busy: Rawls' hero, 15% "breaks on
+      // resize" for a page that resizes well; Shopify working set, 2026-12-28. PRESERVE_OFF=widthsGalHeld)
+      await ctx.addInitScript((held) => { window.__pvStill = true; if (held) window.__pvGalHeld = true; }, !ruleOff('widthsGalHeld'));
     }
     const page = await ctx.newPage();
     await gotoSteady(page, target, { waitUntil: 'load', timeout: 90000 });

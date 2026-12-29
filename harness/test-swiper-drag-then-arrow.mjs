@@ -37,5 +37,14 @@ try {
   assert.equal(await x2(), 0, 'no drag of ours');
   await p2.click('.swiper-button-next'); await p2.waitForTimeout(200);
   assert.equal(await x2(), -405, 'its arrows still work');
+  // A row whose slides all fit, on a site that has Swiper hold it still then (cfg.wo), takes no drag; without the note
+  // it follows the mouse as before, and a row with more slides than fit is dragged either way (LeTAO, 2026-12-28).
+  for (const [spv, wo, want] of [[6, 1, 0], [6, 0, -300], [2, 1, -300]]) {
+    const p3 = await browser.newPage({ viewport: { width: 1000, height: 600 } });
+    await p3.setContent(PAGE.replace('"spv":2,"gap":10}', `"spv":${spv},"gap":10${wo ? ',"wo":1' : ''}}`));
+    await p3.mouse.move(600, 120); await p3.mouse.down(); await p3.mouse.move(300, 120, { steps: 6 });
+    assert.equal(await p3.evaluate(() => Math.round(new DOMMatrix(getComputedStyle(document.querySelector('.swiper-wrapper')).transform).m41)), want, `mid-drag, ${spv} of 6 shown, ${wo ? 'held when all fit' : 'as before'}`);
+    await p3.close();
+  }
   console.log('swiper drag then arrow: ok');
 } finally { await browser.close(); }

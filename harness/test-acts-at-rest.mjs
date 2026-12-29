@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
 const { launch, sleep, PROFILES } = await import('./lib.mjs');
-const { LISTEN_INIT, recordInteractions } = await import('./interact.mjs');
+const { LISTEN_INIT, recordInteractions, noteCurrent } = await import('./interact.mjs');
 const PAGE = `<!doctype html><style>body{margin:0;height:900px}[role=tab]{position:relative;overflow:hidden;width:140px;height:44px;border:0;background:#eee}
 [role=tab] i{position:absolute;inset:0;background:#111;transform:translateY(-110%)}[role=tab] b{position:relative}section{height:300px}</style>
 <div role="tablist" style="margin:200px 100px 20px"><button role="tab" disabled><i></i><b>One</b></button><button role="tab"><i></i><b>Two</b></button><button role="tab"><i></i><b>Three</b></button></div>
@@ -62,6 +62,17 @@ P.forEach(function(p,i){p.addEventListener('mouseenter',function(){on(i)});p.add
   assert.deepEqual(await panels(), ['true', null, null], 'the first panel is open again');
   // (Switched off with it: the rule that reads such a row as a set, which leaves the open panel alone.)
   assert.deepEqual(await panels('currentAtRest,pointedRows'), [null, null, null], 'the rule off: none is, as before');
+  // …and it is the one open as the page opened, not the one a step before the presses left open (2026-12-28).
+  const passed = async (note) => {
+    const ctx = await b.newContext({ ...PROFILES.desktop.context }); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.setContent(PANELS.replace("p.addEventListener('mouseleave',function(){on(-1)})", '')); await sleep(300);
+    if (note) assert.equal(await page.evaluate(noteCurrent), 1, 'the open panel is noted');
+    await page.mouse.move(300, 200, { steps: 3 }); await page.mouse.move(700, 600); await sleep(200);
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('#r div')].findIndex((e) => e.hasAttribute('aria-current'))) > 0, true, 'the pointer left another open');
+    await recordInteractions(page, 'desktop');
+    const at = await page.evaluate(() => [...document.querySelectorAll('#r div')].findIndex((e) => e.hasAttribute('aria-current'))); await ctx.close(); return at;
+  };
+  assert.equal(await passed(true), 0, 'the first is open'); assert.ok(await passed(false) > 0, 'not noted: another is, as before');
   // A quantity goes back to one, and the price the store writes from it with it (United Boxing, 2026-12-27).
   const BAG = `<!doctype html><style>body{margin:0;height:900px}button{width:44px;height:44px;margin:40px 0}</style><button type="button" id="m">-</button><input id="q" type="number" name="quantity" value="1"><button type="button" id="p">+</button><p>Add to cart <b id="price">$175.00</b></p>
 <script>var q=document.getElementById('q'),w=function(){document.getElementById('price').textContent='$'+(175*q.value).toFixed(2)};q.addEventListener('change',w);

@@ -1,0 +1,20 @@
+// Finder accuracy: audit each labelled case as if its page had no link, compare the site found with the known address.
+import fs from 'node:fs';
+import { launch } from './lib.mjs';
+import { auditProject } from './portfolio-audit.mjs';
+const labels = JSON.parse(fs.readFileSync('/mnt/project-files/outreach/portfolio-audit-eval/labels.json'));
+const known = {};
+for (const f of ['/tmp/eval1/results.json', '/tmp/eval2/results.json']) for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(f)))) if (v.liveUrl) known[k] = v.liveUrl;
+const h = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const todo = labels.map((l) => ({ ...l, truth: l.live || known[l.id] })).filter((l) => l.truth);
+const pick = [...todo.filter((l) => l.live), ...todo.filter((l) => !l.live)].slice(0, +process.argv[2] || 40);
+const browser = await launch(); const out = []; const cost = { ai: 0 };
+await Promise.all([0, 1, 2].map(async () => { while (pick.length) { const l = pick.shift();
+  const r = await auditProject(browser, { href: l.case, ignoreLink: true }, cost, null, 0).catch((e) => ({ err: e.message, decision: {} }));
+  const row = { id: l.id, label: l.label, truth: h(l.truth), found: r.liveUrl ? h(r.liveUrl) : r.maybeUrl ? h(r.maybeUrl) : null, used: !!r.liveUrl, how: r.found?.how || null, cat: r.decision.category, err: r.err };
+  row.result = !row.found ? 'none' : row.found === row.truth || row.found.endsWith('.' + row.truth) || row.truth.endsWith('.' + row.found) ? 'right' : 'WRONG';
+  out.push(row); console.error(JSON.stringify(row)); } }));
+await browser.close();
+const c = (k) => out.filter((r) => r.result === k).length;
+console.log(JSON.stringify({ n: out.length, right: c('right'), wrong: c('WRONG'), none: c('none'), cost: +cost.ai.toFixed(2) }));
+fs.writeFileSync('/tmp/find-eval.json', JSON.stringify(out, null, 1));

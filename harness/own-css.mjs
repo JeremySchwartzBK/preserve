@@ -234,7 +234,7 @@ export async function splitBack(file, layout, report, { final = false } = {}) {
   const browser = await launch();
   try {
     const ctx = await browser.newContext({ ...PROFILES[layout].context });
-    await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
+    await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; window.__pvReads = true; });
     await wholeVarUrls(ctx);
     const page = await ctx.newPage();
     await page.goto(`http://127.0.0.1:${srv.address().port}/${path.basename(file)}`, { waitUntil: 'load', timeout: 60000 });
@@ -402,7 +402,12 @@ async function layoutCss(base, stage, layout, report) {
   const els = elements($m);
   els.forEach((el, i) => $m(el).attr('data-pz', String(i)));
   const marked = path.join(stage, `.oc-${layout}.html`);
-  fs.writeFileSync(marked, $m.html());
+  // A picture's address held in a custom property on a part and used by a rule in a stylesheet FILE is looked up from
+  // the file's folder: read so, our own rule named a picture that is not there (a/a/x.jpg), and Steeltown's colour chips
+  // with a small picture were blank (Shopify working set, 2026-12-29). Written whole while the looks are read, as in the
+  // two photos (shots). Other platforms. PRESERVE_OFF=ownCssVarUrlsRead
+  const whole = (h) => (otherPlatform() && !ruleOff('ownCssVarUrlsRead') ? h.replace(/(--[\w-]+\s*:\s*url\((?:'|&quot;|&#39;)?)(a\/[^)'&\s]+)/g, (m, x, u) => `${x}${base}/${u}`) : h);
+  fs.writeFileSync(marked, whole($m.html()));
 
   const browser = await launch();
   const t0 = Date.now();
@@ -411,7 +416,7 @@ async function layoutCss(base, stage, layout, report) {
     // Our slideshow script holds still (no autoplay) while states are recorded.
     // Our liquid-image stand-in off: it hides the picture under its drawing, and that hiding would be written into the
     // copy's own styles (Xanadu's orbit logo went blank, 58-site re-run 2026-11-28).
-    await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; });
+    await ctx.addInitScript(() => { window.__pvStill = true; window.__pvNoLiquid = true; window.__pvReads = true; });
     await wholeVarUrls(ctx);
     // The owner's kept code runs in this page as it does in the copy. Code that moves a class name along every few
     // seconds (a headline whose last word changes) did so while the looks were being read: the look at rest was read
@@ -439,13 +444,31 @@ async function layoutCss(base, stage, layout, report) {
       const cn = Node.prototype.cloneNode; Node.prototype.cloneNode = function (...a) { return strip(cn.apply(this, a)); };
       const im = Document.prototype.importNode; Document.prototype.importNode = function (...a) { return strip(im.apply(this, a)); };
     });
+    // No pointer in here: an older Chromium (141, the runner's) takes it to rest at the page's top left corner, where it
+    // opened a menu whose word stands there while we measured, so opening it changed nothing and its look was left out
+    // (test-own-css-act-var on GitHub, 2026-12-29). Nothing in this step moves a pointer. PRESERVE_OFF=noPointerHere
+    if (otherPlatform() && !ruleOff('noPointerHere')) await ctx.addInitScript(() => {
+      for (const n of ['mouseenter', 'mouseover', 'mousemove', 'mouseleave', 'mouseout', 'pointerenter', 'pointerover', 'pointermove', 'pointerleave', 'pointerout']) window.addEventListener(n, (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }, true);
+    });
     const page = await ctx.newPage();
     await page.goto(`${base}/.oc-${layout}.html`, { waitUntil: 'load', timeout: 60000 });
+    if (process.env.PV_TEST_CORNER) await page.mouse.move(1, 1); // (that older browser's pointer, for the test)
+    if (otherPlatform() && !ruleOff('noPointerHere')) await page.mouse.move(-10, -10).catch(() => {});
     await stayPut(page);
     if (!ruleOff('holdRealSwipers')) await page.evaluate(HOLD_REAL_SWIPERS).catch(() => {});
     const swipersBack = async () => { if (ruleOff('realSwiperPlace')) return; if (await page.evaluate(REAL_SWIPERS_BACK).catch(() => 0)) await sleep(60); };
     await swipersBack();
     await page.evaluate(() => document.fonts.ready);
+    // A picture the page shows only in another state (a second logo that a pinned top bar changes to) is still to come
+    // when that state is put on and measured, so it stood at the size its width and height attributes give: Lobie's bar
+    // measured 206 px high for 64, the page's own measured --header-height followed, and the first slideshow jumped up
+    // by the difference at the first scroll (Shopify working set, 2026-12-28). Every picture is fetched first, then the
+    // attribute goes back, since a stylesheet can name it. Other platforms. PRESERVE_OFF=stateImagesFirst
+    if (otherPlatform() && !ruleOff('stateImagesFirst')) await page.evaluate(() => {
+      const lazy = [...document.images].filter((i) => i.getAttribute('loading') === 'lazy' && !i.complete);
+      const come = lazy.map((i) => new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); i.loading = 'eager'; }));
+      return Promise.race([new Promise((r) => setTimeout(r, 10000)), Promise.all(come)]).then(() => { for (const i of lazy) i.setAttribute('loading', 'lazy'); });
+    }).catch(() => {});
     await sleep(500);
     const W = PROFILES[layout].context.viewport.width, H = PROFILES[layout].context.viewport.height;
     // At rest: every entrance animation finished (our motion script plays them from the "not yet shown" state).
@@ -457,6 +480,8 @@ async function layoutCss(base, stage, layout, report) {
     // PRESERVE_OFF=sidesOverLogical (see cascade in the engine)
     if (otherPlatform() && !ruleOff('sidesOverLogical')) await page.evaluate(() => { window.__ocSidesOver = true; });
     if (otherPlatform() && !ruleOff('hoverChangedOnly')) await page.evaluate(() => { window.__ocHoverChanged = true; });
+    // PRESERVE_OFF=hoverIndex (see hoverIndex in the engine)
+    if (otherPlatform() && !ruleOff('hoverIndex')) await page.evaluate(() => { window.__ocHoverIndex = true; });
     // PRESERVE_OFF=spriteVars (see spriteParts in the engine)
     if (otherPlatform() && !ruleOff('spriteVars')) await page.evaluate(() => { window.__ocSpriteVars = true; });
     await page.addScriptTag({ content: ENGINE });
@@ -567,6 +592,7 @@ async function layoutCss(base, stage, layout, report) {
     const unique = new Set();
     const stateRules = [], dropActs = new Set(), actTall = {};
     const startObs = () => page.evaluate((ign) => {
+      window.__pvHeldVars = null;
       window.__mut = new Map();
       window.__mo = new MutationObserver((ms) => { for (const m of ms) { const e = m.target; if (!e.hasAttribute || !e.hasAttribute('data-pz') || ign.includes(m.attributeName.toLowerCase())) continue; const k = e.getAttribute('data-pz'); const o = window.__mut.get(k) || {}; if (!(m.attributeName in o)) o[m.attributeName] = m.oldValue; window.__mut.set(k, o); } });
       window.__mo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true });
@@ -586,7 +612,9 @@ async function layoutCss(base, stage, layout, report) {
     };
     // Rules for one state: each changed element gets the declarations it has in that state, keyed on the nearest
     // element whose attributes changed (itself, an ancestor, or a preceding sibling of either).
-    let actLog = null;
+    // A level's rules stand over those of the menu it opens inside, whichever of their marks is the longer.
+    const levelSel = (deep) => (E, ch) => `.u${E}`.repeat(3 * deep) + stateSel0(E, ch);
+    let actLog = null, levLog = null;
     function addState(name, d, changed, prefix = '', stateSel = stateSel0) {
       let n = 0, orphan = 0;
       for (const i in d) {
@@ -617,7 +645,7 @@ async function layoutCss(base, stage, layout, report) {
         }
         if (!sel) { orphan++; (report.orphanSamples ||= []).length < 6 && report.orphanSamples.push(`${name}: ${i} ${d[i][''] ? ser(d[i]['']).slice(0, 120) : Object.keys(d[i]).join(',')}`); continue; }
         unique.add(+i);
-        for (const ps in d[i]) { if (actLog && mark !== null) actLog.push({ at: stateRules.length, act: actLog.n, i, ps, mark, text: ser(d[i][ps]) }); stateRules.push(`${prefix}${sel}${ps}{${ser(d[i][ps])}}`); n++; }
+        for (const ps in d[i]) { if (actLog && actLog.n !== null && mark !== null) actLog.push({ at: stateRules.length, act: actLog.n, i, ps, mark, text: ser(d[i][ps]) }); if (levLog?.lv && mark !== null) levLog.push({ at: stateRules.length, ...levLog.lv, i, ps, mark, text: ser(d[i][ps]) }); stateRules.push(`${prefix}${sel}${ps}{${ser(d[i][ps])}}`); n++; }
       }
       report.states[name] = { changed: Object.keys(changed).length, rules: n, orphans: orphan };
     }
@@ -686,6 +714,34 @@ async function layoutCss(base, stage, layout, report) {
       await page.evaluate(() => document.querySelector('header.header,#header').classList.add('shrink'));
       const ch = await endObs(); addState('header-scrolled', diffAll(rest, await capture()), ch); await revert(ch);
     }
+    // A height the copy keeps measured in a style variable (build.mjs MEASURED_VARS_SCRIPT) can be worked out again
+    // while a step is being looked at, for a reason that has nothing to do with the step (the header it measures
+    // changes size as a font or a class settles). What follows from it was then written as part of the step's look:
+    // Aruwant's page starts under its header, margin -104px, and one step of its slideshow said -83.7px, the step its
+    // phone page opens on, so everything sat 20 px too low (Shopify working set, 2026-12-26). While steps are read the
+    // variables keep the values the page at rest was read with; not where the measured part holds the slideshow or
+    // sits in it, whose steps can change it. The looks a page takes further down (scrollSpy below, no gi) are read here
+    // with the page at its top, where the copy measures again; scrolled down it does not, so all are held: Aruwant's
+    // page moved 43 px once its top bar had shrunk. Other platforms. PRESERVE_OFF=stepVarsHeld
+    const holdVars = async (gi, waitOnly = false) => { if (!otherPlatform() || !Object.keys(restVars).length) return;
+      // Two frames first: the copy measures again a frame after a part changes size, and a value written after ours
+      // would stand in the reading.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
+      if (waitOnly || ruleOff('stepVarsHeld')) return;
+      // (And the copy's measuring leaves a held value alone until the next state is tried: a header gliding to its other
+      // height is measured again at every frame, and 75.03 px of 104 was written for one slide of Aruwant's hero; its
+      // phone page dropped 29 px each time that slide came round, 2026-12-28. PRESERVE_OFF=heldVarsKept)
+      const n = await page.evaluate(([gi, vars, keep]) => { let L; try { L = JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []; } catch { return 0; }
+        const g = gi == null ? null : document.querySelectorAll('[data-pv-gal]')[gi]; let n = 0;
+        for (const b of L) { if (b.t !== 'e' || !(b.n in vars)) continue;
+          if (g && b.ids.some((id) => { const e = document.querySelector(`[data-pv-mv="${id}"]`); return e && (e.contains(g) || g.contains(e)); })) continue;
+          const t = b.o === 'b' ? document.body : document.documentElement;
+          if (keep) (window.__pvHeldVars ||= {})[b.n] = 1;
+          if (t.style.getPropertyValue(b.n) !== vars[b.n]) { t.style.setProperty(b.n, vars[b.n]); n++; } }
+        return n; }, [gi, restVars, !ruleOff('heldVarsKept')]);
+      if (n) report.stepVarsHeld = (report.stepVarsHeld || 0) + n; };
+    // (The looks of a pinned top bar, just below, are such looks too: PRESERVE_OFF=pinnedVarsHeld.)
+    const holdPinned = () => holdVars(null, ruleOff('pinnedVarsHeld'));
     // A header switched by a class name once the page scrolls (capture.mjs headerScroll): its scrolled look, every
     // marked class on.
     if (await page.evaluate(() => !!document.querySelector('[data-pv-hscroll]'))) {
@@ -695,7 +751,7 @@ async function layoutCss(base, stage, layout, report) {
         // rules asked for a class nothing ever gets, and B2B Lifelikes' top bar went away with the page; Shopify, 2026-12-27.)
         else if (c[0] === '~') { const k = c.indexOf('='), q = c.slice(1, k); (window.__hsWas ||= []).push([e, q, e.style.getPropertyValue(q)]); e.style.setProperty(q, c.slice(k + 1)); }
         else e.classList.add(c); } } catch {} }));
-      const ch = await endObs(); addState('header-scroll-class', diffAll(rest, await capture()), ch); await revert(ch);
+      const ch = await endObs(); await holdPinned(); addState('header-scroll-class', diffAll(rest, await capture()), ch); await revert(ch);
       await page.evaluate(() => { for (const [e, q, v] of (window.__hsWas || []).reverse()) if (v) e.style.setProperty(q, v); else e.style.removeProperty(q); window.__hsWas = null; });
     }
 
@@ -704,7 +760,7 @@ async function layoutCss(base, stage, layout, report) {
     if (await page.evaluate(`(${heldBars})().length`)) {
       await startObs();
       await page.evaluate(`(${heldBars})().forEach(([e, h]) => { e.classList.remove(...(h.off || [])); e.classList.add(...(h.on || [])); })`);
-      const ch = await endObs(); addState('header-held-class', diffAll(rest, await capture()), ch); await revert(ch);
+      const ch = await endObs(); await holdPinned(); addState('header-held-class', diffAll(rest, await capture()), ch); await revert(ch);
     }
 
     // Galleries, carousels and slideshows: our player (build.mjs GALLERY_SCRIPT) replays the steps the capture recorded by
@@ -721,28 +777,6 @@ async function layoutCss(base, stage, layout, report) {
       s.forEach((st, i) => { const k = sig(st); if (i && !seen.has(k)) { seen.add(k); list.push(i); } });
       return list.slice(0, 40);
     }));
-    // A height the copy keeps measured in a style variable (build.mjs MEASURED_VARS_SCRIPT) can be worked out again
-    // while a step is being looked at, for a reason that has nothing to do with the step (the header it measures
-    // changes size as a font or a class settles). What follows from it was then written as part of the step's look:
-    // Aruwant's page starts under its header, margin -104px, and one step of its slideshow said -83.7px, the step its
-    // phone page opens on, so everything sat 20 px too low (Shopify working set, 2026-12-26). While steps are read the
-    // variables keep the values the page at rest was read with; not where the measured part holds the slideshow or
-    // sits in it, whose steps can change it. The looks a page takes further down (scrollSpy below, no gi) are read here
-    // with the page at its top, where the copy measures again; scrolled down it does not, so all are held: Aruwant's
-    // page moved 43 px once its top bar had shrunk. Other platforms. PRESERVE_OFF=stepVarsHeld
-    const holdVars = async (gi) => { if (!otherPlatform() || !Object.keys(restVars).length) return;
-      // Two frames first: the copy measures again a frame after a part changes size, and a value written after ours
-      // would stand in the reading.
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
-      if (ruleOff('stepVarsHeld')) return;
-      const n = await page.evaluate(([gi, vars]) => { let L; try { L = JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []; } catch { return 0; }
-        const g = gi == null ? null : document.querySelectorAll('[data-pv-gal]')[gi]; let n = 0;
-        for (const b of L) { if (b.t !== 'e' || !(b.n in vars)) continue;
-          if (g && b.ids.some((id) => { const e = document.querySelector(`[data-pv-mv="${id}"]`); return e && (e.contains(g) || g.contains(e)); })) continue;
-          const t = b.o === 'b' ? document.body : document.documentElement;
-          if (t.style.getPropertyValue(b.n) !== vars[b.n]) { t.style.setProperty(b.n, vars[b.n]); n++; } }
-        return n; }, [gi, restVars]);
-      if (n) report.stepVarsHeld = (report.stepVarsHeld || 0) + n; };
     const show = (gi, i) => page.evaluate(([gi, i]) => document.querySelectorAll('[data-pv-gal]')[gi].__pvShow(i), [gi, i]);
     const toks = (c) => new Set((c || '').split(/\s+/).filter(Boolean));
     // Going back to the opening look is watched too, and undone with the step: the player's opening look can differ
@@ -814,11 +848,20 @@ async function layoutCss(base, stage, layout, report) {
     const nActs = await page.evaluate(() => (window.__pvAct ? window.__pvActN : 0));
     dropActs.clear(); for (const k in actTall) delete actTall[k];
     if (nActs) {
-      let rules = 0, shown = 0; const actCh = {};
+      let rules = 0, shown = 0, actCdp = null; const actCh = {};
       if (otherPlatform() && !ruleOff('actsOwnMark')) actLog = [];
+      if (otherPlatform() && !ruleOff('levelsOwnMark')) levLog = [];
+      const levCh = {};
+      const levelDecls = {}; // what each opened state sets, and its parts with no mark but one an inner level takes
       for (let i = 0; i < nActs; i++) {
+        // A level inside an opened menu (menu-levels.mjs) is drawn with what it opens inside open, and told from that.
+        const over = await page.evaluate((i) => { const D = JSON.parse(document.getElementById('preserve-acts-data').textContent), l = []; for (let d = D[i]; d && d.k === 'n';) { const j = D.findIndex((x) => x.id === d.in); if (j < 0) break; l.unshift(j); d = D[j]; } return l; }, i);
+        if (over.some((j) => dropActs.has(j))) { dropActs.add(i); continue; }
+        let from = rest;
+        if (over.length) { await startObs(); for (const j of over) await page.evaluate((j) => window.__pvAct(j, 1), j); await sleep(60); from = await capture(); }
+        const overCh = over.length ? await endObs() : null;
         await startObs(); await page.evaluate((i) => window.__pvAct(i, 1), i); await sleep(60);
-        const ch = await endObs();
+        const ch = await endObs(), asked = { ...ch };
         // Inline style the plugin changed is put back by our script itself (no rule needed): those elements' own
         // differences are left out unless one of their attributes changed too.
         const inl = await page.evaluate((i) => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} };
@@ -826,7 +869,7 @@ async function layoutCss(base, stage, layout, report) {
           // rules hold the looks that read them as plain values, so without a rule of its own the part keeps its look
           // at rest (route.com's menu panel, added by the hover and sized by two such properties, opened 0 by 0).
           return Object.keys(d.ch).filter((id) => d.ch[id].s && Object.keys(d.ch[id].s).some((n) => n.indexOf('--') !== 0)).map((id) => document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz')).filter(Boolean); }, i);
-        const dd = diffAll(rest, await capture());
+        const dd = diffAll(from, await capture());
         // Only what the script writes is left out, not everything else that the state does to the part: Bezier Games'
         // menu gives the page's box a min-height inline while the class on <html> slides the box aside, the slide was
         // dropped with it, and the menu opened behind the page (Shopify, 2026-12-27). Other platforms.
@@ -836,6 +879,46 @@ async function layoutCss(base, stage, layout, report) {
         for (const k of inl) if (!ch[k] && dd[k]) { if (!wrote?.[k]) { delete dd[k]; continue; }
           for (const ps in dd[k]) { dd[k][ps] = dd[k][ps].filter(([pk]) => !wrote[k].some((n) => pk === n || pk.startsWith(n + '-') || n.startsWith(pk + '-'))); if (!dd[k][ps].length) delete dd[k][ps]; }
           if (!Object.keys(dd[k]).length) delete dd[k]; }
+        // A menu that takes the pointer only while its header is pointed at ("header:hover details[open] .menu
+        // {pointer-events:auto}") is drawn here with the pointer nowhere, and was written as letting it through: Sharge's
+        // six menus opened, and nothing in them could be pointed at or pressed (Shopify, 2026-12-28). For a state a hover
+        // opens, whether its parts take the pointer is read with that part pointed at. Other platforms. PRESERVE_OFF=menuTakesPointer
+        if (otherPlatform() && !ruleOff('menuTakesPointer')) {
+          const took = () => page.evaluate((i) => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} }, out = {};
+            for (const id in d.ch) { const e = document.querySelector(`[data-pv-at="${id}"]`), k = e && e.getAttribute('data-pz'); if (k) out[k] = getComputedStyle(e).pointerEvents; } return out; }, i).catch(() => ({}));
+          const before = await took(), shut = Object.keys(before).filter((k) => before[k] === 'none');
+          const by = shut.length ? await page.evaluate((i) => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || {}; return d.k === 'h' ? (d.t || [])[0] : null; }, i) : null;
+          if (by != null) {
+            // (The part and every box around it: a forced :hover holds for the one node only.)
+            const chain = await page.evaluate((by) => { const l = []; for (let e = document.querySelector(`[data-pv-at="${by}"]`); e; e = e.parentElement) { const k = e.getAttribute('data-pz'); if (k) l.push(k); } return l; }, by);
+            actCdp ||= await ctx.newCDPSession(page); await actCdp.send('DOM.enable'); await actCdp.send('CSS.enable');
+            const { root } = await actCdp.send('DOM.getDocument', { depth: 0 }), ids = [];
+            for (const k of chain) { const { nodeId } = await actCdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `[data-pz="${k}"]` }); if (nodeId) ids.push(nodeId); }
+            if (ids.length) {
+              for (const nodeId of ids) await actCdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
+              const after = await took();
+              // (Where the browser's own forcing says nothing, the page's rules do: one that sets pointer-events, asks for
+              // the pointer on a box around the menu's opener, and fits the part but for that.)
+              const still = shut.filter((k) => !after[k] || after[k] === 'none'), said = still.length ? await page.evaluate(([ks, chain]) => {
+                const at = (k) => document.querySelector(`[data-pz="${k}"]`), boxes = chain.map(at).filter(Boolean), out = {};
+                const fits = (e, q) => { try { return e.matches(q); } catch { return false; } };
+                const walk = (rules) => { for (const r of rules) {
+                  if (r.media && !matchMedia(r.media.mediaText).matches) continue;
+                  const v = r.selectorText && r.style?.pointerEvents;
+                  if (v && v !== 'none') for (const q of r.selectorText.split(/,(?![^(]*\))/)) { const at = q.indexOf(':hover'); if (at < 0) continue;
+                    const by = q.slice(0, at).trim(), whole = q.replace(/(^|[\s>+~]):hover/g, '$1*').replace(/:hover/g, '');
+                    if (!boxes.some((b) => fits(b, !by || /[\s>+~]$/.test(q.slice(0, at)) ? by + ' *' : by))) continue;
+                    for (const k of ks) { const e = document.querySelector(`[data-pz="${k}"]`); if (e && fits(e, whole.trim())) out[k] = v; } }
+                  if (r.cssRules) walk(r.cssRules); } };
+                for (const sh of document.styleSheets) { try { walk(sh.cssRules); } catch {} }
+                return out; }, [still, chain]).catch(() => ({})) : {};
+              const R = report.menuTakes ||= { shut: 0, forced: 0, said: 0 }; R.shut += shut.length; R.forced += shut.length - still.length; R.said += Object.keys(said).length;
+              Object.assign(after, said);
+              for (const nodeId of ids) await actCdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+              for (const k of shut) if (after[k] && after[k] !== 'none') { const l = ((dd[k] ||= {})[''] ||= []).filter(([n]) => n !== 'pointer-events'); l.push(['pointer-events', after[k]]); dd[k][''] = l; }
+            }
+          }
+        }
         // A value the plugin hands the part through a custom property it writes on it (a menu panel as tall as the
         // menu showing: "--radix-navigation-menu-viewport-height: 530px") is written as that property, not as the
         // number: three menus sharing one panel each left a rule under the same state with their own height, the
@@ -849,14 +932,18 @@ async function layoutCss(base, stage, layout, report) {
         // A menu "as tall as the window less the header's foot" keeps that by its setting (build.mjs actsWindowTall), but
         // the foot was measured while an announcement bar we leave out stood over the header, and the menu ended short
         // of the window's by the bar's height, the page showing under it. Where it ends short by just what a setting
-        // written with it is too large by, it reaches the foot. Other platforms. PRESERVE_OFF=actsWindowTall
+        // written with it is too large by, it reaches the foot. A theme that reckons the window's height itself
+        // ("var(--vh) * 100 - var(--header-bottom-position)", Tote Label, 2026-12-28) leaves a sum of
+        // numbers ("8.44px * 100 - 106px"): its first part is this window, so it is written as any window's. Other platforms. PRESERVE_OFF=actsWindowTall
         if (otherPlatform() && !ruleOff('actsWindowTall')) {
-          const TALL = /^calc\(100dvh - \(?([\d.]+)px\)?\)$/, cand = Object.keys(dd).flatMap((k) => (dd[k][''] || []).filter(([pk, pv]) => pk === 'height' && TALL.test(pv)).map(([, pv]) => [k, +TALL.exec(pv)[1]]));
+          const TALL = /^calc\(100dvh - \(?([\d.]+)px\)?\)$/, OWN = /^calc\(\(?(?:([\d.]+)px ?\* ?100|100 ?\* ?([\d.]+)px|([\d.]+)px)\)? - \(?([\d.]+)px\)?\)$/;
+          const lessThan = ([pk, pv]) => (pk !== 'height' ? null : TALL.test(pv) ? +TALL.exec(pv)[1] : ((m) => (m && Math.abs((m[1] ?? m[2] ? 100 * (m[1] ?? m[2]) : +m[3]) - H) <= 1 ? +m[4] : null))(OWN.exec(pv)));
+          const cand = Object.keys(dd).flatMap((k) => (dd[k][''] || []).filter((x) => lessThan(x) !== null).map((x) => [k, lessThan(x), !TALL.test(x[1])]));
           const less = cand.length ? await page.evaluate(([i, cand]) => {
             const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} }, out = {};
             const px = Object.values(d.ch).flatMap((c) => Object.entries(c.s || {})).filter(([n, v]) => n.startsWith('--') && /^[\d.]+px$/.test(String(v[1]).trim())).map(([, v]) => parseFloat(v[1]));
-            for (const [k, was] of cand) { const e = document.querySelector(`[data-pz="${k}"]`); if (!e) continue; const top = e.getBoundingClientRect().top + scrollY, gap = was - top;
-              if (gap > 1 && gap <= 160 && px.some((x) => Math.abs(x - was) <= 2)) out[k] = Math.round(100 * top) / 100; }
+            for (const [k, was, own] of cand) { const e = document.querySelector(`[data-pz="${k}"]`); if (!e) continue; const top = e.getBoundingClientRect().top + scrollY, gap = was - top;
+              if (gap > (own ? -1 : 1) && gap <= 160 && (gap <= 1 || px.some((x) => Math.abs(x - was) <= 2))) out[k] = Math.round(100 * top) / 100; }
             return out; }, [i, cand]).catch(() => ({})) : {};
           // The same written straight onto the menu as a number ("max-height: 743px", the window less the header's foot):
           // the script puts it back as it was on the phone recorded. Where that number is all that keeps a wide pinned
@@ -871,29 +958,102 @@ async function layoutCss(base, stage, layout, report) {
               if (gap > 1) { if (n === 'height') continue; const was = e.style.maxHeight; e.style.setProperty('max-height', 'none', 'important'); const free = e.getBoundingClientRect().height; e.style.setProperty('max-height', was); if (free < H - b.top - 1) continue; }
               (out[id] ||= {})[n] = b.top > 0.5 ? `calc(100dvh - ${Math.round(100 * b.top) / 100}px)` : '100dvh';
             }
+            // And a setting a sealed part's own piece is measured by ("100dvh - var(--menu-offset-top)", Mackage), taken
+            // while the announcement bar stood over the header: where the piece ends short by just that, the setting is the piece's top.
+            for (const id in d.ch) { const e = document.querySelector(`[data-pv-at="${id}"]`); if (!e || !e.shadowRoot) continue;
+              for (const n in d.ch[id].s || {}) { const m = n.startsWith('--') && /^([\d.]+)px$/.exec(String(d.ch[id].s[n][1] || '').trim()); if (!m) continue;
+                for (const x of e.shadowRoot.querySelectorAll('*')) { const b = x.getBoundingClientRect(), gap = +m[1] - b.top; if (b.height > H * 0.5 && Math.abs(b.height - (H - +m[1])) <= 1.5 && gap > 1 && gap <= 160 && b.top >= -1) { (out[id] ||= {})[n] = `${Math.round(100 * Math.max(0, b.top)) / 100}px`; break; } } } }
             return out; }, i).catch(() => ({}));
           if (Object.keys(own).length) actTall[i] = own;
-          for (const k in less) dd[k][''] = dd[k][''].map(([pk, pv, im]) => (pk === 'height' && TALL.test(pv) ? [pk, `calc(100dvh - ${less[k]}px)`, im] : [pk, pv, im]));
+          for (const k in less) dd[k][''] = dd[k][''].map(([pk, pv, im]) => (lessThan([pk, pv]) !== null ? [pk, `calc(100dvh - ${less[k]}px)`, im] : [pk, pv, im]));
         }
+        // And the parts inside it that read the same property: Cranks and Coffee's header carries the open menu's height
+        // and each menu in it is cut to that ("clip-path: rect(0 100% var(--submenu-height) 0)"), so every menu opened
+        // cut at the last one's height (Shopify, 2026-12-28). Told from a part that only happens to have that number
+        // by writing another on the property and reading again. (After the menus as tall as the window, which are told by
+        // their numbers.) Other platforms. PRESERVE_OFF=actVarsInside
+        if (otherPlatform() && !ruleOff('actVarsInside')) for (const k in cv) for (const val in cv[k]) {
+          const name = cv[k][val]; if (!name) continue;
+          const has = new RegExp(`(^|[\\s,(])${val.replace(/[.\-]/g, '\\$&')}(?=$|[\\s,)])`, 'g'), cand = [];
+          for (const j in dd) if (j !== k) for (const ps in dd[j]) for (const [pk, pv] of dd[j][ps]) if (typeof pv === 'string' && cand.length < 600 && (pv.match(has) || []).length === 1) cand.push([j, ps, pk]);
+          if (!cand.length) continue;
+          const reads = await page.evaluate(([k, name, val, cand]) => {
+            const part = document.querySelector(`[data-pz="${k}"]`); if (!part) return [];
+            const still = document.createElement('style'); still.textContent = '*,*::before,*::after{transition:none!important}'; document.head.append(still);
+            const look = () => cand.map(([j, ps, pk]) => { const e = part.querySelector(`[data-pz="${j}"]`); return e ? getComputedStyle(e, ps || null).getPropertyValue(pk) : null; });
+            const was = [part.style.getPropertyValue(name), part.style.getPropertyPriority(name)], u = /[a-z%]+$/.exec(val)[0], other = `${Math.round((parseFloat(val) * 0.5 + 3) * 100) / 100}${u}`;
+            const a = look(); part.style.setProperty(name, other); const b = look(); part.style.setProperty(name, ...was); still.remove();
+            return cand.map((_, n) => a[n] !== null && a[n] !== b[n]);
+          }, [k, name, val, cand]).catch(() => []);
+          cand.forEach(([j, ps, pk], n) => { if (reads[n]) dd[j][ps] = dd[j][ps].map((x) => (x[0] === pk ? [pk, x[1].replace(has, `$1var(${name})`), x[2]] : x)); });
+        }
+        // A level can take away or change a mark the menu it opens inside had put on (Augustink's menu carries
+        // data-tab-index="-1" until one of its rows is pressed): asked for by the menu's own rules, those let go and the
+        // whole menu went as the level opened (Shopify working set, 2026-12-28). A mark that a level inside changes is
+        // not asked for, as long as another one is left to tell the open menu by. PRESERVE_OFF=levelMarks
+        if (!ruleOff('levelMarks')) {
+          const loose = await page.evaluate((i) => {
+            const D = JSON.parse(document.getElementById('preserve-acts-data').textContent), out = {}, ids = new Set([D[i].id]); if (!D[i].id) return out;
+            for (let n = -1; n !== ids.size;) { n = ids.size; for (const d of D) if (d.k === 'n' && ids.has(d.in)) ids.add(d.id); }
+            for (const d of D) if (d.k === 'n' && d !== D[i] && ids.has(d.id)) for (const id in d.ch) {
+              const pz = document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz'); if (!pz) continue;
+              const o = (out[pz] ||= { a: [], c: [] }); o.a.push(...Object.keys(d.ch[id].a || {})); if (d.ch[id].c) o.c.push(...d.ch[id].c[0], ...d.ch[id].c[1]);
+            }
+            return out;
+          }, i);
+          for (const k in loose) if (ch[k]) {
+            const less = {}, words = (v) => (v || '').split(/\s+/).filter((x) => x && !loose[k].c.includes(x)).join(' ');
+            for (const at in ch[k]) if (at === 'class') { const c = ch[k][at].map(words); if (c[0].split(' ').sort().join(' ') !== c[1].split(' ').sort().join(' ')) less[at] = c; } else if (!loose[k].a.includes(at)) less[at] = ch[k][at];
+            if (Object.keys(less).length) asked[k] = less; else (levelDecls[i] ||= { by: new Set(), dd: null }).by.add(+k);
+          }
+        }
+        // Nor a mark a level puts back as it stands with the whole menu shut: asked for alone, the level's look came on
+        // with the menu itself. Dorina's second list goes from current="true" to "false" as the third one opens, as it
+        // also is at rest, and the phone menu opened with its first list two places off to the left (Shopify working
+        // set, 2026-12-29). As long as another mark is left. PRESERVE_OFF=levelRestMarks
+        if (over.length && !ruleOff('levelRestMarks')) {
+          const rest = await page.evaluate((i) => {
+            const D = JSON.parse(document.getElementById('preserve-acts-data').textContent), out = {}, seen = new Set(); let d = D[i];
+            for (const id in d.ch) { const pz = document.querySelector(`[data-pv-at="${id}"]`)?.getAttribute('data-pz'); if (pz) out[pz] = { id }; }
+            for (; d.in && !seen.has(d.in); ) { seen.add(d.in); const up = D.find((x) => x.id === d.in); if (!up) break; d = up;
+              for (const pz in out) { const c = d.ch[out[pz].id]; if (c) for (const at in c.a || {}) (out[pz].a ||= {})[at] = c.a[at][0]; } }
+            return out;
+          }, i).catch(() => ({}));
+          const next = {};
+          for (const k in asked) { const r = rest[k]?.a || {}, less = {}; for (const at in asked[k]) if (at === 'class' || !(at in r) || r[at] !== asked[k][at][1]) less[at] = asked[k][at]; if (Object.keys(less).length) next[k] = less; }
+          if (Object.keys(next).length) { for (const k in asked) if (!next[k]) delete asked[k]; else asked[k] = next[k]; }
+        }
+        // Where that mark was the only one, the look it held is the inner level's to carry on: Dorina's second list, in
+        // which the third one stands, is drawn while its current="true" and went as the third one opened (Shopify
+        // working set, 2026-12-29). PRESERVE_OFF=levelCarries
+        if (over.length > 1 && !ruleOff('levelCarries')) for (const j of over) {
+          const o = levelDecls[j]; if (!o?.dd) continue; const by = [...o.by].filter((k) => ch[k]); if (!by.length) continue;
+          for (const e in o.dd) {
+            const t = T.get(+e); if (!t || !(t.up.some((x) => by.includes(x)) || t.sib.some((l) => l.some((x) => by.includes(x))))) continue;
+            for (const ps in o.dd[e]) { const to = ((dd[e] ||= {})[ps] ||= []), has = new Set(to.map((x) => x[0])); for (const x of o.dd[e][ps]) if (!has.has(x[0])) to.push([...x]); }
+          }
+        }
+        if (levelDecls[i]) levelDecls[i].dd = JSON.parse(JSON.stringify(dd));
         if (Object.keys(ch).length) {
-          const r0 = stateRules.length; if (actLog) actLog.n = i; addState(`act-${i}`, dd, ch);
+          const r0 = stateRules.length; if (actLog) actLog.n = over.length ? null : i; if (levLog) levLog.lv = over.length ? { act: i, over: over.join(), deep: over.length } : null; addState(`act-${i}`, dd, asked, '', over.length ? levelSel(over.length) : stateSel0);
           // A state our stylesheet can't draw is left out of the Preserve (the click or hover then does nothing, as
           // without the recorder) rather than shown half drawn.
-          if (report.states[`act-${i}`].orphans) { stateRules.length = r0; dropActs.add(i); if (actLog) while (actLog.length && actLog[actLog.length - 1].at >= r0) actLog.pop(); }
-          else { actCh[i] = ch; rules += report.states[`act-${i}`].rules; shown++; }
+          if (report.states[`act-${i}`].orphans) { stateRules.length = r0; dropActs.add(i); for (const l of [actLog, levLog]) if (l) while (l.length && l[l.length - 1].at >= r0) l.pop(); }
+          else { if (!over.length) actCh[i] = asked; else levCh[i] = { ch: asked, over: over.join() }; rules += report.states[`act-${i}`].rules; shown++; }
           delete report.states[`act-${i}`];
         }
         await page.evaluate((i) => window.__pvAct(i, 0), i); await revert(ch);
+        if (over.length) { for (const j of [...over].reverse()) await page.evaluate((j) => window.__pvAct(j, 0), j); await revert(overCh); }
       }
       // A mark two states share does not tell them apart. Tenn Travel's one panel serves its search bar, menu and cart:
       // search and menu both hide the search box ("hidden"), the nearest changed part to the panel, so the search
       // bar's place was keyed on that and the menu opened 30 px off (Shopify, 2026-12-27). Where another state sets the
       // same mark and the part looks different in it, the rule is keyed on a mark further up that the other does not
       // set, if there is one. Other platforms. PRESERVE_OFF=actsOwnMark
-      if (actLog) {
-        const names = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
-        const covers = (o, m) => !!o && Object.entries(m).every(([a, [ov, nv]]) => { if (!o[a]) return false; if (a !== 'class') return o[a][1] === nv;
+      const names = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
+      const covers = (o, m) => !!o && Object.entries(m).every(([a, [ov, nv]]) => { if (!o[a]) return false; if (a !== 'class') return o[a][1] === nv;
           const was = names(ov), now = names(nv), there = names(o[a][1]); return [...now].every((x) => was.has(x) || there.has(x)) && [...was].every((x) => now.has(x) || !there.has(x)); });
+      if (actLog) {
         const look = new Map(actLog.map((e) => [`${e.act}|${e.i}|${e.ps}`, e.text])), all = Object.keys(actCh); let n = 0;
         for (const e of actLog) {
           const mine = actCh[e.act], rivals = all.filter((j) => +j !== e.act && covers(actCh[j][e.mark], mine[e.mark]) && look.get(`${j}|${e.i}|${e.ps}`) !== e.text); if (!rivals.length) continue;
@@ -907,7 +1067,53 @@ async function layoutCss(base, stage, layout, report) {
         }
         if (n) report.actsOwnMark = n; actLog = null;
       }
+      // The same between the rows of one menu. Kidznbaby's list says that one of its rows is open ("ul-toggle") and the
+      // row says that it is the one ("mtoggle"): "the other rows are hidden", keyed on the list alone, hid the open one
+      // too, and every row opened an empty level (Shopify working set, 2026-12-29). The rule then also asks for a mark
+      // the other rows do not set, wherever it stands. PRESERVE_OFF=levelsOwnMark
+      if (levLog) {
+        const look = new Map(levLog.map((e) => [`${e.act}|${e.i}|${e.ps}`, e.text])), all = Object.keys(levCh); let n = 0; levLog.lv = null;
+        for (const e of levLog) {
+          const mine = levCh[e.act]?.ch; if (!mine?.[e.mark]) continue;
+          const rivals = all.filter((j) => +j !== e.act && levCh[j].over === e.over && covers(levCh[j].ch[e.mark], mine[e.mark]) && look.get(`${j}|${e.i}|${e.ps}`) !== e.text); if (!rivals.length) continue;
+          const t = T.get(+e.i); let best = null;
+          for (const x in mine) { const tx = T.get(+x); if (!tx || rivals.some((j) => covers(levCh[j].ch[x], mine[x]))) continue;
+            const ups = new Set(tx.up), k = t.up.findIndex((a) => ups.has(a)); if (k >= 0 && (!best || k < best.k)) best = { k, x: +x }; }
+          if (!best) continue;
+          const a = t.up[best.k], own = levelSel(e.deep)(best.x, mine[best.x]), tail = a === +e.i ? '' : ` .u${e.i}`;
+          stateRules[e.at] = `${a === best.x ? own : `.u${a}:has(${own})`}${tail}${e.ps}{${e.text}}`; unique.add(a); unique.add(best.x); n++;
+        }
+        if (n) report.levelsOwnMark = n; levLog = null;
+      }
       report.states.acts = { states: nActs, shown, rules, dropped: dropActs.size };
+    }
+
+    // Fold-out rows the browser itself opens (<details>), where no press of ours was kept for them: a row inside a menu
+    // that is shut, or one past the presses we record. Pressed in the copy such a row opened, and our stylesheet had
+    // only its shut look: the arrow of Guests on Earth's "Learn" stayed as it was, and MTR Studio's "Works" neither
+    // turned its arrow nor went bold (Shopify working set, 2026-12-28). All are shown open at once and what that does to
+    // the row itself is written on its "open"; of what it opens only what shows or hides it, never a size. Other
+    // platforms. PRESERVE_OFF=foldsOpen
+    if (otherPlatform() && !ruleOff('foldsOpen')) {
+      const folds = await page.evaluate(() => {
+        let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch {}
+        const ours = new Set(); for (const d of acts) for (const id in d.ch) if (d.ch[id].a && 'open' in d.ch[id].a) ours.add(id);
+        const out = {}; for (const e of document.querySelectorAll('details[data-pz]')) {
+          const s = e.querySelector(':scope > summary[data-pz]'); if (!s || e.open || e.hasAttribute('name') || ours.has(e.getAttribute('data-pv-at'))) continue;
+          out[e.getAttribute('data-pz')] = [s, ...s.querySelectorAll('[data-pz]')].map((x) => x.getAttribute('data-pz'));
+        } return out;
+      });
+      if (Object.keys(folds).length) {
+        const set = (on) => page.evaluate(([ks, on]) => { for (const k of ks) document.querySelector(`[data-pz="${k}"]`).toggleAttribute('open', on); }, [Object.keys(folds), on]);
+        await set(true); await sleep(60); const d = diffAll(rest, await capture()); await set(false);
+        const row = new Set(Object.values(folds).flat()), SHOWS = /^(opacity|visibility|transform|translate|scale|clip-path|pointer-events)$/, dd = {};
+        for (const i in d) {
+          if (folds[i] || row.has(i)) { dd[i] = d[i]; continue; }
+          if (!T.get(+i)?.up.some((a) => a !== +i && folds[a])) continue;
+          for (const ps in d[i]) { const l = d[i][ps].filter(([pk]) => SHOWS.test(pk)); if (l.length) (dd[i] ||= {})[ps] = l; }
+        }
+        addState('folds', dd, Object.fromEntries(Object.keys(folds).map((k) => [k, { open: [null, ''] }])));
+      }
     }
 
     // Class names the owner's own code switches (its scripts stay in the copy and keep doing it): each element that
@@ -915,11 +1121,18 @@ async function layoutCss(base, stage, layout, report) {
     // keyed on that class. Our stylesheet otherwise kept only the look at rest, so Breathpod's phone pictures and the
     // dots under them stayed on the first one while the owner's code moved "active" along (Jeremy's review, 2026-11-30).
     let realSwipers = [];
-    const ownerCls = await page.evaluate(() => {
+    const ownerCls = await page.evaluate((LATER) => {
       const s = new Set();
       for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/classList\s*\.\s*(?:add|remove|toggle)\(\s*['"]([\w-]+)['"]/g)) s.add(m[1]);
       // The same asked of jQuery (addClass('is-visible'), removeClass('in out')): names written out, one or several.
       for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/\.\s*(?:add|remove|toggle)Class\(\s*['"]([\w\s-]+)['"]/g)) for (const c of m[1].split(/\s+/)) if (c) s.add(c);
+      // A name the code keeps in a variable (var HOVER_CLASS = "card-on"; ... classList.add(HOVER_CLASS)): the cards an
+      // owner's script lights under the pointer went on being lit in the copy and looked no different (60-site test,
+      // 2026-12-29). PRESERVE_OFF=ownerNamesLater
+      if (LATER) for (const sc of document.querySelectorAll('script[data-pv-owner]')) for (const m of sc.textContent.matchAll(/(?:classList\s*\.\s*(?:add|remove|toggle)|\.\s*(?:add|remove|toggle)Class)\(\s*([A-Za-z_$][\w$]*)\s*[,)]/g)) {
+        const at = new RegExp('(?:^|[^\\w$.])' + m[1].replace(/\$/g, '\\$&') + '\\s*=\\s*[\'"]([\\w\\s-]+)[\'"]').exec(sc.textContent);
+        if (at) for (const c of at[1].split(/\s+/)) if (c) s.add(c);
+      }
       // A carousel the owner's kept code runs with the real Swiper (the element carries .swiper): Swiper moves its marks
       // along (the slide in view, the ones beside it, the dot that is lit) and sites style by them (Volatus's trips: the
       // slide in view full size and clear, the rest smaller and faded, the card's text shown only on the one in view).
@@ -929,12 +1142,29 @@ async function layoutCss(base, stage, layout, report) {
       const real = [...document.querySelectorAll('[data-pv-swiper]')].filter((e) => e.swiper);
       const sw = real.length ? ['swiper-slide-active', 'swiper-pagination-bullet-active', 'swiper-slide-next', 'swiper-slide-prev'].filter((c) => real.some((e) => (e.parentElement || e).querySelector('.' + c))) : [];
       return { cls: [...sw, ...[...s].filter((c) => !sw.includes(c)).slice(0, 12)], real: sw.length ? real.map((e) => e.getAttribute('data-pv-swiper')) : [] };
-    }).then((r) => { realSwipers = r.real; return r.cls; });
+    }, !ruleOff('ownerNamesLater')).then((r) => { realSwipers = r.real; return r.cls; });
     if (ownerCls.length) {
       let rules = 0, tried = 0;
       for (const C of ownerCls) {
-        const cand = await page.evaluate(([C, NO_PLAIN_KIND, TWINS_DEEP]) => {
+        const cand = await page.evaluate(([C, NO_PLAIN_KIND, TWINS_DEEP, LATER]) => {
           const out = new Set();
+          // A name nothing carries while the page rests (it comes with the pointer, or with a press): the parts the
+          // site's own stylesheets say it changes, found by those rules with the name taken out.
+          if (LATER && !document.querySelector('.' + CSS.escape(C))) {
+            const name = new RegExp('\\.' + C + '(?![\\w-])'), walk = (rs) => { for (const r of rs) {
+              if (r.cssRules && r.cssRules.length) walk(r.cssRules);
+              if (!r.selectorText || !name.test(r.selectorText)) continue;
+              for (const one of r.selectorText.split(/,(?![^(]*\))/)) {
+                const m = name.exec(one); if (!m) continue;
+                // (Up to the end of the part that would carry the name; what is inside it or after it is its doing.)
+                const rest = one.slice(m.index + m[0].length), end = rest.search(/[\s>+~]/), own = (one.slice(0, m.index) + (end < 0 ? rest : rest.slice(0, end))).replace(/::?(before|after|hover|focus(-\w+)?|active)\b/g, '').trim();
+                if (!own || /[\s>+~]$/.test(own) || /^(\*|html|body)$/i.test(own)) continue;
+                try { for (const e of document.querySelectorAll(own)) if (e.hasAttribute('data-pz') && e !== document.body) out.add(+e.getAttribute('data-pz')); } catch {}
+              }
+            } };
+            for (const sh of document.styleSheets) try { walk(sh.cssRules); } catch {}
+            return [...out].slice(0, 40);
+          }
           for (const e of document.querySelectorAll('.' + CSS.escape(C))) {
             if (!e.hasAttribute('data-pz')) continue; out.add(+e.getAttribute('data-pz'));
             const kind = [...e.classList].find((x) => x !== C && !/^(z|u)[0-9a-z]+$/.test(x));
@@ -980,7 +1210,7 @@ async function layoutCss(base, stage, layout, report) {
             }
           }
           return [...out].slice(0, 40);
-        }, [C, ruleOff('plainKind'), !ruleOff('ownerTwinsDeep')]);
+        }, [C, ruleOff('plainKind'), !ruleOff('ownerTwinsDeep'), !ruleOff('ownerNamesLater')]);
         for (const E of cand) {
           if (tried++ >= 120) break;
           await startObs(); await page.evaluate(([E, C]) => document.querySelector(`[data-pz="${E}"]`).classList.toggle(C), [E, C]); await sleep(60);
@@ -1113,7 +1343,12 @@ async function layoutCss(base, stage, layout, report) {
           await startObs();
           await page.evaluate(([pdir, way]) => [document.documentElement, document.body].forEach((e, i) => { const c = pdir[i]; if (!c) return; e.classList.remove(...c.u, ...c.d); e.classList.add(...c[way]); }), [pdir, way]);
           await sleep(60); const ch = await endObs();
-          if (Object.keys(ch).length) { const d = diffAll(from, await capture()); for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { unique.add(+i); stateRules.push(`:where(html${pre}[data-pv-pd="${way}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } } }
+          if (Object.keys(ch).length) { const d = diffAll(from, await capture());
+            // A bar that fades away whole on the way down lets presses through while it is away: the store's script says so
+            // on the part itself ("pointer-events: none"), which is no class of the root's, and the copy's unseen bar went on
+            // taking the taps meant for the page under it (Little Cup, 2026-12-28). Other platforms. PRESERVE_OFF=goneLetsThrough
+            if (otherPlatform() && !ruleOff('goneLetsThrough')) for (const i in d) { const l = d[i]['']; if (l && l.some(([k, v]) => k === 'opacity' && +v === 0) && !l.some(([k]) => k === 'pointer-events')) l.push(['pointer-events', 'none']); }
+            for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { unique.add(+i); stateRules.push(`:where(html${pre}[data-pv-pd="${way}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } } }
           await revert(ch);
         }
         await revert(base);
@@ -1275,7 +1510,7 @@ async function layoutCss(base, stage, layout, report) {
     // rules keyed on those marks are kept as written, since the new elements never get our classes. Strong Sites'
     // heading swaps a word each time its fade ends, and without the fade's rule it never ended (gap row 119, Dec 5).
     if (!ruleOff('ownerMarks')) {
-      const kept = await page.evaluate(() => {
+      const kept = await page.evaluate(([css, named]) => {
         const marks = new Set();
         for (const sc of document.querySelectorAll('script[data-pv-owner]')) {
           for (const m of sc.textContent.matchAll(/setAttribute\(\s*['"](data-[\w-]+)['"]/g)) marks.add(m[1]);
@@ -1286,15 +1521,29 @@ async function layoutCss(base, stage, layout, report) {
         if (!marks.size) return [];
         const re = new RegExp('\\[(' + [...marks].map((x) => x.replace(/[-]/g, '\\-')).join('|') + ')(?=[\\]=~|^$*\\s])');
         const out = [];
+        // The site's own named values are not kept in the copy, so a kept rule that uses one is written with what the
+        // name stands for on the part it reaches, its mark set or not. Tote Label's lit progress bar was
+        // "rgb(var(--color-foreground))" of nothing, so the first of three bars was not there (Shopify working set,
+        // 2026-12-28). A name the owner's code or a style attribute sets, or our own rules carry, stays a name. Other
+        // platforms only for now. PRESERVE_OFF=ownerMarkNames
+        const code = [...document.querySelectorAll('script[data-pv-owner]')].map((x) => x.textContent).join('\n');
+        const moves = (n) => code.includes(n) || css.includes(n + ':') || !!document.querySelector(`[style*="${n}"]`);
+        const mark = '\\[(?:' + [...marks].map((x) => x.replace(/[-]/g, '\\-')).join('|') + ')(?:[~|^$*]?=[^\\]]*)?\\]';
+        const reach = (sel) => { const bare = sel.replace(new RegExp(':not\\(\\s*' + mark + '\\s*\\)', 'g'), '').replace(new RegExp(mark, 'g'), '').replace(/::[\w-]+(\([^)]*\))?/g, ''); for (const q of [sel, bare]) { try { const e = document.querySelector(q); if (e) return e; } catch {} } return document.documentElement; };
+        const plain = (r) => {
+          let t = r.cssText; if (!/var\(/.test(t)) return t; const cs = getComputedStyle(reach(r.selectorText));
+          for (let k = 0; k < 6; k++) { const was = t; t = t.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (m, n, alt) => (moves(n) ? m : cs.getPropertyValue(n).trim() || (alt || '').trim() || m)); if (t === was) break; }
+          return t;
+        };
         const walk = (rs, wrap) => { for (const r of rs) {
           if (r.constructor.name === 'CSSMediaRule') { walk(r.cssRules, (t) => wrap(`@media ${r.media.mediaText}{${t}}`)); continue; }
           if (r.constructor.name === 'CSSSupportsRule') { walk(r.cssRules, (t) => wrap(`@supports ${r.conditionText}{${t}}`)); continue; }
           if (r.constructor.name !== 'CSSStyleRule' || !re.test(r.selectorText) || /url\(/.test(r.cssText)) continue;
-          out.push(wrap(r.cssText));
+          out.push(wrap(named ? plain(r) : r.cssText));
         } };
         for (const s of document.styleSheets) { let rs; try { rs = s.cssRules; } catch { continue; } walk(rs, (t) => t); }
         return out.slice(0, 200);
-      }).catch(() => []);
+      }, [css, otherPlatform() && !ruleOff('ownerMarkNames')]).catch(() => []);
       if (kept.length) css += kept.join('\n') + '\n';
       report.ownerMarkRules = kept.length;
     }

@@ -8,7 +8,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
 import { serve } from './gate.mjs';
-import { probeControls } from './controls.mjs';
+import { probeControls, compareControls } from './controls.mjs';
 const html = `<!doctype html><html><head><style>body{margin:0} section{padding:40px;display:flex;gap:20px} .card{width:300px;height:400px;background:#cde}
 .win{position:fixed;inset:60px;background:#fff;border:2px solid #000;z-index:9;display:none}.win.on{display:block}</style></head><body>
 <section data-section-id="s1">${[0, 1, 2].map((i) => `<div class="card"><button type="button" class="q" id="q${i}" style="margin-top:340px">${i ? 'Add to cart' : 'Quick look'}</button></div>`).join('')}</section>
@@ -28,6 +28,15 @@ try {
   };
   assert.equal(await notes(''), '111', 'the button that opens its window has answered, and so have the two that show the note');
   assert.equal(await notes('buyOpensWindow'), '011', 'rule off: the window did not count as an answer');
+  // The same window sealed inside an element with no box of its own (Mackage's product window, 2026-12-28).
+  const sealed = html.replace('<div class="win" id="w"><h2>', '<div id="w" class="host" style="display:contents"><h2>').replace("w.classList.toggle('on')", "w.shadowRoot.firstChild.classList.toggle('on')").replace("w.classList.remove('on')", "w.shadowRoot.firstChild.classList.remove('on')")
+    .replace("var w=document.getElementById('w');", "var w=document.getElementById('w');w.attachShadow({mode:'open'}).innerHTML='<div class=\"win\"><slot></slot></div><style>.win{position:fixed;inset:60px;background:#fff;z-index:9;display:none}.win.on{display:block}</style>';");
+  fs.writeFileSync(path.join(root, 'c', 'desktop.html'), sealed);
+  assert.equal(await notes(''), '111', 'a window sealed inside its element answers too');
+  // An arrow nobody can see on a phone, on either page, is not compared (no browser).
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const side = (opacity, gap) => ({ controls: { 'a|b|next|1': { kind: 'arrow', label: 'Next', reacted: 0.4, idle: 0, gap, style: { opacity } } } }), gaps = (o, prof) => compareControls(side(o, 0), side(o, 0.5), prof)['control-moves-differently'].length;
+  assert.deepEqual([gaps(0, 'mobile'), gaps(1, 'mobile'), gaps(0, 'desktop')], [0, 1, 1]);
   console.log('controls buy opens window: ok');
 } finally { delete process.env.PRESERVE_OFF; await b.close(); srv.close(); }
 process.exit(0);

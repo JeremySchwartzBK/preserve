@@ -7,7 +7,8 @@
 import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
-import { GOTO_SCRIPT } from './build.mjs';
+import { GOTO_SCRIPT, ACT_SCRIPT } from './build.mjs';
+import { scrollDirection } from './capture.mjs';
 
 const SITE = `<!doctype html><html><head><style>html{scroll-behavior:smooth}body{margin:0;font:16px sans-serif}
 #bar{position:fixed;top:0;left:0;right:0;height:8vh;background:#fff;z-index:5}#banner{height:90vh;background:#234;position:relative}.arrow{position:absolute;left:50%;bottom:20px;width:60px;height:40px;margin-left:-30px;background:#fc0;cursor:pointer}
@@ -47,5 +48,76 @@ try {
   await copy.evaluate(() => document.getElementById('up').scrollIntoView({ block: 'center', behavior: 'instant' })); await sleep(200);
   await copy.click('#up'); await sleep(1500);
   assert.equal(await copy.evaluate(() => scrollY), 0, 'the other button goes back to the top');
+  // An arrow the site puts away as soon as the page has scrolled (an older Squarespace template): below the window's
+  // edge, so bringing it into view scrolls the page. It is pressed from the top instead (2026-12-29).
+  const AWAY = SITE.replace('theme.test', 'static1.squarespace.com').replace('class="arrow"', 'class="arrow scroll-indicator"').replace('height:90vh', 'height:110vh').replace('</style>', '.away{opacity:0;pointer-events:none}</style>');
+  const HIDES = THEME.replace("DOMContentLoaded', function () {", "DOMContentLoaded', function () { addEventListener('scroll', function () { document.getElementById('down').classList.toggle('away', scrollY > 0); });");
+  for (const off of ['', 'scrollArrowAtTop']) {
+    process.env.PRESERVE_OFF = off;
+    const c2 = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c2.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: AWAY }));
+    await c2.route('https://static1.squarespace.com/site.js', (r) => r.fulfill({ contentType: 'text/javascript', body: HIDES }));
+    await c2.addInitScript(LISTEN_INIT);
+    const p2 = await c2.newPage(); await p2.goto('https://site.test/'); await sleep(600);
+    const r2 = await recordInteractions(p2, 'desktop'), m = await p2.evaluate(() => document.getElementById('down').getAttribute('data-pv-goto'));
+    assert.equal(!!m, !off, `${off || 'the arrow that hides'}: ${m} ${JSON.stringify(r2.skipped)}`);
+    await c2.close();
+  }
+  delete process.env.PRESERVE_OFF;
+  // A header that hides while the page goes down was hiding as a tab far down the page was tried: its "bar-hidden" is
+  // the scroll's doing, not the tab's (SoccerMaxx, Shopify, 2026-12-28; interact.mjs barNamesAside).
+  const BAR = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5;transition:transform .2s}#h.bar-hidden{transform:translateY(-100%)}
+section{height:900px;border-top:1px solid #999}button{width:160px;height:44px}.p{height:200px;background:#246}#p2{background:#c62}.p[hidden]{display:none}.on{background:#fc0}</style></head><body>
+<header id="h" class="bar">Shop</header><section>One</section><section>Two</section><section>Three <div role="tablist"><button id="t1" class="on" role="tab" aria-controls="p1">New</button><button id="t2" role="tab" aria-controls="p2">All</button></div><div class="p" id="p1">New things</div><div class="p" id="p2" hidden>All things</div></section><section>Four</section><section>Five</section>
+<script src="https://theme.test/bar.js"></script></body></html>`;
+  const BARJS = `document.addEventListener('DOMContentLoaded', function () { var h = document.getElementById('h'), y0 = 0;
+  addEventListener('scroll', function () { var y = scrollY; if (y > y0 && y > 100) h.classList.add('bar-hidden'); else if (y < y0) h.classList.remove('bar-hidden'); y0 = y; if (window.rests) setTimeout(function () { h.classList.remove('bar-hidden'); }, 60); });
+  ['1', '2'].forEach(function (n) { document.getElementById('t' + n).addEventListener('click', function () { h.classList.add('bar-hidden'); ['1', '2'].forEach(function (k) { document.getElementById('t' + k).classList.toggle('on', k === n); document.getElementById('p' + k).hidden = k !== n; }); }); }); });`;
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const barActs = async (off) => {
+    if (off) process.env.PRESERVE_OFF = 'barNamesAside'; else delete process.env.PRESERVE_OFF;
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: BAR }));
+    await c.route('https://theme.test/bar.js', (r) => r.fulfill({ contentType: 'text/javascript', body: BARJS }));
+    await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(500);
+    const d = await scrollDirection(p); assert.ok(d.kept, 'the bar that hides on the way down is recorded: ' + JSON.stringify(d));
+    await p.evaluate(() => { window.rests = true; });   // the bar is back in view when a press starts, as a step up leaves it
+    const rec = await recordInteractions(p, 'desktop');
+    const html = await p.content(); await c.close();
+    return { rec: JSON.stringify(rec), tab: /All things/.test(html), data: (html.match(/id="preserve-acts-data"[^>]*>([^<]*)</) || [])[1] || '' };
+  };
+  const kept = await barActs(false), old = await barActs(true);
+  assert.ok(/hidden/.test(kept.data), 'the tab itself is still recorded: ' + kept.rec);
+  assert.ok(!/bar-hidden/.test(kept.data), 'the header keeps its own look when the tab is pressed: ' + kept.data.slice(0, 600));
+  assert.ok(/bar-hidden/.test(old.data), 'with the rule off the tab takes the header along (the fault): ' + old.data.slice(0, 600));
+  // A header under a message strip that leaves with the page writes where it ends into a setting as its menu opens, and
+  // the menu is the window less that. Recorded part way down, the copy measures it again at each press (Glacier Gaming,
+  // Shopify, 2026-12-28; interact.mjs barFoot, build.mjs ACT_SCRIPT).
+  const FOOT = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#strip{height:50px;background:#123}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5}
+#m{display:none;position:absolute;top:100%;left:0;width:300px;height:calc(100vh - var(--foot, 100px));background:#dde}#h.open #m{display:block}#b{width:60px;height:60px}section{height:900px;border-top:1px solid #999}</style></head><body>
+<div id="strip">Free shipping</div><header id="h"><button id="b" aria-label="Menu">=</button><div id="m"><a href="#a">Shop</a></div></header><section>One</section><section>Two</section><section>Three</section>
+<script src="https://theme.test/foot.js"></script></body></html>`;
+  const FOOTJS = `document.addEventListener('DOMContentLoaded', function () { var h = document.getElementById('h'), r = document.documentElement;
+  document.getElementById('b').addEventListener('click', function () { if (h.classList.toggle('open')) r.style.setProperty('--foot', parseInt(h.getBoundingClientRect().bottom) + 'px'); else r.style.removeProperty('--foot'); }); });`;
+  for (const off of ['', 'barFoot']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: FOOT }));
+    await c.route('https://theme.test/foot.js', (r) => r.fulfill({ contentType: 'text/javascript', body: FOOTJS }));
+    await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(400);
+    await p.evaluate(() => { const s = document.getElementById('strip'); s.style.marginTop = '-50px'; });   // the strip is out of the way while the press is recorded
+    const rec = await recordInteractions(p, 'desktop');
+    await p.evaluate(() => document.getElementById('strip').removeAttribute('style')); await p.evaluate(PUT_BACK_TAPS);
+    const html = (await p.content()).replace(/<script src="https:\/\/theme\.test\/foot\.js"><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>'); await c.close();
+    const q = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage(); await q.setContent(html); await sleep(200);
+    const foot = () => q.evaluate(() => Math.round(document.getElementById('m').getBoundingClientRect().bottom));
+    await q.click('#b'); await sleep(300);
+    assert.equal(await foot(), off ? 850 : 800, (off || 'at the top') + ' ' + JSON.stringify(rec));
+    if (!off) { await q.click('#b'); await sleep(200); await q.evaluate(() => scrollTo(0, 400)); await sleep(200); await q.click('#b'); await sleep(300); assert.equal(await foot(), 800, 'and with the strip scrolled away'); }
+    await q.context().close();
+  }
+  delete process.env.PRESERVE_OFF;
   console.log('acts press scroll: ok');
 } finally { await browser.close(); }
