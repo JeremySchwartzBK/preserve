@@ -27,18 +27,18 @@ await desk.getByRole('button', { name: 'Start tour' }).click(); await desk.waitF
 assert.equal(Math.round(await desk.evaluate(() => document.querySelector('.pt-dot').getBoundingClientRect().width)), 39, 'computers have the bigger pin (Jeremy, 2026-12-24)');
 assert.ok(await shown(desk, '.pt-card .pt-cbar') && !(await shown(desk, '.pt-ctl')) && !(await shown(desk, '.pt-pill:not(.pt-ctl)')), 'a stop open: the controls are part of its note');
 assert.equal(await desk.locator('.pt-card .pt-title .pt-num').textContent(), '1', 'the stop number sits in the title (Jeremy, 2026-12-24)'); assert.doesNotMatch(await desk.locator('.pt-cbar').textContent(), /of 3/, 'with its place in the Tour');
-assert.ok(await ping(desk), 'the note opened from Start tour pulses');
+assert.ok(!(await ping(desk)), 'no ring around the note: it always opens in the same place (Jeremy, 2026-12-29)');
 assert.equal(await desk.locator('.pt-cbar [aria-label=Back]').isDisabled(), true, 'no Back on the first stop');
 await desk.click('.pt-cbar [aria-label=Next]'); await desk.waitForTimeout(1200);
 assert.equal(await desk.locator('.pt-card .pt-title .pt-num').textContent(), '2', 'the stop number sits in the title (Jeremy, 2026-12-24)'); assert.doesNotMatch(await desk.locator('.pt-cbar').textContent(), /of 3/, 'Next opens the next stop');
 assert.ok(!(await ping(desk)), 'without a pulse: the visitor is already looking at the note');
 await desk.click('.pt-cbar [aria-label=Next]'); await desk.waitForTimeout(1200);
 assert.equal(await desk.locator('.pt-card .pt-title .pt-num').textContent(), '3', 'the stop number sits in the title (Jeremy, 2026-12-24)'); assert.doesNotMatch(await desk.locator('.pt-cbar').textContent(), /of 3/, 'and the one after');
-assert.equal(await desk.locator('.pt-cbar [aria-label=Team]').count(), 1, 'on the last stop Next leads to the Team');
+assert.equal(await desk.locator('.pt-cbar [aria-label="See the Team"]').textContent(), 'See the Team \u2192', 'on the last stop the button says See the Team (Jeremy, 2026-12-29)');
 await desk.click('.pt-cbar [aria-label="End tour"]'); await desk.waitForTimeout(400);
 assert.ok(!(await shown(desk, '.pt-card')) && await shown(desk, '.pt-pill:not(.pt-ctl)') && !(await shown(desk, '.pt-ctl')), 'ending closes the note and brings the pill back');
 await desk.evaluate(() => document.querySelectorAll('.pt-dot')[1].click()); await desk.waitForTimeout(1200);
-assert.ok(await ping(desk), 'a note opened from its pin pulses');
+assert.ok(!(await ping(desk)), 'nor around a note opened from its pin');
 
 const ph = await (await browser.newContext({ ...devices['iPhone 13'] })).newPage();
 await ph.goto(base); await ph.waitForTimeout(400);

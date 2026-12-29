@@ -11,7 +11,7 @@ const shots = process.argv[2];
 const pages = [{ id: 'h', path: '' }, { id: 'sv', path: 'services-1' }, { id: 'ab', path: 'about' }];
 const titles = ['Subtle branding and crystal clear navigation', 'Signature project', 'Offering menu', 'Capsule biography'];
 const at = ['h', 'h', 'sv', 'ab'];
-const data = { site: 't', here: 'h', pages, intro: { title: 'A portfolio as clean as the work', body: 'The client needed a site that would show her style.' },
+const data = { site: 't', here: 'h', pages,
   spots: titles.map((t, i) => ({ id: 's' + i, sel: '#a', x: 0.2 + 0.1 * i, y: 0.5, title: t, body: 'Why it matters.', ...(at[i] === 'h' ? {} : { page: at[i] }) })),
   start: { link: true, desktop: true } };
 const html = `<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0;font-family:sans-serif"><div id="a" style="height:600px;background:#eee"></div><div style="height:1500px"></div>
