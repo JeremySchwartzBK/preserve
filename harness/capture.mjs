@@ -3204,8 +3204,20 @@ export async function scrollReveals(page) {
   // of words does, can stand at the same look twice and read as an entrance that ended. PRESERVE_OFF=revealLoopsLeft)
   const again = otherPlatform() && !ruleOff('revealLoopsLeft');
   if (again) { await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvMid = e.__pvRvLook; }); await sleep(2500); await look(); await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) if (e.__pvRvMid !== e.__pvRvLook) e.__pvRvLook = 'moved'; }); }
-  const n = await page.evaluate(({ own, first, footZero }) => {
-    const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd);
+  const n = await page.evaluate(({ own, first, footZero, turns }) => {
+    // A slide of a Swiper slideshow that plays by itself grows, shrinks or moves as its turn comes and goes, by the
+    // class names our slider script puts on in the copy too: that is no entrance. Sharge's quotes stand at 0.9 of
+    // their size and the one in the middle at 1.1; six were saved as growing in as the section came into view, up to
+    // 3.4 seconds late, and stayed large ever after, five and more at once where the live page shows one (Shopify
+    // working set, 2026-12-29). One that fades in soon after the section is reached is an entrance still. Other
+    // platforms. PRESERVE_OFF=revealNotTurn
+    const turn = (e) => {
+      if (!turns || !e.parentElement || !e.parentElement.classList.contains('swiper-wrapper')) return false;
+      const box = e.closest('.swiper-initialized, .swiper-container-initialized'); if (!box) return false;
+      const sw = box.swiper, ap = sw && sw.params && sw.params.autoplay; if (!(box.__pvSwSelf > 0 || (sw && sw.autoplay && sw.autoplay.running) || (ap && ap.enabled !== false))) return false;
+      return e.__pvRv.st >= 1000 || !e.__pvRv.a.some((a) => (a.k || []).some((k) => 'opacity' in k || 'clipPath' in k || 'visibility' in k));
+    };
+    const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd && !turn(e));
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
     // seen says it lies between its top before this step and its top after it.
     // A short transition read frame by frame (see track) is written as the frames it was seen in, which differ a little
@@ -3241,7 +3253,7 @@ export async function scrollReveals(page) {
     }
     for (const e of els) { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); delete e.__pvRv; delete e.__pvRvLook; delete e.__pvRvEnd; delete e.__pvGone; }
     return keep.length + spent;
-  }, { own: c.own, first: c.first, footZero: otherPlatform() && !ruleOff('revealFootZero') });
+  }, { own: c.own, first: c.first, footZero: otherPlatform() && !ruleOff('revealFootZero'), turns: otherPlatform() && !ruleOff('revealNotTurn') });
   await page.evaluate((y) => scrollTo(0, y), y0);
   return n;
 }
