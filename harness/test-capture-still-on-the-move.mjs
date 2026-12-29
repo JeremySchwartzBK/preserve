@@ -25,9 +25,10 @@ const run = async (off) => {
   const info = {}, t0 = Date.now(); await shadowStills(page, out, 'desktop', info);
   const marks = await page.evaluate(() => ['a', 'b', 'c', 'd', 'e'].map((i) => document.getElementById(i).getAttribute('data-preserve-still')));
   const room = await page.evaluate(() => ['a', 'c'].map((i) => document.getElementById(i).getAttribute('data-pv-still-room')));
+  const side = await page.evaluate(() => ['a', 'c'].map((i) => document.getElementById(i).getAttribute('data-pv-still-side')));
   const end = await page.evaluate(() => getComputedStyle(document.getElementById('row2')).transform);
   const sizes = Object.values(info.shadowStills || {}).map((s) => s.w + 'x' + s.h);
-  await page.close(); fs.rmSync(out, { recursive: true, force: true }); return { info, marks, room, sizes, end, ms: Date.now() - t0 };
+  await page.close(); fs.rmSync(out, { recursive: true, force: true }); return { info, marks, room, side, sizes, end, ms: Date.now() - t0 };
 };
 try {
   const r = await run(false);
@@ -35,6 +36,7 @@ try {
   assert.equal(r.marks[3], r.marks[0], 'the one off to the side takes its twin\'s picture'); assert.equal(r.marks[4], null, 'one with no twin is left as it was, without a wait');
   assert.deepEqual(r.sizes, ['160x240', '160x240', '160x240'], 'each at its own size');
   assert.deepEqual(r.room, [null, '40 40'], 'the room one keeps above and below itself is noted for its picture');
+  assert.deepEqual(r.side, [null, 'l 40'], 'and the side it stands at, where it has its line to itself');
   assert.ok(r.ms < 30000, 'without the long waits: ' + r.ms);
   if (!process.env.PV_TEST_QUICK) { const old = await run(true); assert.ok(old.marks.slice(0, 3).filter((m) => /\.png$/.test(m || '')).length < 3 && old.ms > r.ms, 'with the rule off the moving ones are left without (the test sees the difference): ' + JSON.stringify(old.marks) + ' ' + old.ms); }
 } finally { delete process.env.PRESERVE_OFF; await browser.close(); }

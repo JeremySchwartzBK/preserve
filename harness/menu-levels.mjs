@@ -257,6 +257,10 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         // beside it) had the list 4 px too high from the words; Shopify round 5, 2026-12-28. PRESERVE_OFF=levelsStanding
         if (r.ch.length && !ruleOff('levelsStanding')) {
           const old = found.filter((f) => f.i === i && f.path.join() === q.path.join()).flatMap((f) => f.ch.flatMap(([k, d, tag]) => Object.entries(d).filter(([a]) => a === 'style').map(([a, v]) => [k, a, v, tag])));
+          // (The same where this press changes that part again: counted from how the part stood before any row was pressed.
+          // Premiata's arrow showed the level and moved it in, and the words beside it, pressed next, only moved it, so in the
+          // copy the words opened a level still hidden; 2026-12-29. PRESERVE_OFF=levelsFromRest)
+          if (!ruleOff('levelsFromRest')) for (const x of r.ch) { const first = x[1].style && old.find((o) => String(o[0]) === String(x[0]) && o[2][0] !== x[1].style[0]); if (first && first[2][0] !== x[1].style[1]) { x[1].style = [first[2][0], x[1].style[1]]; out.standing = (out.standing || 0) + 1; } }
           const has = new Set(r.ch.map((x) => String(x[0])));
           const left = old.length ? await page.evaluate((l) => l.filter(([k, a, v]) => { const e = window.__pvLv.els.get(+k); return e && e.isConnected && v[1] !== null && e.getAttribute(a) === v[1] && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }); }), old) : [];
           for (const [k, a, v, tag] of left) if (!has.has(String(k))) { has.add(String(k)); r.ch.push([k, { [a]: v }, tag]); out.standing = (out.standing || 0) + 1; }

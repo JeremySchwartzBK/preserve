@@ -183,6 +183,17 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
     const o = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; const kept = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1)); await p.close();
     assert.equal(o.kept, 2, JSON.stringify(o)); assert.deepEqual(kept.map((d) => JSON.stringify(d.ch).includes('51px')), [true, !off], off + JSON.stringify(kept));
   }
+  // The same with a level the arrow shows and moves in, and going back only moves out: the words' press then only moves it,
+  // and in the copy it must still show (Premiata).
+  for (const off of ['', 'levelsFromRest']) {
+    const src = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0}#box{position:fixed;top:60px;left:0;width:100%;height:500px;background:#fff;display:none;overflow:hidden}#box.open{display:block}.row{display:flex;height:44px}.row button{width:120px}.lv{display:none;position:absolute;top:0;left:100%;width:100%;bottom:0;background:#def}.lv a,.lv button{display:block;height:40px}</style></head><body><button id="burger" data-pv-at="1" style="width:50px;height:50px">=</button><div id="box" data-pv-at="2"><div class="row"><button class="arrow">more</button><button class="words">Shoes</button><div class="lv"><button class="up">Back</button><a href="/a">Alpha</a><a href="/b">Beta</a><a href="/c">Gamma</a></div></div><div class="row"><a href="/g">Gifts</a></div></div><main style="height:2000px"></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');const v=document.querySelector('.lv'),go=()=>{v.style.display='block';v.style.transform='translateX(-100%)'};document.querySelector('.arrow').onclick=go;document.querySelector('.words').onclick=go;document.querySelector('.up').onclick=()=>{v.style.transform='translateX(0px)'}</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://rest.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://rest.test/');
+    const o = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; const kept = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1)); await p.close();
+    assert.equal(o.kept, 2, JSON.stringify(o)); assert.deepEqual(kept.map((d) => /"display":\[null,"block"\]/.test(JSON.stringify(d.ch))), [true, !off], off + JSON.stringify(kept));
+  }
   // A line with a small photo, its words (a link to a page) and a second link that leads to this very page and lies over
   // the arrow (Kidznbaby): that second link is the row, the photo is not. Switched off, nothing of it is recorded.
   for (const off of ['', 'levelsRowLink']) {

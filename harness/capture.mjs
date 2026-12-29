@@ -6660,6 +6660,19 @@ export async function shadowStills(page, outDir, prof, info) {
       if ((t || b) && cs.display !== 'inline' && !/absolute|fixed/.test(cs.position)) e.setAttribute('data-pv-still-room', `${t} ${b}`);
     }
   }).catch(() => {});
+  // And the side of its holder it stands at: the picture was always put in the middle, so Premiata's country picker, at
+  // the left under its heading, stood 60 px too far right on the phone (Shopify working set, 2026-12-29). Only one that
+  // is narrower than its holder, stands plainly off the middle and has no neighbour on its line. PRESERVE_OFF=stillSide
+  if (otherPlatform() && !ruleOff('stillSide')) await page.evaluate(() => {
+    for (const e of document.querySelectorAll('[data-preserve-still$=".png"]')) {
+      const p = e.parentElement; if (!p || /absolute|fixed/.test(getComputedStyle(e).position)) continue;
+      const cs = getComputedStyle(p), r = e.getBoundingClientRect(), q = p.getBoundingClientRect(); if (r.width < 8 || r.height < 4) continue;
+      const l = r.left - q.left - (parseFloat(cs.borderLeftWidth) || 0) - (parseFloat(cs.paddingLeft) || 0), t = q.right - r.right - (parseFloat(cs.borderRightWidth) || 0) - (parseFloat(cs.paddingRight) || 0);
+      if (l < -1 || t < -1 || Math.abs(l - t) <= 8) continue;
+      if ([...p.children].some((x) => { const b = x.getBoundingClientRect(); return x !== e && b.width > 2 && b.height > 2 && b.top < r.bottom - 2 && b.bottom > r.top + 2; })) continue;
+      e.setAttribute('data-pv-still-side', l < t ? `l ${Math.max(0, Math.round(l))}` : `r ${Math.max(0, Math.round(t))}`);
+    }
+  }).catch(() => {});
   await page.evaluate(() => scrollTo(0, 0)); await sleep(500);
 }
 
