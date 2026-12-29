@@ -1409,7 +1409,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest, markFirst]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest, markFirst, boxArrows]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -2267,14 +2267,32 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
             if (!shown(e) || e.hasAttribute('data-pv-gal-pick') || (e.textContent || '').trim() || e.closest('form,a[href]') || ['aria-haspopup', 'aria-expanded', 'aria-controls'].some((k) => e.hasAttribute(k)) || moving.some((i) => els[i] !== e && els[i].contains(e))) continue;
             pairs.set(e.parentElement, [...(pairs.get(e.parentElement) || []), e]);
           }
-          const read = async () => which(await settle()), press = async (b) => { b.click(); await sleep(700); return read(); };
+          // Arrows that are plain boxes or pictures, named by their side alone (Premiata's hero: a picture in
+          // "carousel--prev" and one in "carousel--next", each in a holder of its own, the one that leads nowhere faded
+          // out): dead in the copy (Shopify working set, 2026-12-29). The press below still decides. PRESERVE_OFF=boxArrows
+          if (boxArrows && !pairs.size) {
+            const side = (e) => { const c = ' ' + String(e.getAttribute('class') || '').toLowerCase().replace(/[-_]+/g, ' ') + ' '; const n = / (next|right|forward) /.test(c), p = / (prev|previous|left|back) /.test(c); return n === p ? 0 : n ? 1 : -1; };
+            const box = [...block.querySelectorAll('div,span,i,img,svg')].filter((e) => { const r = e.getBoundingClientRect(); return side(e) && r.width >= 6 && r.height >= 6 && r.width <= 160 && r.height <= 160 && getComputedStyle(e).visibility !== 'hidden' && !(e.textContent || '').trim() && !e.closest('form,a[href],button,[role="button"]'); });
+            const outer = box.filter((e) => !box.some((o) => o !== e && o.contains(e) && side(o) === side(e))), of = (k) => outer.filter((e) => side(e) === k);
+            const [L1, R1] = [of(-1), of(1)];
+            // (A changing part that holds both is the slideshow's own frame; one that holds a single arrow is a slide.)
+            if (L1.length === 1 && R1.length === 1 && !moving.some((i) => els[i].contains(L1[0]) !== els[i].contains(R1[0]) && ![L1[0], R1[0]].some((e) => e.contains(els[i]))))
+              pairs.set(block, [of(-1)[0], of(1)[0]]);
+          }
+          // A press lands on what lies innermost and climbs from there, as a visitor's does.
+          const inmost = (e) => { while (e.children.length === 1 && !(e instanceof SVGElement)) e = e.children[0]; return e; };
+          // A press can leave a small mark no recorded slide has (Premiata notes which way it last moved): then the slide it
+          // is by far the nearest to, counted in parts that differ.
+          const near = (s) => { const k = which(s); if (k >= 0 || !boxArrows) return k;
+            const d = states.map((x) => x.reduce((q, v, i) => q + v.filter((w, z) => w !== s[i][z]).length, 0)), o = [...d].sort((a, b) => a - b); return o[0] * 2 <= o[1] ? d.indexOf(o[0]) : -1; };
+          const read = async () => near(await settle()), press = async (b) => { const t = boxArrows ? inmost(b) : b; if (t.click) t.click(); else t.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window })); await sleep(700); return read(); };
           for (const pair of pairs.values()) {
             if (pair.length !== 2) continue;
             const [L, R] = pair.map((e) => [e, e.getBoundingClientRect()]).sort((a, b) => a[1].left - b[1].left), mid = G.left + G.width / 2;
             if (!(L[1].right < mid && R[1].left > mid && [L, R].every(([, b]) => b.top + b.height / 2 > G.top - 4 && b.top + b.height / 2 < G.bottom + 4))) continue;
             for (let k = 0; k < 3 && !nexts.length; k++) {
               const s0 = await read(); if (s0 < 0) continue;
-              const s1 = await press(R[0]); if (s1 === s0) { await press(L[0]); break; }
+              const s1 = await press(R[0]); if (s1 === s0) { if (await press(L[0]) === s0 || !boxArrows) break; continue; }
               if (s1 === (s0 + 1) % n && await press(L[0]) === s0) { nexts.push(R[0]); prevs.push(L[0]); res.found = 1; }
             }
             if (nexts.length) { for (let k = 0; k < n && await read() !== 0; k++) await press(R[0]); break; }
@@ -2472,7 +2490,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn'), otherPlatform() && !ruleOff('autoFoundArrows'), otherPlatform() && !ruleOff('firstRest'), otherPlatform() && !ruleOff('pickByMark')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn'), otherPlatform() && !ruleOff('autoFoundArrows'), otherPlatform() && !ruleOff('firstRest'), otherPlatform() && !ruleOff('pickByMark'), otherPlatform() && !ruleOff('boxArrows')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
