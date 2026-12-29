@@ -56,5 +56,19 @@ assert.deepEqual(await page(glia('Menu'), { width: 390 }), [], 'a pinned control
 assert.deepEqual(await page(glia("Let's talk!", 'right:10px;bottom:10px;width:60px;height:60px', 5), { width: 390 }), [], 'one in a low layer');
 assert.deepEqual(await page(glia('Chat with us', 'right:10px;bottom:10px;width:60px;height:60px', 2147483647, '<a href="/contact">Contact</a>'), { width: 390 }), [], 'one with a link of the page\'s own');
 assert.deepEqual(await page(glia("Let's talk!", 'left:150px;top:300px;width:90px;height:60px'), { width: 390 }), [], 'one in the middle of the window');
+// The window the same service opens later goes with its bubble, whatever its size (Guests on Earth, 2026-12-29); a frame of
+// the site's own that comes up over the page does not.
+const later = async (off) => {
+  const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await p.setContent(`<!doctype html><body style="margin:0"><main style="height:3000px"><a href="/a">Shop</a></main><div id="service"><div><iframe id="bubble" src="about:blank" style="position:fixed;right:20px;bottom:20px;width:70px;height:64px;border:0;z-index:2147483636"></iframe></div></div><div id="site"></div></body>`);
+  if (off) await p.evaluate(() => { window.__pvNoChatWin = 1; });
+  await p.evaluate(markPromos);
+  await p.evaluate(() => { const add = (to, id) => { const f = document.createElement('iframe'); f.id = id; f.style.cssText = 'position:fixed;left:20px;top:230px;width:350px;height:420px;border:0;z-index:2147483636'; to.appendChild(f); }; add(document.querySelector('#service > div'), 'window'); add(document.getElementById('site'), 'tour'); });
+  await p.evaluate(markPromos);
+  const ids = await p.evaluate(() => ['bubble', 'window', 'tour'].map((i) => !!document.getElementById(i).closest('[data-preserve-promo]'))); await p.close(); return ids;
+};
+assert.deepEqual((await later()).slice(0, 2), [true, true], "the service's window is set aside with its bubble");
+assert.deepEqual(await later(true), [true, false, false], 'with the rule off it stays, like any other frame');
+assert.equal((await later())[2], false, "a frame outside the service's own place stays");
 await browser.close();
 console.log('chat bubble: ok');

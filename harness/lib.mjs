@@ -993,6 +993,17 @@ export function markPromos() {
     if (frames.some((x) => /youtube|youtu\.be|vimeo|wistia|loom\.com|google\.[a-z.]+\/maps|maps\.google|spotify|soundcloud|mapbox/i.test(x.getAttribute('src') || ''))) continue;
     if (e !== f && ((e.innerText || '').trim() || e.querySelector('img,picture,video,svg,canvas,a[href],input,textarea,select'))) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
+    // (Where that service lives in the page: the part under <body> that holds its frames and nothing of the site's.)
+    { let home = f; while (home.parentElement && home.parentElement !== document.body) home = home.parentElement; if (home !== f && home.parentElement === document.body && !(home.innerText || '').trim() && !home.querySelector('header,nav,main,img,a[href]')) (window.__pvChatHomes ||= new Set()).add(home); }
+  }
+  // The window that service opens later is the same thing, whatever its size: Guests on Earth's chat came up over the
+  // whole phone page while we recorded, its bubble long set aside, every control at the top counted as covered, and the
+  // copy's phone menu did nothing (Shopify working set, 2026-12-29). PRESERVE_OFF=chatWindow (window.__pvNoChatWin)
+  if (!SQS && window.__pvChatHomes && !window.__pvNoChatWin) for (const home of window.__pvChatHomes) for (const f of home.isConnected ? home.querySelectorAll('iframe') : []) {
+    if (f.closest('[data-preserve-promo]')) continue;
+    let e = null; for (let a = f; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') e = a;
+    const r = f.getBoundingClientRect(); if (!e || r.width * r.height < 900 || !f.checkVisibility({ visibilityProperty: true })) continue;
+    e.setAttribute('data-preserve-promo', ''); n++;
   }
   // An add-on's floating button drawn in the page itself: a chat bubble, an accessibility tool's button, a loyalty
   // launcher, a "Reviews" tab on the window's side (Re:amaze on Yellowbox, iubenda on Premiata, Avada Joy on SoccerMaxx,
