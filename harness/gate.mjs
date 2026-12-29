@@ -166,7 +166,7 @@ export async function liveSelfDiff(url, siteDir, lap = () => {}, addTime = null)
       try {
         lap(null); await settle(page); lap(`live ${prof}: open and settle`);
         await page.screenshot({ path: path.join(siteDir, `live2-${prof}.png`) });
-        await fullPageShot(page, { path: path.join(siteDir, `live2-full-${prof}.png`) });
+        await fullPageShot(page, { path: path.join(siteDir, `live2-full-${prof}.png`), still: true });
         if (loadPins().length) await shootPins(page, prof, siteDir, 'live');
         out[prof] = { firstScreen: await diffPct(path.join(siteDir, `ref-${prof}.png`), path.join(siteDir, `live2-${prof}.png`)), fullPage: await diffPct(path.join(siteDir, `ref-full-${prof}.png`), path.join(siteDir, `live2-full-${prof}.png`)) };
         // Pictures the live page itself cannot show (an address the owner's site no longer has a file for): the copy
@@ -186,7 +186,7 @@ export async function liveSelfDiff(url, siteDir, lap = () => {}, addTime = null)
         try {
           await settle(sp);
           await sp.screenshot({ path: path.join(siteDir, `live-sub-${prof}.png`) });
-          await fullPageShot(sp, { path: path.join(siteDir, `live-sub-full-${prof}.png`) });
+          await fullPageShot(sp, { path: path.join(siteDir, `live-sub-full-${prof}.png`), still: true });
           out[prof].substitutes = Object.keys(swaps).length;
           // Fonts alone change a modest share of the page (12% of Not Work Related's phone first screen). Far more means
           // the page itself changed between the two visits (a late pop-up, a slideshow on another slide): the copy is then

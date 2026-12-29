@@ -1180,10 +1180,21 @@ export async function fullPageShot(page, opts = {}) {
   // checks running and in two of six runs of the same step by hand, with the picture loaded and fully seen in the
   // page each time, and the copy was held for 14.7% of the page differing (Shopify round 5, 2026-12-25). For the
   // length of the photo the pictures are decoded as they are drawn; their marking is put back after.
+  // The browser lays the page out one pixel wide for a moment as it takes a photo this tall. Dorina's theme takes that for
+  // a phone, hides everything that comes in on scroll once more, and six of eight photos of its live page showed a hero
+  // and nothing below; the copy, which shows what a visitor sees, was held for 23.5% of the page differing (Shopify
+  // working set, 2026-12-29). For a photo of a live page (opts.still) its scripts are paused meanwhile. That ends the
+  // page's own frame loops for good, so only where the page is done with after the photo.
+  // PRESERVE_OFF=photoScriptsOff
+  let hold = null; const { still, ...shot } = opts;
+  if (still && otherPlatform() && !ruleOff('photoScriptsOff')) { try { hold = await page.context().newCDPSession(page); await hold.send('Emulation.setScriptExecutionDisabled', { value: true }); } catch { hold = null; } }
   try {
-    if (!w || !h) return await page.screenshot({ ...opts, fullPage: true });
-    return await page.screenshot({ ...opts, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });
-  } finally { if (guard) await page.evaluate(() => window.__pvPhotoOff && window.__pvPhotoOff()).catch(() => {}); }
+    if (!w || !h) return await page.screenshot({ ...shot, fullPage: true });
+    return await page.screenshot({ ...shot, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });
+  } finally {
+    if (hold) { await hold.send('Emulation.setScriptExecutionDisabled', { value: false }).catch(() => {}); await hold.detach().catch(() => {}); }
+    if (guard) await page.evaluate(() => window.__pvPhotoOff && window.__pvPhotoOff()).catch(() => {});
+  }
 }
 
 // Galleries, carousels and slideshows, and their "next" / "previous" arrows (check.mjs probeGalleries, capture.mjs

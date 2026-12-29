@@ -8648,7 +8648,7 @@ export async function capture(url, outDir, opts = {}) {
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);
     await page.screenshot({ path: path.join(outDir, `ref-${prof}.png`) });
-    await fullPageShot(page, { path: path.join(outDir, `ref-full-${prof}.png`) }).catch(() => {});
+    await fullPageShot(page, { path: path.join(outDir, `ref-full-${prof}.png`), still: true }).catch(() => {});
     await fontSamples(page, outDir, info);
     if (prof === 'desktop') {
       Object.assign(info, await page.evaluate(() => ({
