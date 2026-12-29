@@ -55,14 +55,14 @@ await setBy(null); await reopen();
 // With payments on: the price on the button and the card, then Stripe (pretend), then Live with Unaccept for a day.
 await page.goto(base + `/?demo&pay#/copy/${pick}`, { waitUntil: 'load' }); await sleep(900); await closeCards();
 await page.locator('#tabs button[data-t="talent"]').click(); await sleep(500);
-assert.equal((await page.locator('#acc').innerText()).trim(), 'Accept for $25', 'the price on the button');
+assert.equal((await page.locator('#acc').innerText()).trim(), 'Accept for $35', 'the price on the button');
 await page.locator('#acc').click(); await sleep(600);
 const card = await page.locator('#cdlg[open]').innerText();
-assert.match(card, /Home page: \$25/); assert.match(card, /Total: \$25\. Sales tax, if any, is added on the next step\./);
-assert.equal((await page.locator('#cdlg[open] button[value="ok"]').innerText()).trim(), 'Pay $25 and accept');
-assert.match(card, /Five Preserves for \$100: this one now, four for later/, 'packs offered'); assert.match(card, /10 Preserves for \$150: this one now, nine for later/);
+assert.match(card, /Home page: \$35/); assert.match(card, /Total: \$35\. Sales tax, if any, is added on the next step\./);
+assert.equal((await page.locator('#cdlg[open] button[value="ok"]').innerText()).trim(), 'Pay $35 and accept');
+assert.match(card, /Five Preserves for \$150: this one now, four for later/, 'packs offered'); assert.match(card, /10 Preserves for \$250: this one now, nine for later/);
 await page.locator('#cdlg[open] input[name="pick"][value="5"]').check(); await sleep(200);
-assert.equal((await page.locator('#cdlg[open] button[value="ok"]').innerText()).trim(), 'Pay $100 and accept', 'pack price on the button');
+assert.equal((await page.locator('#cdlg[open] button[value="ok"]').innerText()).trim(), 'Pay $150 and accept', 'pack price on the button');
 await page.locator('#cdlg[open] button[value="ok"]').click(); await sleep(900);
 assert.equal(await page.evaluate((id) => window.__store.copy(id).status, pick), 'ready', 'paid and Live');
 assert.equal(await page.evaluate(() => window.__store.pay().left), 4, 'four on the balance');
@@ -72,7 +72,7 @@ await page.locator('#unacc').click(); await sleep(500);
 assert.match(await page.locator('#cdlg[open]').innerText(), /We’ll refund what you paid to your card/);
 await page.locator('#cdlg[open] button[value="ok"]').click(); await sleep(900);
 assert.equal(await page.evaluate(() => location.hash), '#/', 'back to the Dashboard');
-assert.match(await text(), /Unaccepted\. \$25 is on its way back to your card\./);
+assert.match(await text(), /Unaccepted\. \$35 is on its way back to your card\./);
 assert.equal(await page.evaluate((id) => window.__store.copies().some((c) => c.id === id), pick), false, 'gone from the Dashboard');
 assert.doesNotMatch(await text(), /plan/, 'no plan wording on the Dashboard once paying');
 
