@@ -25,6 +25,10 @@ alter table copy_job add constraint copy_job_kind_check check (kind in ('copy', 
 alter table copy_job drop constraint if exists copy_job_attempt_check;
 alter table copy_job add constraint copy_job_attempt_check check ((kind = 'copy' and attempt between 1 and 21) or (kind = 'pages' and attempt = 0));
 
+-- The pages a pages job couldn't make (their paths), for the app to say so; the reasons stay in the verdict, for us.
+alter table copy_job add column if not exists pages_left_out text[];
+grant select (kind, pages_left_out) on copy_job to authenticated;
+
 alter table copy_page add column if not exists waiting boolean not null default false;   -- added in review, not made yet
 alter table copy add column if not exists pages_late_at timestamptz;                     -- pages added in the last three days
 
