@@ -74,7 +74,11 @@ export const LEVELS_INIT = () => {
     // (Little Big Bikes empties the drawer as it opens, our kept copy with it: that goes back where it stood.)
     mend() { for (const { c, par, next } of L.roots) if (!c.isConnected && par.isConnected) par.insertBefore(c, next && next.parentNode === par ? next : null); },
     // Where a part stands in the page as it is saved.
-    saved(e) { const c = L.twin.get(e); return c && c.isConnected ? c : e && e.isConnected ? e : null; },
+    // (A level two rows open, a line's words and the arrow beside them, is copied for each. Where the two are kept as one row
+    // only the first copy comes into the page, and a part noted on the second stands for the same part of the first: Aruwant's
+    // "Back" did nothing, 2026-12-29. PRESERVE_OFF=levelsSharedBack)
+    first: new Map(),
+    saved(e) { let c = L.twin.get(e); while (c && !c.isConnected && !window.__pvNoShared && L.first.has(c)) c = L.first.get(c); return c && c.isConnected ? c : e && e.isConnected ? e : null; },
     // Before a row is pressed: the page as it is, and the part of it the row belongs to (the press can take the row away).
     mind(k) { L.follow(); const row = L.els.get(k); L.a = L.snap(); L.sc = L.scope(row); L.over = new Set(); for (let p = row; p; p = p.parentElement) L.over.add(p); },
     ref(e) { for (const [k, x] of L.els) if (x === e) return k; L.els.set(++L.n, e); return L.n; },
@@ -108,7 +112,7 @@ export const LEVELS_INIT = () => {
       L.follow(); const had = L.kept.get(k); if (had?.length && had.every((x) => L.live.get(x.c)?.isConnected)) return;
       L.kept.set(k, L.fresh(L.a).map((e) => {
         const c = e.cloneNode(true), from = [e, ...e.querySelectorAll('*')], to = [c, ...c.querySelectorAll('*')];
-        from.forEach((x, i) => { L.twin.set(x, to[i]); L.live.set(to[i], x); for (const a of [...to[i].attributes]) if (/^data-pv-/.test(a.name)) to[i].removeAttribute(a.name); });
+        from.forEach((x, i) => { if (L.twin.has(x)) L.first.set(to[i], L.twin.get(x)); L.twin.set(x, to[i]); L.live.set(to[i], x); for (const a of [...to[i].attributes]) if (/^data-pv-/.test(a.name)) to[i].removeAttribute(a.name); });
         for (const x of c.querySelectorAll('script')) x.remove();
         return { e, c, par: e.parentElement, next: e.nextElementSibling };
       }));
@@ -188,6 +192,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   if (ruleOff('levelsFlatButton')) await page.evaluate(() => { window.__pvNoLvFlat = 1; });
   if (ruleOff('levelsTitles')) await page.evaluate(() => { window.__pvNoLvTitles = 1; });
   if (ruleOff('levelsRowLink')) await page.evaluate(() => { window.__pvNoLvLink = 1; });
+  if (ruleOff('levelsSharedBack')) await page.evaluate(() => { window.__pvNoShared = 1; });
   if (ruleOff('levelWords')) await page.evaluate(() => { window.__pvNoLvWords = 1; });
   if (popups) await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-levels-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
   const clear = async () => { const n = popups ? await page.evaluate(markPromos).catch(() => 0) : 0; if (n) { out.popups = (out.popups || 0) + n; await sleep(200); } return n; };

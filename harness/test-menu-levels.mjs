@@ -123,6 +123,19 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
     const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://late.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://late.test/');
     const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; if (process.env.PV_SAY) console.log(off, JSON.stringify(out)); assert.equal(out.kept, kept, off + JSON.stringify(out)); await p.context().close();
   }
+  // A line whose words and arrow both draw the same level afresh: kept as one row, whose way back is the first copy's (Aruwant).
+  for (const off of ['', 'levelsSharedBack']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}ul{list-style:none;margin:0;padding:0}a,button{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}li{position:relative}li ul{display:none}.arr{position:absolute;left:120px;top:0;width:30px;height:44px}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><ul id="own"><li><a href="/h">Home</a></li><li id="cat"><a href="/all" aria-haspopup="true"><span>Category</span> <span class="arr"><svg width="20" height="20"></svg></span></a><ul><li><a href="/t">Tops</a></li><li><a href="/s">Skirts</a></li><li><a href="/o">Shorts</a></li></ul></li><li><a href="/c">Contact</a></li></ul></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>const $=(s)=>document.querySelector(s);$('#burger').onclick=()=>$('#box').classList.toggle('open');
+document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefault();const n=document.createElement('div');n.innerHTML='<a href="#" class="up">Back</a>'+[...$('#cat ul').children].map((x)=>x.innerHTML).join('');n.firstChild.onclick=(e)=>{e.preventDefault();n.remove();$('#own').style.display=''};$('#own').style.display='none';$('#own').after(n)})</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://two.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://two.test/');
+    const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; assert.equal(out.kept, 1, off + JSON.stringify(out)); assert.equal(out.pairs, 1, off + JSON.stringify(out));
+    const by = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent)[1].u.by.map((k) => document.querySelector(`[data-pv-at="${k}"]`)?.innerText ?? document.querySelector(`[data-pv-at="${k}"]`)?.textContent));
+    assert.deepEqual(by, off ? [] : ['Back'], off + ' the way back'); await p.context().close();
+  }
   // A list that says one of its rows is open, a row that says it is the one, and a way back that is a link to this very
   // page (Kidznbaby): the copy hid the open row with the others, and no row had a way back.
   for (const off of ['', 'levelsOwnMark', 'levelsBackLink']) {

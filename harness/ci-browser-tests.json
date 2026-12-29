@@ -757,6 +757,6 @@
   {"name": "The slide number and filling line beside a slideshow follow its slides", "file": "test-swiper-count.mjs", "secs": 25},
   {"name": "A pointer circle that trails the pointer and grows over links does so in the copy", "file": "test-pointer-trail-grow.mjs", "secs": 20},
   {"name": "A stylesheet link a kept script writes at run time asks for nothing", "file": "test-own-css-late-stylesheet.mjs", "secs": 10},
-  {"name": "The second level of a phone menu opens in the copy", "file": "test-menu-levels.mjs", "secs": 240},
+  {"name": "The second level of a phone menu opens in the copy", "file": "test-menu-levels.mjs", "secs": 560},
   {"name": "A fitted picture keeps its size while a list that drops open makes its section taller", "file": "test-fit-held.mjs", "secs": 8}
 ]
