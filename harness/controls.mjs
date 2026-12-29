@@ -409,6 +409,15 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           const on = e.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(e.className.baseVal ?? e.className));
           if (!on) return n; } return null; }, [ns, lit]).catch(() => null);
         if (n != null && n !== c.n) { const h2 = await c.frame.$(`[data-pv-ctl="${n}"]`); if (h2) h = h2; }
+        // The same step on both pages: the live page and the copy stood on different slides, so one dot slid the next
+        // slide in and the other ran past three, and a half of a slide that is plain by design was read as bare
+        // background "in the copy only" (christchurch, 60-site test, 2026-12-29). With three dots or more, the first
+        // is pressed and the slideshow left to settle, and the second is the press that is judged.
+        // PRESERVE_OFF=dotSameStep
+        if (ns.length > 2 && !ruleOff('dotSameStep')) {
+          const [d1, d2] = [ns[0], ns[1]].map((k) => c.frame.$(`[data-pv-ctl="${k}"]`)), e1 = await d1, e2 = await d2;
+          if (e1 && e2) { await e1.click({ timeout: 3000, force: true }).catch(() => {}); await sleep(TIMES.at(-1) + 300); h = e2; }
+        }
       }
       // Whether the control stands out of sight even so: on a slide its slideshow has shifted past the opening's edge, where
       // no visitor can press it before the arrow brings it back. Little Big Bikes' looping review row holds each film

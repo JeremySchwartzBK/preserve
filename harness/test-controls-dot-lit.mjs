@@ -28,6 +28,8 @@ ${arrow ? `<button class="arr" aria-label="Next slide" style="position:absolute;
 go(${at});${dead ? '' : 'd.forEach(function(b,i){b.onclick=function(){go(i)}});'}${moves ? 'new MutationObserver(function(m,o){o.disconnect();setTimeout(function(){go(0)},100)}).observe(d[0],{attributes:true,attributeFilter:["data-pv-ctl"]});' : ''}</script></body></html>`;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dots-'));
 const pages = { arrLive: row({ arrow: '#000' }), arrRound: row({ arrow: '#c80', round: true }), arrPlain: row({ arrow: '#c80' }), live: row({ at: 0 }), first: row({ at: 0 }), later: row({ at: 2 }), dead: row({ at: 0, dead: true }), big: row({ at: 0, big: true }), moved: row({ at: 2, moves: true }) };
+// Coloured slides that leave a rim of the page's white, and a middle one with nothing on it: gone past, it reads as bare.
+for (const [k, at] of [['plain0', 0], ['plain2', 2]]) pages[k] = row({ at }).replace(/background:(#c33|#33c)"/g, 'background:linear-gradient($1,$1) center/800px 240px no-repeat"').replace('background:#3c3', '').replace('transform .3s', 'transform .9s');
 pages.own = row({ at: 0 }).replaceAll('is-active', 'is-primary');
 for (const [k, html] of Object.entries(pages)) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
@@ -55,15 +57,22 @@ try {
   // (2026-12-27, Little Big Bikes) A theme's own word for lit ("is-primary"): the odd one out among the dots is the lit one.
   const own = await probeControls(b, `${base}/own/desktop`, 'desktop');
   ok('a dot lit in a theme\'s own word is told by its odd class, and another is pressed', Object.values(own.controls).filter((c) => c.kind === 'dot' && c.on).length === 1 && Object.values(own.controls).some((c) => c.reacted >= 0.04));
-  process.env.PRESERVE_OFF = 'dotOddOne';
+  process.env.PRESERVE_OFF = 'dotOddOne,dotSameStep';
   const ownOld = await probeControls(b, `${base}/own/desktop`, 'desktop');
   ok('with that switch off the lit dot is pressed and nothing moves', !Object.values(ownOld.controls).some((c) => c.reacted >= 0.04));
-  process.env.PRESERVE_OFF = 'dotLitNow';
+  process.env.PRESERVE_OFF = 'dotLitNow,dotSameStep';
   const movedOld = await probeControls(b, `${base}/moved/desktop`, 'desktop', { isCopy: true });
   ok('with that switch off the dot chosen at the listing is pressed, lit by then, and the working copy is held', compareControls(live, movedOld, 'desktop')['control-does-nothing'].length > 0);
-  process.env.PRESERVE_OFF = 'dotNotLit';
+  process.env.PRESERVE_OFF = 'dotNotLit,dotSameStep';
   const liveOld = await probeControls(b, `${base}/later/desktop`, 'desktop'), copyOld = await probeControls(b, `${base}/first/desktop`, 'desktop', { isCopy: true });
   ok('with the switch off the first dot is pressed whatever is lit, and the working copy is held as before', compareControls(liveOld, copyOld, 'desktop')['control-does-nothing'].length > 0);
+  // (2026-12-29, christchurch) The two stand on different slides: the same step is judged on both.
+  delete process.env.PRESERVE_OFF;
+  const step = async () => { const l = await probeControls(b, `${base}/plain0/desktop`, 'desktop'), c = await probeControls(b, `${base}/plain2/desktop`, 'desktop', { isCopy: true }); return compareControls(l, c, 'desktop')['control-moves-differently'].length; };
+  ok('a slideshow standing on another slide is not held for a plain slide going past', await step() === 0);
+  process.env.PRESERVE_OFF = 'dotSameStep';
+  ok('with the switch off it is', await step() > 0);
+  delete process.env.PRESERVE_OFF;
   // (2026-12-25, Uptut) A control that is part of a round the copy takes on a timer is drawn for the stop each page
   // happens to be on: its colour is not compared. One that is no part of a round still is.
   const aLive = await probeControls(b, `${base}/arrLive/desktop`, 'desktop');
