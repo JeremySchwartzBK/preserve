@@ -87,6 +87,26 @@ d.querySelector('.p').onclick=function(){document.documentElement.classList.add(
   const was = await run(true);
   assert.deepEqual(was.box, [800, 600, 'fixed'], 'with the rule off it stays over the screen: ' + JSON.stringify(was));
 }
+// A border set from a variable, its color alone set again after it: the browser reads that rule back with the width and
+// style empty, so the stylesheet is saved as written, from a file and from a <style> alike. PRESERVE_OFF=frameCssAsWritten
+{
+  const rule = (c) => `:root{--b:2px solid red}.${c}{border:var(--b);border-color:var(--c,rgb(1,2,3))}`;
+  const run = async (off) => {
+    if (off) process.env.PRESERVE_OFF = 'frameCssAsWritten'; else delete process.env.PRESERVE_OFF;
+    const o4 = fs.mkdtempSync(path.join(os.tmpdir(), 'frvr-')); fs.mkdirSync(path.join(o4, 'frames'), { recursive: true }); fs.mkdirSync(path.join(o4, 'raw'), { recursive: true });
+    fs.writeFileSync(path.join(o4, 'raw', 'c.css'), rule('one'));
+    const c4 = await b.newContext({ viewport: { width: 800, height: 600 } });
+    await c4.route('**/*', (rt) => { const u = rt.request().url(); return u.endsWith('c.css') ? rt.fulfill({ contentType: 'text/css', body: rule('one') }) : rt.fulfill({ contentType: 'text/html', body: u.startsWith('https://w.test/') ? `<head><link rel="stylesheet" href="/c.css"><style>${rule('two')}</style></head><body><p class="one">Card one</p><p class="two">Card two</p></body>` : '<body><iframe src="https://w.test/" width="300" height="200"></iframe></body>' }); });
+    const p4 = await c4.newPage(); await p4.goto('https://site.test/'); await p4.waitForTimeout(300);
+    await saveFrames(p4, o4, 'desktop', {}, { 'https://w.test/c.css': { status: 200, file: 'c.css', ct: 'text/css' } }, c4.request);
+    const st = JSON.parse(fs.readFileSync(path.join(o4, 'frames', 'desktop-0.json'), 'utf8')).states[0];
+    await p4.setContent(`<style>${st.css}</style>${st.body}`);
+    const w = await p4.evaluate(() => ['.one', '.two'].map((q) => getComputedStyle(document.querySelector(q)).borderTopWidth));
+    delete process.env.PRESERVE_OFF; await c4.close(); fs.rmSync(o4, { recursive: true, force: true }); return w;
+  };
+  assert.deepEqual(await run(false), ['2px', '2px'], 'both cards keep their outline');
+  assert.deepEqual(await run(true), ['0px', '0px'], 'with the rule off it is lost');
+}
 await b.close();
 fs.rmSync(out, { recursive: true, force: true });
 console.log('frame ext css: ok');
