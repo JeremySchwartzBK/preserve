@@ -183,7 +183,14 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   await clear();
   await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' })); await sleep(300);
   await page.evaluate(() => { window.__pvLv.rest = window.__pvLv.snap(); });
-  const settle = async () => { await sleep(700); let last = null; for (let i = 0; i < 8; i++) { const s = await page.evaluate(() => { const l = window.__pvLv.now(); return l.length + '|' + l.map((x) => x[0]).join(','); }); if (s === last) break; last = s; await sleep(250); } };
+  // Whether links or buttons of the menu are still coming in, by the page's own running animations. Dorina's "Bras" list
+  // brings its rows in one after another over three seconds: looked at after one, three of them were not there yet and
+  // stayed dead in the copy (Shopify working set, 2026-12-29). At most 40 s in all. PRESERVE_OFF=levelsCascade
+  let waited = 0;
+  const arriving = () => page.evaluate(() => { const L = window.__pvLv, s = L.sc; return !!s && document.getAnimations().some((x) => { const e = x.effect?.target, m = x.effect?.getComputedTiming?.();
+    return e && m && x.playState === 'running' && m.endTime < 6000 && s.contains(e) && (e.closest('a,button') || e.querySelector('a,button')); }); }).catch(() => false);
+  const settle = async () => { await sleep(700); let last = null; for (let i = 0; i < 8; i++) { const s = await page.evaluate(() => { const l = window.__pvLv.now(); return l.length + '|' + l.map((x) => x[0]).join(','); }); if (s === last) break; last = s; await sleep(250); }
+    if (!ruleOff('levelsCascade')) for (let i = 0; i < 16 && waited < 40000 && await arriving(); i++) { waited += 250; await sleep(250); } };
   const press = async (k) => { const p = await page.evaluate((k) => window.__pvLv.bring(k), k); if (!p) return false; await page.mouse.click(p[0], p[1]); await settle(); return at(page.url()) === at(url0); };
   const showing = () => page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
   // The same controls showing, but for a few: a slideshow turning beside the menu brings its own in and out.
@@ -291,7 +298,10 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         // (From a row inside a level by the rows that lead there, where they shut what they open. Girlfriend's menu, shut
         // whole with "Shop" open in it, did not open again, and only the first of its four inner rows was recorded;
         // 2026-12-28. PRESERVE_OFF=levelsStepBack)
-        if (q.path.length && !ruleOff('levelsStepBack')) for (const k of [...q.path].reverse()) { if (same(await showing(), shown) || !found.some((f) => f.i === i && f.row === k && f.u?.again)) break; await press(k); }
+        // (And by the level's own way back where it has one. Dorina's site counts how deep the menu stands, and a menu shut
+        // whole from its third level left the count one too high: each level after that opened a panel's width too far to
+        // the left, and five rows were never reached; Shopify working set, 2026-12-29. PRESERVE_OFF=levelsBackOut)
+        if (q.path.length && !ruleOff('levelsStepBack')) for (const k of [...q.path].reverse()) { if (same(await showing(), shown)) break; const f = found.find((f) => f.i === i && f.row === k), by = f?.u?.again ? k : ruleOff('levelsBackOut') ? null : f?.u?.by?.[0]; if (by == null || !(await press(by))) break; }
         if (!same(await showing(), shown)) { await shut(); if (!(menu = await open())) break; }
       }
       // A row that leads to a place on this very page: whether the site shuts the menu as it goes there. Contour & Kin's

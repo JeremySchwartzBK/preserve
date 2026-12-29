@@ -106,6 +106,23 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
     assert.equal(await tap('Boards'), 'Main Boards Decks Wheels Shoes', 'a list folds out inside the drawn level'); assert.equal(await tap('Main'), 'Shop Lines Gifts');
     assert.equal(await tap('Lines'), 'Alpha Beta'); await q.locator('menu-row.up').filter({ visible: true }).tap(); await q.waitForTimeout(150); assert.ok(await q.getByText('Gifts').filter({ visible: true }).count(), 'a bare arrow of the site\'s own making leads back'); assert.equal(await tap('Lines'), 'Alpha Beta'); assert.equal(await tap('='), ''); assert.equal(await tap('='), 'Shop Lines Gifts', 'and opens on its first level again');
   }
+  // A level whose row glides in well after the first, on a site that counts how deep its menu stands: shut whole from the
+  // third level, the count stays and the next level opens out of the window (Dorina, both).
+  for (const [off, kept] of [['', 4], ['levelsCascade', 3], ['levelsBackOut', 3]]) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}button,a{display:block;width:100%;height:44px;font:16px sans-serif}#burger{width:60px}#box{visibility:hidden;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff;overflow:hidden}#box.open{visibility:visible}
+.p{position:absolute;inset:0;background:#fff;visibility:hidden}.p.on{visibility:visible}.late{opacity:0}.on>.late{opacity:1;transition:opacity .2s 2.4s}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><div id="track"><button data-to="a">Shop</button><button data-to="b">Care</button><a href="/g">Gifts</a><a href="/n">News</a></div>
+<div class="p" id="a"><button class="back">Back</button><button data-to="a1">Round</button><a href="/a2">All</a></div><div class="p" id="a1"><button class="back">Back</button><a href="/r1">Ring</a><a href="/r2">Disc</a></div>
+<div class="p" id="b"><button class="back">Back</button><a href="/b1">Wash</a><button class="late" data-to="b2">Repair</button></div><div class="p" id="b2"><button class="back">Back</button><a href="/s1">Sole</a><a href="/s2">Lace</a></div></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>const $=(i)=>document.getElementById(i),st=[];let n=0;const box=$('box');
+$('burger').onclick=()=>{if(!box.classList.toggle('open')){n+=st.length;st.splice(0).forEach((e)=>e.classList.remove('on'))}};
+box.querySelectorAll('[data-to]').forEach((b)=>b.onclick=()=>{const e=$(b.dataset.to);st.push(e);e.style.left=e.style.right='';if(n){e.style.left=-n*100+'%';e.style.right=n*100+'%'}e.classList.add('on')});
+box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.remove('on'))</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://late.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://late.test/');
+    const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; if (process.env.PV_SAY) console.log(off, JSON.stringify(out)); assert.equal(out.kept, kept, off + JSON.stringify(out)); await p.context().close();
+  }
   // A menu whose list the site made once and brings out again at each press (Primitive Skate): the page keeps that very
   // list, hidden by our recording of the first press, and it is looked at without our hiding.
   for (const off of ['', 'levelsUnhide']) {
