@@ -557,7 +557,7 @@ export function dropRebuiltGalleries() {
     let id = null; try { id = JSON.parse(g.getAttribute('data-pv-gal')).id; } catch {}
     const own = (v) => id != null && (String(v) === String(id) || String(v).startsWith(id + ':'));
     if (window.__pvMarks) window.__pvMarks = window.__pvMarks.filter((m) => m.e.isConnected || !((m.path.length >= p.length && p.every((v, i) => m.path[i] === v)) || m.at.some(([k, v]) => /^data-pv-gal-/.test(k) && own(v))));
-    for (const x of document.body.querySelectorAll('[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick],[data-pv-gal-track],[data-pv-gal-lab],[data-pv-gal-mark]'))
+    for (const x of document.body.querySelectorAll('[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick],[data-pv-gal-track],[data-pv-gal-lab],[data-pv-gal-mark],[data-pv-gal-turn]'))
       for (const a of [...x.attributes]) if (/^data-pv-gal-/.test(a.name) && (gx.contains(x) || own(a.value))) x.removeAttribute(a.name);
     for (const x of [gx, ...gx.querySelectorAll('*')]) {
       for (const a of ['data-pv-gal', 'data-pv-gi', 'data-pv-cur']) x.removeAttribute(a);
@@ -1409,7 +1409,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest, markFirst, boxArrows]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest, markFirst, boxArrows, markTurns]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1860,7 +1860,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // slider, gap row 152). Their inline style at every step, so the copy moves them with the slides, and the capture
       // puts them back with the first slide instead of leaving them where our own tests stopped.
       const markEls = [...block.querySelectorAll('*')].filter((e) => !g.contains(e) && !e.contains(g)).slice(0, 600);
-      const markAt = () => markEls.map((e) => e.getAttribute('style') || ''), marks = [markAt()];
+      const markAt = () => { const a = markEls.map((e) => e.getAttribute('style') || ''); if (markTurns) a.c = markEls.map((e) => e.getAttribute('class') || ''); return a; }, marks = [markAt()];
       // Where each element sits (left edge and width, from the gallery's left edge) in every state: what the strip
       // model below is worked out from.
       const geo = () => { const gl = g.getBoundingClientRect().left; return els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round((r.left - gl) * 10) / 10, Math.round(r.width * 10) / 10]; }); };
@@ -2060,6 +2060,24 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       labCh.forEach((k, j) => labEls[k].setAttribute('data-pv-gal-lab', `${id}:${j}`));
       const markCh = markEls.map((_, k) => k).filter((k) => marks.some((m) => m[k] !== marks[0][k]) && !marks.some((m) => /url\(/.test(m[k]))).slice(0, 8);
       markCh.forEach((k, j) => markEls[k].setAttribute('data-pv-gal-mark', `${id}:${j}`));
+      // A row beside the slideshow in which one part after the other is the current one (a second slider tied to the
+      // first, or plain logos, names, numbers): the class names that go round its parts are read at every step as well.
+      // Girlfriend's press quotes light the logo of the paper quoted; the copy kept four of seven lit and never changed
+      // them, because each logo's lighting up had been taken for an entrance, which it is not either (Shopify working
+      // set, 2026-12-29). Only names that at every step some but not most of a row's parts have, and not always the same
+      // ones. Other platforms. PRESERVE_OFF=markTurns
+      const turnCh = [];
+      if (markTurns && states.length >= 2 && marks.every((m) => m.c)) {
+        const rows = new Map(), has = (m, k) => m.c[k].split(/\s+/);
+        markEls.forEach((e, k) => { if (marks.some((m) => m.c[k] !== marks[0].c[k]) && e.parentElement) { const p = e.parentElement; if (!rows.has(p)) rows.set(p, []); rows.get(p).push(k); } });
+        for (const [p, ks] of rows) {
+          if (ks.length < 2) continue;
+          const names = new Set(ks.flatMap((k) => marks.flatMap((m) => has(m, k))).filter(Boolean)), go = [...names].filter((t) => { const at = marks.map((m) => ks.filter((k) => has(m, k).includes(t)).join()); return new Set(at).size > 1 && at.every((x) => x && x.split(',').length * 2 <= p.children.length); });
+          if (go.length && turnCh.length + ks.length <= 60) for (const k of ks) turnCh.push([k, go, marks.map((m) => go.filter((t) => has(m, k).includes(t)))]);
+        }
+        turnCh.forEach(([k], j) => { const e = markEls[k]; e.setAttribute('data-pv-gal-turn', `${id}:${j}`); for (const x of [e, ...e.querySelectorAll('[data-pv-reveal]')]) if (x.hasAttribute('data-pv-reveal')) { x.removeAttribute('data-pv-reveal'); res.entrancesLeft = (res.entrancesLeft || 0) + 1; } });
+        if (turnCh.length) res.turns = turnCh.length;
+      }
       // A box the carousel code sized in pixels to its tallest slide (Flickity's viewport) is marked, with the slides'
       // parent, so the copy sizes it to its tallest slide again at any width: Ela House's quotes wrap onto more lines at
       // 1024 wide, and the saved 288 px box crowded them against the arrows (Jeremy, 2026-11-30).
@@ -2100,6 +2118,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const parents = new Set(moving.map(pa).filter(Boolean));
         for (const p of parents) { const kids = moving.filter((i) => pa(i) === p).sort((a, b) => states[0][a][3] - states[0][b][3]); for (const i of kids) { const before = p.children[states[0][i][3]] || null; if (homeDiff && (before === els[i] || (els[i].parentElement === p && els[i].nextElementSibling === before && before !== null))) continue; if (homeDiff && before === null && els[i].parentElement === p && !els[i].nextElementSibling) continue; p.insertBefore(els[i], before); } }
         for (const k of labCh) labEls[k].textContent = labs[0][k];
+        for (const [k, go, on] of turnCh) for (const t of go) markEls[k].classList.toggle(t, on[0].includes(t));
         for (const k of markCh) { if (marks[0][k]) markEls[k].setAttribute('style', marks[0][k]); else markEls[k].removeAttribute('style'); }
       };
       // Stepped on with its arrows: step back with its own back arrow first, so the site's code is on the first slide
@@ -2419,6 +2438,8 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (labCh.length) timed.lab = labCh.map((k) => labs.map((l) => l[k]));
       // The inline style for each step, one list per element marked data-pv-gal-mark.
       if (markCh.length) timed.mark = markCh.map((k) => marks.map((m) => ren(m[k])));
+      // The class names that go round a row beside it: [the names, those on at each step], per element marked data-pv-gal-turn.
+      if (turnCh.length) timed.turn = turnCh.map(([, go, on]) => [go.map(ren), on.map((l) => l.map(ren))]);
       if (pickAt) timed.pick = pickAt;
       // A track its slider laid out in pixels (Slick writes each slide's width and the track's width and shift for the
       // window it was set up in): the width of the box it slides in is noted, and the copy's player scales by it.
@@ -2490,7 +2511,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn'), otherPlatform() && !ruleOff('autoFoundArrows'), otherPlatform() && !ruleOff('firstRest'), otherPlatform() && !ruleOff('pickByMark'), otherPlatform() && !ruleOff('boxArrows')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn'), otherPlatform() && !ruleOff('autoFoundArrows'), otherPlatform() && !ruleOff('firstRest'), otherPlatform() && !ruleOff('pickByMark'), otherPlatform() && !ruleOff('boxArrows'), otherPlatform() && !ruleOff('markTurns')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:

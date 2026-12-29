@@ -47,7 +47,7 @@ await c.click('.slideDot >> nth=1'); await c.waitForTimeout(400);
 assert.equal(await on(), 1, 'and the second to the second');
 await c.click('[data-next]'); await c.waitForTimeout(400);
 assert.equal(await on(), 2, 'the arrow goes on from there');
-process.env.PRESERVE_OFF = 'pickerOrder,stagedFade';
+process.env.PRESERVE_OFF = 'pickerOrder,stagedFade,markTurns';
 const p2 = await b.newPage({ viewport: { width: 1100, height: 700 } });
 await p2.setContent(html); await p2.waitForTimeout(300);
 const out2 = await recordGalleries(p2, { watchMs: 1500, maxSteps: 14, maxMs: 40000 });

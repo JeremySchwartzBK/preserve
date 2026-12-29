@@ -2,6 +2,8 @@
 // progress bar under a carousel was left part way along, where our own recording and swipe tests stopped (Lantern's
 // case slider, gap row 152). Capture reads the inline style of parts outside the gallery in its block at every step
 // (capture.mjs, data-pv-gal-mark, cfg.mark); our player sets it with each step (build.mjs GALLERY_SCRIPT).
+// On other platforms the class names that go round a row beside it are followed too: which press logo is lit as the
+// quotes change (Girlfriend, a Shopify store, 2026-12-29).
 // Usage: node test-gallery-marks.mjs
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -51,5 +53,21 @@ try {
   await copy.click('.slick-prev'); await copy.waitForTimeout(900); const c = await left();
   assert.deepEqual([a0, a, b, c], ['0%', '25%', '50%', '25%'], 'the copy moves the progress mark with its arrows');
   assert.equal(await copy.evaluate(() => document.querySelector('.bar').style.zIndex), '3', 'and what the build added to the mark stays on');
+  // A row beside it, one of whose parts is the current one: names lit in turn, one of them taken for an entrance before.
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const NAMES = html.replace('</div><script id="owner">', '<style>.nm b{opacity:.5}.nm .on b{opacity:1}</style><div class="nm">' + [0, 1, 2, 3].map((j) => `<span class="n${j ? '' : ' on'}"><b${j === 1 ? ' data-pv-reveal="{}"' : ''}>Paper ${j}</b></span>`).join('') + '</div></div><script id="owner">')
+    .replace("bar.style.left = (25 * i) + '%';", "bar.style.left = (25 * i) + '%'; document.querySelectorAll('.nm .n').forEach(function (e, k) { e.classList.toggle('on', k === i) });");
+  const lit = async (off) => {
+    if (off) process.env.PRESERVE_OFF = 'markTurns'; else delete process.env.PRESERVE_OFF;
+    const p = await browser.newPage({ viewport: { width: 800, height: 600 } }); await p.setContent(NAMES); await p.waitForTimeout(300);
+    await recordGalleries(p, { watchMs: 3000, maxSteps: 8, maxMs: 20000 });
+    const sv = await p.evaluate(() => { for (const h of Object.values(window.__pvHome || {})) h(); document.getElementById('owner').remove(); return [document.querySelectorAll('.nm [data-pv-reveal]').length, document.body.outerHTML]; });
+    const q = await browser.newPage({ viewport: { width: 800, height: 600 } }); await q.setContent(`<!doctype html><html>${sv[1].replace('</body>', GALLERY_SCRIPT + '</body>')}</html>`); await q.waitForTimeout(300);
+    const on = () => q.evaluate(() => [...document.querySelectorAll('.nm .n')].map((e) => +e.classList.contains('on')).join('')), o = [sv[0], await on()];
+    for (const b of ['next', 'next', 'prev']) { await q.click('.slick-' + b); await q.waitForTimeout(900); o.push(await on()); }
+    await p.close(); await q.close(); return o;
+  };
+  assert.deepEqual(await lit(), [0, '1000', '0100', '0010', '0100'], 'the name lit goes with the slide, and none is an entrance');
+  assert.deepEqual((await lit(true)).slice(0, 3), [1, '1000', '1000'], 'the rule off: the first name stays lit');
   console.log('gallery marks: ok');
 } finally { await browser.close(); }
