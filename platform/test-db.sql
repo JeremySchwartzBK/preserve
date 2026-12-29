@@ -582,7 +582,7 @@ select approve_copy('pay00001', 1);
 select t.is((select status || ' ' || paid_with from copy where id = 'pay00001'), 'ready free', 'pay: free before payments start');
 select t.is((select (q->>'pay')::boolean from accept_quote('pay00002') q), false, 'pay: quote says free');
 reset role;
-update payment_settings set paying_from = now() - interval '1 minute', first_pages_free = false, packs = '[{"preserves": 3, "cents": 6000}]';
+update payment_settings set paying_from = now() - interval '1 minute', first_pages_free = false, home_cents = 2500, packs = '[{"preserves": 3, "cents": 6000}]';
 set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000f1');
 select t.is((select (q->>'total_cents')::int || ' ' || (q->>'pages')::int from accept_quote('pay00002') q), '3500 2', 'pay: $25 + two pages (one left out)');
 select t.fails($$select approve_copy('pay00002', 1)$$, 'payment-needed');
@@ -600,6 +600,8 @@ select t.is((select stripe_customer_id from studio where id = (select s from pay
 select checkout_paid('cs_1', 'pi_1', 3640);
 select checkout_paid('cs_1', 'pi_1', 3640);
 select t.is((select status || ' ' || paid_with from copy where id = 'pay00002'), 'ready card', 'pay: paid and Live');
+select t.is((select hosted_until = (date_trunc('month', now() at time zone 'UTC') + interval '37 months') at time zone 'UTC' from copy where id = 'pay00002'), true, 'pay: hosted three years, to the 1st of the month after');
+select t.is(hosted_until_from('2027-01-14 15:00Z')::date || ' ' || hosted_until_from('2027-01-25 23:00Z')::date, '2030-02-01 2030-02-01', 'pay: one month ends together');
 select t.is((select count(*)::int from purchase where state = 'paid'), 1, 'pay: heard twice, counted once');
 -- Unaccept: money back with its tax share; offline; can't be made Live again.
 select t.is((select (unaccept_copy('00000000-0000-0000-0000-0000000000f1', 'pay00002')->>'refund_cents')::int), 3640, 'pay: unaccept refunds all');
@@ -671,7 +673,7 @@ select t.is((select accept_by::date from copy where id = 'pay00007'), (now() + i
 select t.is((select accept_by(id, now() + interval '1 day')::date from copy where id = 'pay00007'), (now() + interval '15 days')::date, 'deadline: the date for an email about to go out');
 update payment_settings set deadlines_from = null; select refresh_accept_by();
 select t.is((select accept_by from copy where id = 'pay00007'), null, 'deadline: switched off again');
-update payment_settings set paying_from = null, first_pages_free = false, packs = '[]';
+update payment_settings set paying_from = null, first_pages_free = false, home_cents = 3500, packs = '[]';
 -- Tracking for marketing (schema-tracking.sql): first landing kept once, partner landings in order, funnel steps.
 select t.is((select count(*) > 0 from funnel_event where step = 'start'), true, 'tracking: starts are recorded');
 select t.is((select count(*) > 0 from funnel_event where step = 'signed_up'), true, 'tracking: sign-ups are recorded');

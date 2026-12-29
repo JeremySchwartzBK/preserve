@@ -19,11 +19,11 @@
 create table if not exists payment_settings (
   id                boolean primary key default true check (id),
   paying_from       timestamptz,                              -- null: Accept is free (as before payments)
-  home_cents        int not null default 2500 check (home_cents >= 0),
+  home_cents        int not null default 3500 check (home_cents >= 0),   -- $35 (Jeremy, 2026-12-29)
   page_cents        int not null default 500 check (page_cents >= 0),
   first_pages_free  boolean not null default true,            -- the launch special: on at launch (Jeremy, 2026-12-26)
-  -- Packs (Jeremy, 2026-12-26): 1 for $25, 5 for $100, 10 for $150. Extra pages are never discounted.
-  packs             jsonb not null default '[{"preserves": 5, "cents": 10000}, {"preserves": 10, "cents": 15000}]',
+  -- Packs (Jeremy, 2026-12-29): 1 for $35, 5 for $150, 10 for $250. Extra pages are $5 and never discounted.
+  packs             jsonb not null default '[{"preserves": 5, "cents": 15000}, {"preserves": 10, "cents": 25000}]',
   unaccept_hours    int not null default 24 check (unaccept_hours between 0 and 720),
   currency          text not null default 'usd'
 );
@@ -141,7 +141,7 @@ begin
   update copy_pin set resolved_at = now() where copy_id = cid and resolved_at is null
     and ((kind = 'issue' and coalesce(meta->>'report', '') = '') or kind = 'finding');
   update copy set status = case when room then 'ready' else 'archived' end, live_version = ver, updated_at = now(),
-    accepted_at = now(), paid_with = how, purchase_id = pid where id = cid;
+    accepted_at = now(), paid_with = how, purchase_id = pid, hosted_until = hosted_until_from(now()) where id = cid;
 end $$;
 revoke execute on function accept_now(text, int, text, uuid) from public, anon, authenticated;
 
@@ -461,3 +461,17 @@ do $$ begin
     grant execute on function accept_by(text, timestamptz), offer_open(text) to preserve_runner;
   end if;
 end $$;
+
+-- ---------------------------------------------------------------------------------------------------------------
+-- Three years, not forever (Jeremy, 2026-12-29): an accepted Preserve is kept online for three years from Accept,
+-- ending on the 1st of the month after, so Preserves accepted in one month all end together (accepted Jan 14 or
+-- Jan 25 2027: both run to Feb 1 2030). No automatic renewal; renewing is $25 for three more years, all pages included
+-- (renewal not built yet: nothing ends before 2030). Free and gifted Preserves get three years too.
+alter table payment_settings add column if not exists term_months int not null default 36 check (term_months between 1 and 240);
+alter table payment_settings add column if not exists renew_cents int not null default 2500 check (renew_cents >= 0);
+alter table copy add column if not exists hosted_until timestamptz;
+
+create or replace function hosted_until_from(t timestamptz) returns timestamptz language sql stable set search_path = public as $$
+  select (date_trunc('month', t at time zone 'UTC') + interval '1 month' + make_interval(months => p.term_months)) at time zone 'UTC'
+  from payment_settings p;
+$$;
