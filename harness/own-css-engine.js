@@ -405,6 +405,7 @@
   }
   function hoverTargets(cap) {
     if (!RULES) collect();
+    HOVER_INDEX = null;
     // Past the cap, the commonest hovers go first: each element ranks by the fewest elements any of its hover rules
     // reaches, so a rule the owner wrote for one block always makes it in and a colour change shared by hundreds of
     // links is what gets left out (ilovecreatives, manual review 2026-12-03: 890 elements, and the one block whose hover
@@ -422,12 +423,28 @@
     const list = all.filter(vis).sort(byReach).concat(all.filter((e) => !vis(e)).sort(byReach)).slice(0, cap).map((e) => +e.getAttribute('data-pz'));
     return { list, total: all.length };
   }
+  // Everything about the page that pointing at a part cannot change, read once for all the parts: the rules that have
+  // to do with :hover, what each matches at rest, and for every element the other rules it matches. Read again for each
+  // part, Minimad Things' 16,700 rules cost about a second a part, 400 parts a layout, and the step ran out of its
+  // twenty minutes (Shopify working set, 2026-12-28). PRESERVE_OFF=hoverIndex
+  let HOVER_INDEX = null;
+  function hoverIndex() {
+    const on = RULES.filter((r) => active(r.conds)), base = new Map();
+    for (const r of on) {
+      if (r.hover) continue;
+      let hits = []; try { hits = document.querySelectorAll(r.sel); } catch {}
+      for (const e of hits) { const l = base.get(e); if (l) l.push(r); else base.set(e, [r]); }
+    }
+    const hover = on.filter((r) => r.hover).map((r) => { let was = []; try { was = [...document.querySelectorAll(r.sel)]; } catch {} return { r, now: { ...r, sel: hovered(r.raw) }, was: new Set(was) }; });
+    return { base, hover };
+  }
   // Declarations of the elements a hover on element t changes, with t (and so its ancestors) hovered.
   function captureHover(t) {
+    const ix = window.__ocHoverIndex && window.__ocHoverChanged ? (HOVER_INDEX ||= hoverIndex()) : null;
     const el = document.querySelector(`[data-pz="${t}"]`);
     const marked = []; for (let x = el; x && x.nodeType === 1; x = x.parentElement) { x.setAttribute('data-pzh', ''); marked.push(x); }
     try {
-      const all = RULES.filter((r) => active(r.conds)).map((r) => (r.hover ? { ...r, sel: hovered(r.raw) } : r));
+      const all = ix ? null : RULES.filter((r) => active(r.conds)).map((r) => (r.hover ? { ...r, sel: hovered(r.raw) } : r));
       // Elements a hover can change: those a :hover rule now matches, or matched at rest (":not(:hover)").
       const affected = new Set();
       // (A rule inside @container counts for an element only where that element's own container is the size asked
@@ -441,13 +458,20 @@
       // twenty minutes twice, Shopify held-back set, 2026-12-27. Elements inside the part itself are always read, as a
       // variable set on it reaches them.)
       const only = window.__ocHoverChanged;
-      if (only) for (const r of RULES) { if (!r.hover || !active(r.conds)) continue; let now = [], was = []; try { now = [...document.querySelectorAll(hovered(r.raw))]; } catch {} try { was = [...document.querySelectorAll(r.sel)]; } catch {}
+      if (ix) for (const { r, now, was } of ix.hover) { let hits = []; try { hits = document.querySelectorAll(now.sel); } catch {}
+        const N = new Set(hits), take = (e) => { if (!affected.has(e) && e.hasAttribute('data-pz') && cqOk(r, e)) affected.add(e); };
+        for (const e of N) if (!was.has(e) || el.contains(e)) take(e);
+        for (const e of was) if (!N.has(e)) take(e); }
+      else if (only) for (const r of RULES) { if (!r.hover || !active(r.conds)) continue; let now = [], was = []; try { now = [...document.querySelectorAll(hovered(r.raw))]; } catch {} try { was = [...document.querySelectorAll(r.sel)]; } catch {}
         const N = new Set(now), W = new Set(was); for (const e of new Set([...now, ...was])) if ((N.has(e) !== W.has(e) || el.contains(e)) && e.hasAttribute('data-pz') && cqOk(r, e)) affected.add(e); }
       else for (const r of RULES) if (r.hover && active(r.conds)) for (const sel of [hovered(r.raw), r.sel]) { try { for (const e of document.querySelectorAll(sel)) if (e.hasAttribute('data-pz') && cqOk(r, e)) affected.add(e); } catch {} }
       const out = {};
       for (const e of affected) {
         const o = {};
-        for (const r of all) { let ok = false; try { ok = e.matches(r.sel) && cqOk(r, e); } catch {} if (ok) (o[r.pseudo] ||= []).push(r); }
+        if (ix) {
+          for (const r of ix.base.get(e) || []) if (cqOk(r, e)) (o[r.pseudo] ||= []).push(r);
+          for (const { now: r } of ix.hover) { let ok = false; try { ok = e.matches(r.sel) && cqOk(r, e); } catch {} if (ok) (o[r.pseudo] ||= []).push(r); }
+        } else for (const r of all) { let ok = false; try { ok = e.matches(r.sel) && cqOk(r, e); } catch {} if (ok) (o[r.pseudo] ||= []).push(r); }
         const res = {};
         for (const ps in o) { const d = cascade(o[ps].sort(cmpNormal)); if (d.length) res[ps] = filled(e, ps, d).map(([k, v, i]) => [k, v.includes('var(') ? resolveVars(e, ps, v, k) : v, i]); }
         out[e.getAttribute('data-pz')] = res;

@@ -21,7 +21,13 @@ const page = (what, late, k) => `<!doctype html><title>Home</title><style>body{m
 @keyframes go{from{transform:translateX(0)}to{transform:translateX(-10px)}}.row{display:flex;gap:30px;align-items:center;width:max-content;animation:go 60s linear infinite}.still{animation:none}</style>
 ${what === 's' ? strip(late, k) : what === 'p' ? strip(late, k, 1) : what === 't' ? turning(late, k) : row(late, k)}
 <div id="shopify-section-b" class="shopify-section" style="height:900px"><p>Bikes built for streets and trails.</p></div>`;
-const srv = http.createServer((q, r) => { const [what, late, k] = q.url.slice(1).split('-'); r.writeHead(200, { 'content-type': 'text/html' }); r.end(page(what, +late, +k)); }).listen(0);
+// A part far down that grows once it has come into the window; held = a sign-up pop-up keeps the page still.
+const grows = (held) => `<!doctype html><title>Home</title><style>body{margin:0}.held{position:fixed;width:100%;overflow:hidden;height:100vh}</style><body${held ? ' class="held"' : ''}>
+<div id="shopify-section-a" class="shopify-section" style="height:2600px"><p>Bikes built for streets and trails.</p></div>
+<div id="shopify-section-b" class="shopify-section"><h2>Riding guides</h2><div id="g" style="height:140px"></div></div><div id="shopify-section-c" class="shopify-section" style="height:900px"><p>About the shop.</p></div>
+${held ? '<div class="klaviyo-form klaviyo-popup" role="dialog" aria-modal="true" style="position:fixed;inset:0;z-index:9999;background:#fff"><h2>Get 10% off</h2><input type="email" placeholder="Email"><button aria-label="Close">x</button></div>' : ''}
+<script>new IntersectionObserver((l)=>{if(l.some((x)=>x.isIntersecting))g.style.height='600px'}).observe(g)</script>`;
+const srv = http.createServer((q, r) => { const [what, late, k] = q.url.slice(1).split('-'); r.writeHead(200, { 'content-type': 'text/html' }); r.end(what === 'g' ? grows(+late) : page(what, +late, +k)); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
 const b = await launch(), u = `http://127.0.0.1:${srv.address().port}`;
 const diff = (l, c) => compareLayout(l, c)['picture-size-differs'];
@@ -34,6 +40,14 @@ try {
   delete process.env.PRESERVE_OFF;
   const big = await probeLayout(b, `${u}/s-0-1.5`, { isCopy: true });
   assert.ok(diff(live, big).length >= 1, 'a strip whose pictures are another size is still found');
+
+  // A live page held still by its own pop-up is walked once the pop-up is gone, so a part that grows as it is reached
+  // has its real size (Little Big Bikes, 2026-12-28).
+  const size = (l, c) => compareLayout(l, c)['part-size-differs'].length, free = await probeLayout(b, `${u}/g-0-1`, { isCopy: true });
+  assert.equal(size(await probeLayout(b, `${u}/g-1-1`), free), 0, 'a part of a page held by a pop-up has its real size');
+  process.env.PRESERVE_OFF = 'layoutWalkFreed';
+  assert.ok(size(await probeLayout(b, `${u}/g-1-1`), free) >= 1, 'with the rule off the part is held again');
+  delete process.env.PRESERVE_OFF;
 
   // The live strip is standing still when it is read (it runs only in the window) and has pictures not drawn yet.
   const liveP = await probeLayout(b, `${u}/p-1-1`);

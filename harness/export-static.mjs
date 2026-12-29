@@ -45,7 +45,12 @@ let bytes = 0;
 function asset(abs) {
   abs = abs.split('#')[0];
   if (!memo.has(abs)) memo.set(abs, (async () => {
-    const get = (u) => fetch(u, { headers: { accept: 'image/webp,image/*,*/*;q=0.8', 'accept-encoding': 'identity' } }).catch(() => null);
+    // Asked for as the built page asks for it: a stylesheet on the site's own host names files on other hosts, and the
+    // capture server places those only under the build the asking page is of (server.mjs). Without that, the export's
+    // copy of the sheet kept "//cdn.shopify.com/..." as written and the clean-up took it out: the flag beside the
+    // country name on Murs du Temps (Shopify working set, 2026-12-28). Other platforms only for now. PRESERVE_OFF=cssAsked
+    const asker = otherPlatform() && !ruleOff('cssAsked') && abs.startsWith(base + '/') ? { referer: `${base}/${VARIANT}/desktop.html` } : {};
+    const get = (u) => fetch(u, { headers: { accept: 'image/webp,image/*,*/*;q=0.8', 'accept-encoding': 'identity', ...(u.startsWith(base + '/') ? asker : {}) } }).catch(() => null);
     // An owner upload named by the site's own Squarespace address (https://<site>.squarespace.com/s/logo.svg, littleripper
     // 2026-11-10): fetched from there now, displayable files only, like a same-site file the capture missed below.
     if (OWNER_UPLOAD.test(abs)) {
@@ -535,7 +540,13 @@ for (const layout of ['desktop', 'mobile']) {
     const name = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12) + '.webp';
     if (!fs.existsSync(path.join(assetDir, name))) { fs.writeFileSync(path.join(assetDir, name), buf); bytes += buf.length; }
     const w = Math.round(meta.width / dpr), h = Math.round(meta.height / dpr);
-    const pic = `<img src="a/${name}" alt="" decoding="async" class="preserve-embed-still" style="display:block;width:100%;max-width:${w}px;height:auto;aspect-ratio:${w}/${h};cursor:pointer;margin:0 auto" data-preserve-replica="1">`;
+    // The room it kept above and below itself (capture.mjs, stillRoom). One shown inside its own box needs none.
+    const room = $(el).is('[data-preserve-pin-still]') ? null : /^(-?[\d.]+) (-?[\d.]+)$/.exec($(el).attr('data-pv-still-room') || '');
+    $(el).removeAttr('data-pv-still-room');
+    // (And the side of its holder it stood at: stillSide.)
+    const side = $(el).is('[data-preserve-pin-still]') ? null : /^([lr]) (\d+)$/.exec($(el).attr('data-pv-still-side') || ''), mL = side?.[1] === 'l' ? `${side[2]}px` : 'auto', mR = side?.[1] === 'r' ? `${side[2]}px` : 'auto';
+    $(el).removeAttr('data-pv-still-side');
+    const pic = `<img src="a/${name}" alt="" decoding="async" class="preserve-embed-still" style="display:block;width:100%;max-width:${w}px;height:auto;aspect-ratio:${w}/${h};cursor:pointer;margin:${side ? `${room ? room[1] : 0}px ${mR} ${room ? room[2] : 0}px ${mL}` : room ? `${room[1]}px auto ${room[2]}px` : '0 auto'}" data-preserve-replica="1">`;
     // A block a refinement's AI pick asked to show as a picture (pins.mjs markPinStills) keeps its own box, so it stays
     // where the layout puts it and pins, tour stops and credits still find it; only what's inside is replaced.
     if ($(el).is('[data-preserve-pin-still]')) { $(el).removeAttr('data-preserve-still').removeAttr('data-preserve-pin-still').empty().append(pic); stills.push({ layout, src: 'pinned block', replaced: true }); continue; }

@@ -77,6 +77,30 @@ addEventListener('scroll',tick,{passive:true});tick()})();</script></body></html
   await c2.setContent('<!doctype html>' + R.saved.replace('</body>', () => SCROLL_FX_SCRIPT + '</body>')); await c2.waitForTimeout(300);
   for (const [k, y] of [600, 900, 1100, 1700].entries()) { const c = await cut(c2, y), l = R.L[k];
     assert.ok(Math.abs(c[0] - l[0]) <= 2 && Math.abs(c[1] - l[1]) <= 1.5, `at ${y} the copy's round cut is as live's: ${c} against ${l}`); }
+  // Two full-window pictures, the second coming up over the first (My Cure Store, 2026-12-28): the script writes the cut
+  // by its four corners, only while the section passes and one scroll late, and holds each picture in the window
+  // meanwhile. It leaves the cut above the box going down and at its edge coming up. Platforms other than Squarespace.
+  const HOLD = `(function(){var S=document.getElementById('s'),m=[].slice.call(document.querySelectorAll('.m'));addEventListener('scroll',function(){var t=S.getBoundingClientRect().top;m.forEach(function(x,i){var on=t<=0&&t>-innerHeight*1.5;x.style.position=on?'fixed':'absolute'})},{passive:true})})()`;
+  const two = `<!doctype html><html><body style="margin:0"><div style="height:200px"></div><div id="s"><div class="i"><div class="m"><div class="w" style="background:#c63"></div></div></div><div class="i"><div class="m"><div class="w" id="w2" style="background:#36c"></div></div></div></div><div style="height:2600px"></div>
+<style>.i{position:relative;height:100vh}.m{position:absolute;top:0;left:0;width:100%;height:100vh}.w{height:100%}</style><script id="hold">${HOLD}</script>
+<script>(function(){var w=document.getElementById('w2'),i=w.closest('.i'),late=null;addEventListener('scroll',function(){var t=i.getBoundingClientRect().top;if(late!=null)w.style.clipPath='polygon(0px '+late+'px, 100% '+late+'px, 100% 100%, 0% 100%)';late=t>innerHeight?innerHeight+1:Math.max(-140,Math.round(t))},{passive:true})})();</script></body></html>`;
+  const top2 = async (pg, y) => { for (const q of [y - 8, y - 4, y]) { await pg.evaluate((q) => scrollTo(0, q), q); await pg.waitForTimeout(60); } await pg.waitForTimeout(200); return pg.evaluate(() => { const w = document.getElementById('w2'), m = getComputedStyle(w).clipPath.match(/-?[\d.]+(px|%)/g) || [], v = m[0] === '0px' ? m[1] : m[0]; return Math.max(0, !v ? 0 : v.endsWith('%') ? parseFloat(v) / 100 * w.offsetHeight : parseFloat(v)); }); };
+  const Y2 = [200, 400, 650, 850, 1400];
+  const rec2 = async (off) => {
+    process.env.PRESERVE_PLATFORM = 'shopify'; if (off) process.env.PRESERVE_OFF = off;
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } }); await page.setContent(two); await page.waitForTimeout(300);
+    const L = []; if (!off) for (const y of Y2) L.push(await top2(page, y));
+    await scrollLinked(page); delete process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_OFF;
+    const mark = await page.evaluate(() => document.getElementById('w2').getAttribute('data-pv-scroll-clip'));
+    const saved = await page.evaluate(() => { document.querySelectorAll('script:not(#hold)').forEach((s) => s.remove()); return document.documentElement.outerHTML; }); await page.close();
+    return { L, mark, saved };
+  };
+  const [miss, two2] = [await rec2('scrollClipCorners'), await rec2()];
+  assert.ok(!miss.mark, 'without the rule the cut by corners is not recorded (the miss): ' + miss.mark);
+  assert.ok(two2.mark && two2.L[1] > 500 && two2.L[4] === 0, 'the cut by corners is recorded: ' + two2.mark + ' ' + two2.L);
+  const c3 = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await c3.setContent('<!doctype html>' + two2.saved.replace('</body>', () => SCROLL_FX_SCRIPT + '</body>')); await c3.waitForTimeout(300);
+  for (const [k, y] of Y2.entries()) { const c = await top2(c3, y); assert.ok(Math.abs(c - two2.L[k]) <= 12, `at ${y} the second picture is uncovered as far as live: ${c} against ${two2.L[k]}`); }
   console.log('scroll-linked clip share: ok');
 } finally { await browser.close(); }
 process.exit(0);

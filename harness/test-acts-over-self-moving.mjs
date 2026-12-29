@@ -32,6 +32,19 @@ try {
   const got = await page.evaluate(() => ({ tog: document.getElementById('tog').hasAttribute('data-pv-at'), dud: document.getElementById('dud').hasAttribute('data-pv-at') }));
   assert.ok(got.tog, 'the menu that opens over the slideshow is recorded: ' + JSON.stringify(rec));
   assert.equal(got.dud, false, 'a control that shows nothing is not a press, whatever the slideshow does meanwhile: ' + JSON.stringify(rec));
+  // A fold-out row under a part that moves on slowly by itself and never looks the same twice (Endless August's reviews
+  // over its footer rows): the row is known to have shut by its own marks. One that stays open is still left out.
+  const FOLD = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#rev{height:420px}h2{margin:0;height:44px}.in{display:none;height:110px;background:#cde}.b.active .in{display:block}</style></head><body><div id="rev"></div><footer><div class="b" id="b"><h2 id="row">Shop</h2><div class="in"></div></div></footer>
+<script>document.getElementById('row').addEventListener('click',function(){var c=document.getElementById('b').classList;STAY?c.add('active'):c.toggle('active')});var n=0;setInterval(function(){n++;document.getElementById('rev').style.background='hsl('+(n*47%360)+',80%,'+(40+n%30)+'%)'},1300)
+//# sourceURL=https://theme.example/x.js
+</script></body></html>`;
+  const fold = async (off, stay) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const c = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true }); await c.route('https://fold.test/**', (r) => r.fulfill({ contentType: 'text/html', body: FOLD.replace('STAY', String(!!stay)) })); await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://fold.test/'); await sleep(400); const r = await recordInteractions(p, 'mobile'); await c.close(); delete process.env.PRESERVE_OFF; return [r.kept, JSON.stringify(r).slice(0, 300)];
+  };
+  const [f1, f2, f3] = await Promise.all([fold(), fold('', true)]).then(async ([x, z]) => [x, await fold('pressMarksBack'), z]);
+  assert.equal(f1[0], 1, 'the row is kept: ' + f1[1]); assert.equal(f2[0], 0, 'with the rule off it is not: ' + f2[1]); assert.equal(f3[0], 0, 'nor one that stays open: ' + f3[1]);
   console.log('acts over self-moving: ok');
 } finally { await browser.close(); }
 process.exit(0);

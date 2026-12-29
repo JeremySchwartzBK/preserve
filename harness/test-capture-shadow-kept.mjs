@@ -11,9 +11,11 @@ const { SHADOW_SCRIPT } = await import('./build.mjs');
 const PAGE = `<!doctype html><body style="margin:0">
 <menu-list id="m"><a href="/a" style="width:100px;height:20px;display:block">Apparel</a><a href="/b" style="width:100px;height:20px;display:block">Cycling</a></menu-list>
 <search-box id="w" style="display:block;width:200px;height:40px"></search-box>
+<colour-chip id="c" style="display:block;width:18px;height:18px;background:#fc0;box-shadow:0 0 0 1px #999"></colour-chip>
 <pic-frame id="p"><span>caption</span></pic-frame>
 <account-button id="a" style="display:flex;width:80px;height:44px"><b slot="avatar" style="width:40px;height:20px;display:block">Account</b></account-button>
 <script>
+customElements.define('colour-chip',class extends HTMLElement{});
 class L extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<form>Sign in <input></form>'}}customElements.define('login-form',L);
 class A extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<style>button{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:0;padding:0;background:none;font:inherit}dialog{display:block;visibility:hidden;position:fixed}</style><button><slot name="avatar"><svg width="9" height="9"></svg></slot></button><dialog><h2>Sign in</h2><login-form></login-form></dialog>'}}customElements.define('account-button',A);
 class M extends HTMLElement{constructor(){super();const s=this.attachShadow({mode:'open'});s.innerHTML='<link rel="stylesheet" href="data:text/css,.row%7Bgap:10px%7D"><div part="list" class="row"><slot></slot></div>';const sh=new CSSStyleSheet();sh.replaceSync(':host{display:block}.row{display:flex}');s.adoptedStyleSheets=[sh]}}customElements.define('menu-list',M);
@@ -28,6 +30,9 @@ try {
   const [page, info, marks] = await run();
   assert.deepEqual(marks, [[true, false], [false, true], [false, true], [true, false]], 'the account button keeps the page\'s own label; the menu is kept; the search box and the frame with a picture of its own are photographed');
   assert.deepEqual(info.shadowKept.desktop, ['menu-list', 'account-button']);
+  // An empty element coloured by the page's own rules, with nothing sealed in it, stays; the sealed box beside it, a closed one, is still photographed.
+  assert.equal(await page.evaluate(() => document.getElementById('c').hasAttribute('data-preserve-still')), false, 'the colour chip stays'); assert.equal(info.shadowBare.desktop, 1);
+  process.env.PRESERVE_OFF = 'stillNotBare'; { const [q] = await run(); delete process.env.PRESERVE_OFF; assert.equal(await q.evaluate(() => document.getElementById('c').hasAttribute('data-preserve-still')), true, 'photographed with the rule off'); await q.close(); }
   // The copy: no component code, the saved tree attached by our script.
   const html = await page.evaluate(() => document.getElementById('m').outerHTML);
   const copy = await b.newPage({ viewport: { width: 800, height: 600 } });
@@ -78,12 +83,45 @@ document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')
   };
   assert.deepEqual(await drawer(), ['shut', 'in its box', 'shut', 'shut'], 'the drawer opens in its box, and its own close button and its dimmer shut it');
   assert.deepEqual(await drawer(null, BOXLESS), ['shut', 'in its box', 'shut', 'shut'], 'and so does one whose element has no box of its own');
+  // And one that has come up by itself before any press, so that it is put aside as a pop-up while its own button is
+  // pressed (Mackage's sign-up window again, 2026-12-28): shut in the copy, and its button opens it in its box.
+  const TIMED = BOXLESS.replace('<div part="base" style="display:none!important">', '<div part="base">').replace('id="d" class="drawer">', 'id="d" class="drawer" role="dialog" aria-modal="true"><h2>Sign up</h2><form><input type="email"></form>').replace('<nav>', '<div>').replace('</nav>', '</div>').replace('z-index:9}', 'z-index:999}');
+  assert.deepEqual(await drawer(null, TIMED), ['shut', 'in its box', 'shut', 'shut'], 'a window that also comes up by itself is shut until its button is pressed');
+  await assert.rejects(drawer('ownWindowShut', TIMED), /the press is recorded/, 'that rule off: the press is not seen'); delete process.env.PRESERVE_OFF;
+  // A small script of the owner's that the copy keeps may be what brings it up: it stays shut until its button is pressed.
+  { const { OWN_SHUT_SCRIPT } = await import('./build.mjs');
+    const run2 = async (guard, flag) => { const c = await b.newPage({ viewport: { width: 800, height: 600 } });
+      await c.setContent(`<body><button id="o" aria-controls="w">sign up</button><div id="w" data-pv-ownshut style="display: none;">window</div>${flag ? `<script>window.${flag}=true</script>` : ''}${guard}<script>const w=document.getElementById('w');setTimeout(()=>{w.style.display='contents';w.setAttribute('open','')},150);document.getElementById('o').onclick=()=>{setTimeout(()=>w.style.display='block',50)};addEventListener('keydown',()=>w.style.display='none')</script></body>`);
+      const st = () => c.evaluate(() => w.style.display + (w.hasAttribute('open') ? ' open' : '')); await c.waitForTimeout(400); const got = [await st()];
+      await c.click('#o'); await c.waitForTimeout(200); got.push(await st()); await c.keyboard.press('Escape'); await c.waitForTimeout(100); got.push(await st()); await c.close(); return got; };
+    assert.deepEqual(await run2(OWN_SHUT_SCRIPT), ['none', 'block', 'none'], 'the owner\'s timer does not open it; its button does');
+    // The check's own looks are held the same; only the styles step, which sets each state itself, is let through.
+    assert.equal((await run2(OWN_SHUT_SCRIPT, '__pvStill'))[0], 'none', 'nor while the check looks');
+    assert.equal((await run2(OWN_SHUT_SCRIPT, '__pvReads'))[0], 'contents open', 'the styles step sets states itself');
+    assert.equal((await run2(''))[0], 'contents open', 'without the script it comes up by itself'); }
   // The copy's stylesheet has nothing for the named pieces of a sealed part: the page's rules for them travel inside it
   // (Element Matcha's phone menu, 2026-12-28), variables, media rules and rules hung on [open] with them.
   const PARTS = DRAWER.replace('side-drawer::part(box){position:relative;width:300px;height:100%;background:#fff}', ':root{--w:300px}@media (min-width:100px){:where(.drawer,.modal)::part(box){position:relative;width:var(--w);height:50%;background:#fff}}.drawer[open]::part(box){height:100%}').replace('<style>', '<style data-pv-own="1">');
   const bare = async (off) => drawer(off, PARTS, (h) => h.replace(/<style data-pv-own="1">.*?<\/style>/s, '<style>side-drawer:not([open]){display:none}</style>'));
   assert.deepEqual(await bare(), ['shut', 'in its box', 'shut', 'shut'], 'the page\'s rules for its pieces are kept with it');
   assert.deepEqual(await bare('shadowParts'), ['shut', 'no box'], 'that rule off: no box');
+  // A shorthand with a variable and one of its longhands set again: the rest of it is kept too (Mackage's product
+  // window had no background, 2026-12-28).
+  const bg = async (off) => { if (off) process.env.PRESERVE_OFF = off; const p = await b.newPage(); await p.setContent(DRAWER.replace('height:100%;background:#fff}', 'height:100%;background:rgb(var(--bg));background-image:var(--none)}').replace('<style>', '<style>:root{--bg:1 2 3;--none:none}')); await p.waitForTimeout(200); await p.evaluate(() => { const d = document.getElementById('d'); d.open(); d.style.cssText = 'display:block;height:60px'; });
+    await shadowStills(p, out, 'desktop', {}); delete process.env.PRESERVE_OFF; const t = await p.evaluate(() => { const k = document.getElementById('d').getAttribute('data-pv-shadow'); return k ? atob(k) : ''; }); await p.close(); return /background-color: rgb\(1,? 2,? 3\)/.test(t); };
+  assert.equal(await bg(), true, 'the background colour is kept'); assert.equal(await bg('shadowPartsWhole'), false, 'that rule off: lost');
+  // A height the site keeps on the page's root by script stays by name: the copy leaves the bar of announcements out and
+  // keeps its height there as nought (Mackage's menu veil began 45 px under its header, 2026-12-28).
+  const root = async (off) => { if (off) process.env.PRESERVE_OFF = off; const p = await b.newPage(); await p.setContent(DRAWER.replace('side-drawer::part(dim){position:fixed;inset:0;', ':root{--gap:7px}side-drawer::part(dim){position:fixed;inset:0;top:calc(var(--bar) + var(--gap));')); await p.waitForTimeout(200); await p.evaluate(() => { document.documentElement.style.setProperty('--bar', '45px'); const d = document.getElementById('d'); d.open(); d.style.cssText = 'display:block;height:60px'; });
+    await shadowStills(p, out, 'desktop', {}); delete process.env.PRESERVE_OFF; const t = await p.evaluate(() => { const k = document.getElementById('d').getAttribute('data-pv-shadow'); return k ? atob(k) : ''; }); await p.close(); return /calc\([^;]*7px\)/.test(t) && /var\(--bar, 45px\)/.test(t); };
+  assert.equal(await root(), true, 'the height on the root is kept by name, the one from the stylesheet as it is'); assert.equal(await root('shadowPartsRoot'), false, 'that rule off: a fixed number');
+  // A piece measured by a value the press writes on the element ("100% less --top") follows it (Mackage's phone menu,
+  // 2026-12-28): at rest the value is not there, and the piece was saved the whole window tall.
+  const LESS = PARTS.replace('.drawer[open]::part(box){height:100%}', '.drawer[open]::part(box){height:calc(200% - var(--top, 0px))}').replace("this.style.display='contents'", "this.style.display='contents';this.style.setProperty('--top','600px')");
+  assert.ok(LESS.split('--top').length === 3, 'the page writes it');
+  const less = (off) => drawer(off, LESS, (h) => h.replace(/<style data-pv-own="1">.*?<\/style>/s, '<style>side-drawer:not([open]){display:none}</style>'));
+  assert.deepEqual((await less()).slice(0, 2), ['shut', 'in its box'], 'a value written by the press sizes the piece');
+  assert.deepEqual((await less('shadowPartsLive')).slice(0, 2), ['shut', 'no box'], 'that rule off: twice as tall');
   assert.deepEqual(await drawer('shadowOpened'), ['shut', 'no box'], 'that rule off: the content opens with no box, as before');
   console.log('capture shadow kept: ok');
 } finally { await b.close(); fs.rmSync(out, { recursive: true, force: true }); }

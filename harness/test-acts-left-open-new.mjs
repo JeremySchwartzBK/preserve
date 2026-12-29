@@ -7,6 +7,8 @@
 // menu, a Framer site, saved open over the desktop copy's header; round 8, 2026-12-24; PRESERVE_OFF=leftPinnedDrop).
 // So is one whose holder is new as well, when it is of a kind the page did not hold before (Amby's menu inside a header
 // drawn anew; PRESERVE_OFF=leftNewKind).
+// So is a part of a new kind drawn into the shut menu's own strip, which no press brought (Outpace's "View all products"
+// button, which its search draws where the menu keeps its foot; PRESERVE_OFF=leftNewPart).
 // A layer that was there from the start, and one the page's own code drew without a framework, stay as they are.
 // Usage: node test-acts-left-open-new.mjs
 import assert from 'node:assert/strict';
@@ -52,5 +54,23 @@ try {
   assert.equal(l.old, true, 'a layer there from the start stays');
   if (l.plain !== undefined && await page.evaluate(() => !!document.getElementById('plain'))) assert.equal(l.plain, true, 'one drawn without a framework stays');
   assert.ok((rec.states || []).some((s) => /tog/.test(s.what)), 'other presses are kept as before');
+  // The strip at a menu's foot: empty at first, the menu's own links come with the press, and later the page draws a
+  // button for something else there, unseen while the menu is shut.
+  const FOOT = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}.foot{display:none;position:fixed;left:0;bottom:0;width:400px;height:200px;background:#cde}.foot.on{display:block}button{padding:10px}</style></head>
+<body><button class="burger" aria-expanded="false">Menu</button><div style="height:1500px">Shop</div><div class="foot"></div><script>
+var B=document.querySelector('.burger'),F=document.querySelector('.foot'),n=0;
+B.addEventListener('click',function(){var on=F.classList.toggle('on');B.setAttribute('aria-expanded',on);if(on&&!F.querySelector('.links')){var l=document.createElement('div');l.className='links';l.innerHTML='<a href="/a">Shirts</a> <a href="/b">Shoes</a>';F.appendChild(l)}
+n++});
+document.addEventListener('pointermove',function(){if(!n||F.classList.contains('on')||F.querySelector('.all'))return;var a=document.createElement('div');a.className='all';a.innerHTML='<button>View all products</button>';F.appendChild(a)});</script></body></html>`;
+  const strip = async (off) => {
+    process.env.PRESERVE_OFF = off; const p = await ctx.newPage();
+    await p.route('https://foot.test/**', (r) => r.fulfill({ contentType: 'text/html', body: FOOT }));
+    await p.goto('https://foot.test/'); await sleep(300); const r2 = await recordInteractions(p, 'desktop'); delete process.env.PRESERVE_OFF;
+    const o = await p.evaluate(() => { const f = document.querySelector('.foot'); f.style.display = 'block'; return { all: !!f.querySelector('.all') && f.querySelector('.all').checkVisibility(), drawn: !!f.querySelector('.all'), states: (JSON.parse(document.getElementById('preserve-acts-data')?.textContent || '[]')).length }; }); await p.close(); return { ...o, kept: r2.kept };
+  };
+  const now = await strip(''), was = await strip('leftNewPart');
+  assert.ok(now.drawn && now.states >= 1, 'the menu is kept, and the button was drawn: ' + JSON.stringify(now));
+  assert.equal(now.all, false, 'the button no press brought stays out of the menu: ' + JSON.stringify(now));
+  assert.equal(was.all, true, 'the rule off: it stands in the menu, as before (the test sees the difference): ' + JSON.stringify(was));
 } finally { await browser.close(); }
 console.log('acts-left-open-new: ok');

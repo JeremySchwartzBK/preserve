@@ -38,5 +38,17 @@ try {
   assert.equal(red, 0, 'no docked player in the photo');
   assert.ok(green > all * 0.95, 'the widget itself fills the photo');
   assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector('header')).opacity + getComputedStyle(document.querySelector('my-reel').shadowRoot.getElementById('dock')).opacity), '11', 'header and docked part are shown again');
+  // A part with clear ground is photographed clear: Sharge's logo stood on a white box in the grey phone menu.
+  await p.setContent(`<!doctype html><style>body{margin:0;background:#fff}div.bar{background:#fff;padding:20px}my-logo{display:block;width:120px;height:40px}</style><div class="bar"><my-logo></my-logo></div>
+<script>customElements.define('my-logo', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<canvas width="120" height="40"></canvas>'; const c = this.shadowRoot.querySelector('canvas').getContext('2d'); c.fillRect(0, 0, 60, 40); } });</script>`);
+  const corner = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    await p.evaluate(() => document.querySelector('my-logo').removeAttribute('data-preserve-still'));
+    const i2 = {}; await shadowStills(p, out, 'mobile', i2); delete process.env.PRESERVE_OFF;
+    const r = await sharp(path.join(out, 'stills', Object.keys(i2.shadowStills).pop())).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const at = (x, y) => r.data[(y * r.info.width + x) * 4 + 3]; return [at(10, 10), at(r.info.width - 5, 10)];
+  };
+  assert.deepEqual(await corner(), [255, 0], 'drawn part solid, the rest clear'); assert.deepEqual(await corner('stillsClear'), [255, 255], 'the rule off: on its ground, as before');
+  assert.equal(await p.evaluate(() => !!document.getElementById('pv-still-clear') || document.querySelector('my-logo').hasAttribute('data-pv-clear')), false, 'nothing of ours is left');
   console.log('ok');
 } finally { await b.close(); fs.rmSync(out, { recursive: true, force: true }); }

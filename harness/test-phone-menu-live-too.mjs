@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { launch } from './lib.mjs';
-import { probePhoneMenu, menuLostLinks, menuMisplaced } from './check.mjs';
+import { probePhoneMenu, menuLostLinks, menuMisplaced, menuFootOff } from './check.mjs';
 
 const page = (btn, script) => `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>
 body{margin:0;font:16px sans-serif} .hero{height:1200px;background:#235;color:#fff;padding:20px}
@@ -21,6 +21,7 @@ const PAGES = {
   '/silent': page(BTN, ''),
   '/opens': page(BTN, `document.querySelector('.menu-button').addEventListener('click', () => document.getElementById('panel').classList.toggle('open'));`),
   '/none': page('', ''),
+  '/tall': page(BTN, `document.querySelector('.menu-button').addEventListener('click', () => { const p = document.getElementById('panel'); p.style.cssText = 'inset:0 0 auto 0;height:calc(100% + 55px)'; p.classList.add('open'); });`),
   '/empty': page(BTN, `document.querySelector('.menu-button').addEventListener('click', () => { const p = document.getElementById('panel'); p.innerHTML = ''; p.classList.add('open'); });`),
 };
 const server = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(PAGES[q.url] || ''); });
@@ -43,5 +44,9 @@ try {
   assert.equal(menuMisplaced(good, { shop: [20, 180, 50], wholesale: [20, 180, 100], explore: [20, 180, 155] }).length, 0, 'the whole menu a little higher is the same menu');
   assert.equal(menuMisplaced(good, { shop: [20, 120, 90], wholesale: [20, 120, 140], explore: [20, 120, 195] }).length, 0, 'nor do shorter boxes of the same words from the same edge count');
   assert.equal(full.at && Object.keys(full.at).length, full.items.length, 'each link of the menu is placed');
+  // A menu that runs past the window's foot (Glacier Gaming), and one that ends there or is a short drop-down.
+  const tall = await probePhoneMenu(browser, at + '/tall', { list: true });
+  assert.deepEqual([full.foot, tall.foot], [0, 55]);
+  assert.deepEqual([menuFootOff(full.foot, tall.foot), menuFootOff(0, 0), menuFootOff(-300, -350), menuFootOff(null, 55), menuFootOff(0, null)], [55, 0, 0, 0, 0]);
   console.log('ok: the phone-menu test answers for a live page');
 } finally { await browser.close(); server.close(); }
