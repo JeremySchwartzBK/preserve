@@ -22,16 +22,26 @@ const ROWS = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewp
 //# sourceURL=https://theme.example/x.js
 </script></body></html>`;
 
+// Questions of which one at a time is open, all shut at rest: rows, not tabs (Buzzclear). Low in the window,
+// so that with the next one open instead the screen looks nearly as it did at rest.
+const ASKS = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;font:16px sans-serif}main{height:580px;background:#eef}summary{list-style:none}.head{display:flex;justify-content:space-between;height:60px}.in{height:160px;background:#cde}.tail{height:900px}</style></head>
+<body><main></main><div class="box">${['How does it work?', 'How much should you take?', 'What is it made of?'].map((q) => `<div class="accordion"><details><summary><div class="head"><h3>${q}</h3><h3 class="plus">+</h3></div></summary><div class="in">An answer</div></details></div>`).join('')}</div><div class="tail"></div>
+<script>(function(){var all=[].slice.call(document.querySelectorAll('details'));document.querySelector('.box').addEventListener('click',function(e){var d=e.target.closest('summary')&&e.target.closest('details');if(d)all.forEach(function(o){if(o!==d)o.open=false})})})()
+//# sourceURL=https://theme.example/x.js
+</script></body></html>`;
+
 const browser = await launch();
 try {
-  const record = async (off) => {
+  const record = async (off, body = ROWS) => {
     if (off) process.env.PRESERVE_OFF = off;
-    const c = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true }); await c.route('https://rows.test/**', (r) => r.fulfill({ contentType: 'text/html', body: ROWS })); await c.addInitScript(LISTEN_INIT);
+    const c = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true }); await c.route('https://rows.test/**', (r) => r.fulfill({ contentType: 'text/html', body })); await c.addInitScript(LISTEN_INIT);
     const p = await c.newPage(); await p.goto('https://rows.test/'); const r = await recordInteractions(p, 'mobile'); await c.close(); delete process.env.PRESERVE_OFF; return r.states.map((s) => !!(s.u || {}).again);
   };
   const on = await record(), off = await record('pressHeading');
   assert.deepEqual(on, [true, true], 'both rows shut on a second tap: ' + JSON.stringify(on));
   assert.ok(!off.includes(true), 'pressed in its middle, an opened row was not seen to shut: ' + JSON.stringify(off));
+
+  const asks = await record('', ASKS); assert.deepEqual(asks, [true, true, true], 'each question shuts on a second tap: ' + JSON.stringify(asks));
 
   const http = await import('node:http');
   const srv = http.createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end(site(q.url.slice(1))); }); await new Promise((r) => srv.listen(0, r));
