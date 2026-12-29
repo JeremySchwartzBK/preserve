@@ -2158,7 +2158,7 @@ addEventListener('resize',free)})()</script>`;
 const ACT_SCRIPT = `<script id="preserve-acts">(function(){
 var D;try{D=JSON.parse(document.getElementById('preserve-acts-data').textContent)}catch(x){return}if(!D||!D.length)return;
 function at(id){return document.querySelector('[data-pv-at="'+id+'"]')}
-var on=[];
+var on=[],ours=function(){};
 // Closing undoes only the class names opening really changed: a name the press took away on the live page but the
 // saved page never carried (Maiden Home's header lost "scrolled-past-header" when a menu opened, recorded part way
 // down the page) was handed to the header when the menu closed, and stayed. Our stylesheet, showing each menu in
@@ -2178,7 +2178,7 @@ if(c[0].some(function(x){return !e.classList.contains(x)})||c[1].some(function(x
 // it answers only while that one is open, and goes with it, the deepest first.
 function under(i){var d=D[i];if(d.id)D.forEach(function(o,j){if(on[j]&&o.k==='n'&&o['in']===d.id)set(j,0)})}
 function upOf(d){for(var j=0;j<D.length;j++)if(D[j].id===d['in'])return j;return -1}
-function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;if(!v)under(i);on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)})}
+function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;if(!v)under(i);on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)});ours()}
 // A dialog the live page opens as a modal is lifted over the page by the browser; opened by its attribute alone it stays
 // where it stands in the page, out of sight (interact.mjs modalDialogs). Its dimmer is put back with it, and Escape or a
 // press beside it, which the browser and the site answer on the live page, close the state too.
@@ -2263,6 +2263,18 @@ var box=at(g);if(box&&window.IntersectionObserver)new IntersectionObserver(funct
 window.__pvPlays=(window.__pvPlays||[]);window.__pvPlays.push({T:T,clock:function(){return(performance.now()-t0)%T}});
 raf=requestAnimationFrame(tick)});
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
+// The same for the pointer. An owner's script kept in the copy lights a card itself, by a class name our record of that
+// effect also switches: the record of one card had put out another's words, or its own, on two cards of six (60-site
+// test, 2026-12-29). A recorded hover of class names alone, one of them written in such a script, first waits a quarter
+// of a second; when anything but us switches one of its names, all such hovers with that name are left to the script.
+// window.__pvNoHovTheirs switches it off.
+(function(){if(!hov||window.__pvNoHovTheirs||!window.MutationObserver)return;var code='',L=[],E=[];
+[].forEach.call(document.querySelectorAll('script[data-pv-owner]'),function(x){code+=x.textContent+'\\n'});if(!code)return;
+D.forEach(function(d){if(d.k!=='h'||(d.add&&d.add.length)||d.re)return;var n=[],id;for(id in d.ch){var c=d.ch[id];if(!c.c||c.s||c.m||c.a||c.x||c.w)return;c.c[0].concat(c.c[1]).forEach(function(x){if(n.indexOf(x)<0)n.push(x)})}
+n=n.filter(function(x){return code.indexOf(x)>=0});if(!n.length)return;d.ask=1;L.push([d,n]);for(id in d.ch){var e=at(id);if(e&&E.indexOf(e)<0)E.push(e)}});
+if(!L.length)return;var ob=new MutationObserver(function(R){var f=[];R.forEach(function(r){var a=(r.oldValue||'').split(/\\s+/);L.forEach(function(q){q[1].forEach(function(x){if(f.indexOf(x)<0&&(a.indexOf(x)>=0)!==r.target.classList.contains(x))f.push(x)})})});
+if(f.length)L.forEach(function(q){if(q[0].own||!q[1].some(function(x){return f.indexOf(x)>=0}))return;q[0].own=1;var i=D.indexOf(q[0]);if(on[i]){on[i]=false;delete q[0].did}})});
+E.forEach(function(e){ob.observe(e,{attributes:true,attributeFilter:['class'],attributeOldValue:true})});ours=function(){ob.takeRecords()}})();
 function parts(d){var l=[];d.t.concat(Object.keys(d.ch),d.add||[]).forEach(function(id){var e=at(id);if(e&&l.indexOf(e)<0)l.push(e)});return l}
 function cover(e){var r=e.getBoundingClientRect();return r.width>=innerWidth*0.95&&r.height>=innerHeight*0.95}
 function inside(d,n){return parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&e.contains(n)})||(!!d.id&&D.some(function(o,j){return on[j]&&o.k==='n'&&o['in']===d.id&&inside(o,n)}))}
@@ -2285,7 +2297,8 @@ if(on[i]?(has(u.by,n)||(u.again&&has(d.t,n))):(has(d.t,n)&&on[upOf(d)])){e.preve
 if(u.tab&&!on[i])D.forEach(function(o,j){if(on[j]&&o.k==='n'&&(o.u||{}).tab&&o['in']===d['in'])set(j,0)});set(i,on[i]?0:1,1);return}}},true)})();
 D.forEach(function(d,i){var u=d.u||{};if(d.k==='n')return;d.t.forEach(function(id){var t=at(id);if(!t)return;
 if(d.k==='h'){if(!hov)return;var tm;
-t.addEventListener('mouseenter',function(){clearTimeout(tm);D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&((o.u||{}).set!=null?o.u.set===u.set:!holds(o,t)))set(j,0)});set(i,1)});
+function enter(){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&((o.u||{}).set!=null?o.u.set===u.set:!holds(o,t)))set(j,0)});set(i,1)}
+t.addEventListener('mouseenter',function(){clearTimeout(tm);if(d.own)return;if(!d.ask)return enter();clearTimeout(d.wait);d.wait=setTimeout(function(){if(d.own||!t.matches(':hover'))return;d.ask=0;enter()},250)});
 if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
@@ -3733,7 +3746,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         dropCarouselArrowActs($);
         if (otherPlatform() && !ruleOff('actsWindowTall') && outName !== 'index.html') actsWindowTall($, PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.height);
         fixSharedAdds($);
-        $('body').append(ACT_SCRIPT);
+        $('body').append((ruleOff('hoverTheirs') ? '<script>window.__pvNoHovTheirs=1</script>' : '') + ACT_SCRIPT);
         if (otherPlatform() && !ruleOff('faintTapPass')) $('body').append(FAINT_TAP_SCRIPT);
       }
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
