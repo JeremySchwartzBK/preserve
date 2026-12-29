@@ -53,6 +53,7 @@ export const REAL_SWIPERS_BACK = () => {
   return n;
 };
 import { mathForm, ownMotions } from './own-forms.mjs';
+import { hasHoverRead } from './has-hover.mjs';
 import { ruleOff } from './rules.mjs';
 
 // A page that loads itself again when its window changes width ("on resize, if the width changed, reload": a snippet
@@ -1408,7 +1409,15 @@ async function layoutCss(base, stage, layout, report) {
         for (const ps in d[i]) { stateRules.push(`${rel}${ps}{${ser(d[i][ps])}}`); hoverRules++; }
       }
     }
-    report.hover = { targets: targets.list.length, of: targets.total, rules: hoverRules };
+    // And what it changes in the box around it (has-hover.mjs). Other platforms. PRESERVE_OFF=hasHover
+    let around = 0;
+    if (otherPlatform() && !ruleOff('hasHover')) for (const h of await page.evaluate(hasHoverRead).catch(() => [])) {
+      if (![h.x, h.box, h.sub].every((i) => T.has(i))) continue;
+      const text = ser(h.d); if (!text) continue;
+      unique.add(h.x); unique.add(h.box); unique.add(h.sub); around++;
+      stateRules.push(`.u${h.box}:has(.u${h.x}:hover)${h.sub === h.box ? '' : ` .u${h.sub}`}${h.ps}{${text}}`);
+    }
+    report.hover = { targets: targets.list.length, of: targets.total, rules: hoverRules, ...(around ? { around } : {}) };
 
     const inline = await page.evaluate(() => window.__oc.inlineVars());
     const attrVars = ruleOff('attrVars') ? {} : await page.evaluate(() => window.__oc.attrVars()).catch(() => ({}));

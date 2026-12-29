@@ -2118,9 +2118,13 @@ const DISMISS_SCRIPT = `<script id="preserve-dismiss">document.addEventListener(
 // its header over the first (Pluto Aerospace's phone header, a Framer site: the copy over the menu button is at
 // opacity 0, and live its own button opens the menu as well); in the copy that one has no press of ours, so the menu
 // never opened (custom-built sites, round 8, 2026-12-24). Other platforms only. PRESERVE_OFF=faintTapPass
+// (Judged as the finger goes down: the dark layer behind SoccerMaxx's phone menu shuts the menu and fades at once, was
+// then taken for one no one can see, and the same tap went on to the menu button under it, which opened the menu
+// again; Shopify, 2026-12-29. window.__pvNoFaintDown)
 const FAINT_TAP_SCRIPT = `<script id="preserve-faint-tap">(function(){
 function faint(e){for(var a=e;a&&a!==document.body&&a!==document.documentElement;a=a.parentElement){var s=getComputedStyle(a);if(+s.opacity<0.05||s.visibility==='hidden')return true}return false}
-document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest||t.closest('[data-pv-actc]')||!faint(t))return;
+var dn=null,df=false;if(!window.__pvNoFaintDown)window.addEventListener('pointerdown',function(e){dn=e.target;df=!!dn&&dn.nodeType===1&&faint(dn)},true);
+document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest||t.closest('[data-pv-actc]')||!(t===dn?df:faint(t)))return;
 var l=document.elementsFromPoint(e.clientX,e.clientY);for(var k=0;k<l.length;k++){var c=l[k].closest&&l[k].closest('[data-pv-actc]');if(c&&!t.contains(c)&&!faint(c)){e.preventDefault();e.stopPropagation();c.click();return}}},true);
 })();</script>`;
 

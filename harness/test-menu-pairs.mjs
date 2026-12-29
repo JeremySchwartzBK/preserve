@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
 import { recordMenuLevels, pressMenuShut, menuStays } from './menu-levels.mjs';
-import { ACT_SCRIPT } from './build.mjs';
+import { ACT_SCRIPT, FAINT_TAP_SCRIPT } from './build.mjs';
 import { launch, PROFILES } from './lib.mjs';
 
 const acts = [{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { esc: true } }];
@@ -54,6 +54,11 @@ try {
   // A site's own small box around a close button that takes no press itself (Contour & Kin).
   const boxed = on.html.replace(/<div role="button"[^>]*id="x"[\s\S]*?<\/div>/, '<x-shut id="x" style="display:block"><button aria-label="Close menu" style="width:8px;height:8px;pointer-events:none"><svg width="4" height="4"></svg></button></x-shut>'); assert.notEqual(boxed, on.html);
   assert.equal(await tap(boxed, ['#burger', '#x']), '', 'the small box shuts it too');
+  // The dark layer lies over the menu button and is out of sight at once: the tap that shuts the menu is not also one on the button (SoccerMaxx).
+  const shade = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#burger{width:60px;height:60px}#drawer{position:fixed;inset:0;visibility:hidden}#drawer.open{visibility:visible}#shade{position:fixed;inset:0;background:rgba(20,20,20,.7)}</style></head><body><button id="burger" data-pv-at="1">=</button><div id="drawer" data-pv-at="2"><div id="shade" data-pv-at="3"></div><p style="position:absolute;bottom:0">Menu</p></div><script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ ...acts[0], ch: { ...acts[0].ch, 3: { c: [['on'], []] } } }])}</script>${ACT_SCRIPT}${FAINT_TAP_SCRIPT}</body></html>`;
+  assert.equal(await tap(shade, ['#burger']), 'drawer', 'the button opens it');
+  assert.equal(await tap(shade, ['#burger', '#shade']), '', 'a tap on the dark layer over the button shuts it');
+  assert.equal(await tap(shade, ['#burger', '#shade'], () => { window.__pvNoFaintDown = 1; }), 'drawer', 'without the rule the same tap opens it again');
   // The check presses the X on both pages.
   const shuts = async (html, before) => { const c = await browser.newContext({ ...PROFILES.mobile.context }), p = await c.newPage(); if (before) await p.addInitScript(before);
     await p.route('http://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: html })); await p.goto('http://copy.test/'); const r = await pressMenuShut(p, async () => { await p.locator('#burger').tap(); return true; }); await c.close(); return r; };

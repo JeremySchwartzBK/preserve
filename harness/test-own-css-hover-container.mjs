@@ -39,5 +39,14 @@ try {
   const afresh = await all(false), once = await all(true);
   assert.deepEqual(once, afresh);
   assert.ok(JSON.stringify(once[2]).includes('green') && JSON.stringify(once[1]).includes('none') && JSON.stringify(once[2]).includes('9px'), 'the hovers are there at all: ' + JSON.stringify(once));
+  // What pointing at a part changes in the box around it (has-hover.mjs; the line under Dorina's open menu, 2026-12-29).
+  const { hasHoverRead } = await import('./has-hover.mjs');
+  await page.setContent(`<style>ul::after{content:"";display:none;height:2px;transition:opacity 1s} ul:has(li:is([aria-expanded=true],:hover,:focus-visible))::after{display:block}
+.grid:has(> .card:hover) .note{opacity:.4;color:red!important} @media (max-width:500px){ul:has(li:hover){color:pink}}</style>
+<ul data-pz=1><li data-pz=2>a</li><li data-pz=3>b</li></ul><div class="grid" data-pz=4><div class="card" data-pz=5>c</div><p class="note" data-pz=6>n</p></div>`);
+  const before = await page.evaluate(() => [document.documentElement.outerHTML, document.styleSheets[0].cssRules.length]);
+  const got = await page.evaluate(hasHoverRead);
+  assert.deepEqual(got, [{ x: 2, box: 1, sub: 1, ps: '::after', d: [['display', 'block', false]] }, { x: 3, box: 1, sub: 1, ps: '::after', d: [['display', 'block', false]] }, { x: 5, box: 4, sub: 6, ps: '', d: [['opacity', '0.4', false], ['color', 'red', true]] }]);
+  assert.deepEqual(await page.evaluate(() => [document.documentElement.outerHTML, document.styleSheets[0].cssRules.length]), before, 'the page is left as it was');
   console.log('own-css hover container: ok');
 } finally { await b.close(); }
