@@ -26,6 +26,7 @@ import { probeHeaderMenus, lostHeaderMenus } from './header-menus.mjs';
 // Video players and Squarespace's video backgrounds (the resize check leaves the same ones out).
 export const VIDEO_SELECTOR = 'video, .video-player, .sqs-video-background, .sqs-video-background-native, .ps-video-background, .ps-video-background-native, [data-config-video], [data-config-native-video], [data-config-video-background]';
 export const SCREENS = 3;             // screens hovered (desktop), as probeMotion watches
+const HOVER_AGAIN = 8;                // parts pointed at again in the copy (hoverAgain)
 const HOVER_GRID = [4, 6];            // rows x columns the mouse visits on each screen
 const MAX_IMAGES = 80, MAX_DRAG = 5, MAX_SECTIONS = 14, MAX_BACKS = 16;
 const PX = 48;                        // a pixel counts as changed past this sum of channel differences (probeMotion's)
@@ -68,13 +69,14 @@ const r3 = (v) => +v.toFixed(3);
 // Leaf blocks on screen (as probeMotion picks them), in viewport pixels.
 const blocksOnScreen = (page) => page.evaluate(() => {
   const sel = '[id^="block-"],[data-block-id]';
-  const els = [];
+  const els = [], nth = {}; // some builders give several parts the same name: which of them this is
   const out = [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel)).map((b) => {
+    const nm = b.id || b.getAttribute('data-block-id'), n = nth[nm] = (nth[nm] ?? -1) + 1;
     const r = b.getBoundingClientRect();
     const x0 = Math.max(0, r.left), y0 = Math.max(0, r.top), x1 = Math.min(innerWidth, r.right), y1 = Math.min(innerHeight, r.bottom);
     if (x1 - x0 < 24 || y1 - y0 < 24) return null;
     els.push(b);
-    return { id: window.__preserveAnchor(b).blockId, at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
+    return { id: window.__preserveAnchor(b).blockId, at: window.__preserveAnchor(b), x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0), l: r.left, t: r.top, n };
   }).filter(Boolean);
   window.__pvBlocksSeen = els;
   return out;
@@ -265,11 +267,12 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           const ta = await blockTops(page); idleShot = await shot(page);
           const tz = await blockTops(page); if (!tz.some((t, i) => Math.abs(t - ta[i]) > 0.5)) { ti = tz; break; } await sleep(500);
         }
-        const best = {};
+        const best = {}, where = {};
         const [rows, cols] = HOVER_GRID;
         for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
           const cc = r % 2 ? cols - 1 - c : c; // back and forth, as a hand would
-          await page.mouse.move(Math.round(vw * (cc + 0.5) / cols), Math.round(vh * (r + 0.5) / rows), { steps: 4 });
+          const mx = Math.round(vw * (cc + 0.5) / cols), my = Math.round(vh * (r + 0.5) / rows);
+          await page.mouse.move(mx, my, { steps: 4 });
           await sleep(350);
           // A block the page moved while the mouse was about (a self-playing slideshow above it changing height: Minnie
           // Bird's hero carried the whole "get the app" section 8 px down every few seconds, and its pictures and
@@ -284,13 +287,16 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
           let ta = await blockTops(page);
           for (let k = 0; k < 2 && !ruleOff('idleFollowsShift') && ta.some((t, i) => Math.abs(t - tb[i]) > 0.5); k++) { await sleep(450); tb = await blockTops(page); sh = await shot(page); ta = await blockTops(page); }
           if (ta.some((t, i) => Math.abs(t - tb[i]) > 0.5)) continue;
-          blocks.forEach((b, i) => { const dy = Math.round((ta[i] ?? t0[i]) - (t0[i] ?? 0)); best[b.id] = Math.max(best[b.id] || 0, changed(base, sh, b, 0, Math.abs(dy) > 1 ? dy : 0)); });
+          blocks.forEach((b, i) => { const dy = Math.round((ta[i] ?? t0[i]) - (t0[i] ?? 0)); const ch = changed(base, sh, b, 0, Math.abs(dy) > 1 ? dy : 0);
+            // Where the mouse was, from the part's own corner, when it changed most: hoverAgain points there in the copy.
+            if (ch > (best[b.id] || 0)) where[b.id] = { dx: mx - b.l, dy: my - (b.t + (ta[i] ?? t0[i]) - (t0[i] ?? 0)), top: b.t, n: b.n };
+            best[b.id] = Math.max(best[b.id] || 0, ch); });
         }
         for (const [bi, b] of blocks.entries()) {
           const dyI = ti ? Math.round((ti[bi] ?? t0[bi]) - (t0[bi] ?? 0)) : 0;
           const idle = changed(base, idleShot, b, 0, Math.abs(dyI) > 1 ? dyI : 0);
           if (idle > 0.01) continue; // moves by itself: probeMotion's job
-          if (out.hover[b.id] == null || best[b.id] > out.hover[b.id]) { out.hover[b.id] = r3(best[b.id]); remember(b.at); }
+          if (out.hover[b.id] == null || best[b.id] > out.hover[b.id]) { out.hover[b.id] = r3(best[b.id]); if (where[b.id]) (out.hoverAt ||= {})[b.id] = where[b.id]; remember(b.at); }
         }
         await page.mouse.move(0, 0);
       }
@@ -615,6 +621,47 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     await page.evaluate(() => document.getElementById('pv-vid-hide')?.remove()).catch(() => 0);
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
   finally { await ctx.close(); }
+  return out;
+}
+
+// The mouse in the hover pass visits fixed places in the window, so a part that sits a little higher or lower in the
+// copy can have the mouse on its button on one page and beside it on the other: a button that answers the mouse on both
+// read as lost (two Squarespace sites of a 60-site test, 2026-12-28). Each part found lost is looked at once more in the
+// copy, brought to the height in the window it had on the live page and pointed at in the same place on the part.
+// Returns { part: share changed } for the parts it found; the caller keeps the larger reading.
+// PRESERVE_OFF=hoverAgain
+export async function hoverAgain(browser, url, live, ids) {
+  const out = {}, todo = ids.filter((id) => live.hoverAt?.[id]).slice(0, HOVER_AGAIN);
+  if (!todo.length || ruleOff('hoverAgain')) return out;
+  const ctx = await browser.newContext({ ...PROFILES.desktop.context, ignoreHTTPSErrors: true });
+  await copyOnly(ctx); await ctx.addInitScript(ANCHOR);
+  const page = await ctx.newPage();
+  try {
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 });
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    await addStyle(page, 'html,body{scroll-behavior:auto!important}');
+    // Videos hidden, as in the hover pass.
+    await addStyle(page, VIDEO_SELECTOR.split(',').map((x) => x.trim() + ', ' + x.trim() + ' *').join(', ') + '{visibility:hidden!important}');
+    const H = await page.evaluate(() => document.documentElement.scrollHeight), vh = await page.evaluate(() => innerHeight);
+    for (let y = 0; y < Math.min(H, vh * (SCREENS + 1)); y += Math.round(vh * 0.7)) { await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), y); await sleep(250); }
+    for (const id of todo) {
+      const w = live.hoverAt[id];
+      await page.mouse.move(0, 0);
+      const there = await page.evaluate(([id, top, n]) => {
+        const sel = '[id^="block-"],[data-block-id]';
+        const e = [...document.querySelectorAll(sel)].filter((b) => !b.querySelector(sel) && (b.id || b.getAttribute('data-block-id')) === id)[n];
+        if (!e) return false;
+        scrollTo({ top: scrollY + e.getBoundingClientRect().top - top, behavior: 'instant' }); return true;
+      }, [id, w.top, w.n]).catch(() => false);
+      if (!there) continue;
+      await sleep(1500);
+      const b = (await blocksOnScreen(page)).find((x) => x.id === id && x.n === w.n); if (!b) continue;
+      const base = await shot(page); await sleep(600);
+      if (changed(base, await shot(page), b) > 0.01) continue; // moves by itself
+      await page.mouse.move(Math.round(b.l + w.dx), Math.round(b.t + w.dy), { steps: 4 }); await sleep(600);
+      out[id] = r3(changed(base, await shot(page), b));
+    }
+  } catch { /* what was found so far */ } finally { await ctx.close().catch(() => {}); }
   return out;
 }
 

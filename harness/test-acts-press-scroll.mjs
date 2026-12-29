@@ -47,5 +47,21 @@ try {
   await copy.evaluate(() => document.getElementById('up').scrollIntoView({ block: 'center', behavior: 'instant' })); await sleep(200);
   await copy.click('#up'); await sleep(1500);
   assert.equal(await copy.evaluate(() => scrollY), 0, 'the other button goes back to the top');
+  // An arrow the site puts away as soon as the page has scrolled (an older Squarespace template): below the window's
+  // edge, so bringing it into view scrolls the page. It is pressed from the top instead (2026-12-29).
+  const AWAY = SITE.replace('theme.test', 'static1.squarespace.com').replace('class="arrow"', 'class="arrow scroll-indicator"').replace('height:90vh', 'height:110vh').replace('</style>', '.away{opacity:0;pointer-events:none}</style>');
+  const HIDES = THEME.replace("DOMContentLoaded', function () {", "DOMContentLoaded', function () { addEventListener('scroll', function () { document.getElementById('down').classList.toggle('away', scrollY > 0); });");
+  for (const off of ['', 'scrollArrowAtTop']) {
+    process.env.PRESERVE_OFF = off;
+    const c2 = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c2.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: AWAY }));
+    await c2.route('https://static1.squarespace.com/site.js', (r) => r.fulfill({ contentType: 'text/javascript', body: HIDES }));
+    await c2.addInitScript(LISTEN_INIT);
+    const p2 = await c2.newPage(); await p2.goto('https://site.test/'); await sleep(600);
+    const r2 = await recordInteractions(p2, 'desktop'), m = await p2.evaluate(() => document.getElementById('down').getAttribute('data-pv-goto'));
+    assert.equal(!!m, !off, `${off || 'the arrow that hides'}: ${m} ${JSON.stringify(r2.skipped)}`);
+    await c2.close();
+  }
+  delete process.env.PRESERVE_OFF;
   console.log('acts press scroll: ok');
 } finally { await browser.close(); }
