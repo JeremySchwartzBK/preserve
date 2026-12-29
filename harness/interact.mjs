@@ -1695,7 +1695,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // A press that also opened something (a panel that opens and is scrolled into view) is that opening, as before:
     // with the page back where it was, what it opened still shows.
     if (went && (left || ((s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
-    if (went) out.goto = (out.goto || 0) + 1;
+    // (Believed when it does so a second time. A window an earlier step left half open had put the page away at the place
+    // it was then; the first press anywhere shut it and the page went back there, so Guests on Earth's menu button was
+    // kept as one that scrolls down the page and its menu was never recorded; Shopify, 2026-12-29. PRESERVE_OFF=goesTwice)
+    if (went && SHOP && !c.wentOnce && !ruleOff('goesTwice')) {
+      c.wentOnce = 1; order.splice(order.indexOf(c) + 1, 0, c); out.goneOnce = (out.goneOnce || 0) + 1;
+      await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {});
+    } else if (went) out.goto = (out.goto || 0) + 1;
     // A press that tells the page it opened something (its own aria-expanded now "true") opens that, whatever share of
     // the window it showed by the time we looked: Boom Supersonic's phone menu slides in over the films it pauses, and
     // in a full capture it had shown less than the share above when the shot was taken (round 6, 2026-12-24).
