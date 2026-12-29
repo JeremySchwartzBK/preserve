@@ -3274,6 +3274,20 @@ export const INTRO_INIT = (o) => {
   // browser's own animations are therefore noted from the first frame, timed from the first of them; what the script
   // restyles is still followed from when the content is ready (Shopify working set, 2026-12-26).
   let e0 = null;
+  // The wait before an opening holds neither our machine's own standstills (a frame that took over 60 ms counts as one
+  // ordinary frame) nor the time the part's photo took to arrive: The Essential's hero words came in 2.2 seconds after
+  // the page had opened in the copy, on an empty picture, recorded beside three other copies; the same two causes as in
+  // scrollReveals (revealLostFrames, revealAfterPhoto). Shopify working set, 2026-12-29. Other platforms.
+  // PRESERVE_OFF=introLostFrames
+  const slow = []; let lastF = null;
+  const beat = () => { const n = document.timeline.currentTime; if (lastF != null && n - lastF > 60) slow.push([n, n - lastF - 17]); lastF = n; if (performance.now() < end || tracks.size) requestAnimationFrame(beat); };
+  if (o.lost) { requestAnimationFrame(beat); document.addEventListener('load', (ev) => { const i = ev.target; if (i && i.localName === 'img') i.__pvIn = document.timeline.currentTime; }, true); }
+  const waited = (e, from, at) => {
+    if (!o.lost || !(at > from)) return Math.max(0, Math.round(at - from));
+    let v = from; for (const i of e.localName === 'img' ? [e] : e.querySelectorAll('img')) if (i.__pvIn > v && i.__pvIn <= at) v = i.__pvIn;
+    const gone = slow.reduce((q, [n, d]) => q + (n > v && n <= at + 1 ? Math.min(d, n - v) : 0), 0);
+    return Math.max(0, Math.round(at - v - gone));
+  };
   const noteAnims = (now) => {
     for (const a of document.getAnimations()) {
       if (seenA.has(a)) continue; seenA.add(a);
@@ -3301,7 +3315,7 @@ export const INTRO_INIT = (o) => {
       a.finished.then(() => { rec.fin = 1; }, () => {});
       a.addEventListener('cancel', () => { if (!rec.fin) rec.cut = 1; });
       const l = R.by.get(e) || { a: [], st: Infinity, at: now, lk0: lookOf(e) }; l.a.push(rec);
-      l.st = Math.min(l.st, Math.max(0, Math.round((a.startTime == null ? now : a.startTime) - (t0 ?? (e0 ??= a.startTime == null ? now : a.startTime))))); R.by.set(e, l);
+      l.st = Math.min(l.st, waited(e, t0 ?? (e0 ??= a.startTime == null ? now : a.startTime), a.startTime == null ? now : a.startTime)); R.by.set(e, l);
     }
   };
   if (o.early) { const pre = () => { if (t0 != null) return; noteAnims(document.timeline.currentTime); requestAnimationFrame(pre); }; requestAnimationFrame(pre); }
@@ -3354,7 +3368,7 @@ export const INTRO_INIT = (o) => {
       const vary = P.filter((p, j) => new Set(f.map((x) => x[1][j])).size > 1); if (!vary.length) continue;
       const k = f.map((x) => { const o = { offset: +((x[0] - T.t0) / d).toFixed(4) }; for (const p of vary) o[p] = x[1][P.indexOf(p)]; return o; });
       k[0].offset = 0; k[k.length - 1].offset = 1;
-      R.by.set(e, { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], st: Math.max(0, Math.round(T.t0 - t0)), at: now });
+      R.by.set(e, { a: [{ k, d: Math.round(d), dl: 0, e: 'linear', n: 1 }], st: waited(e, t0, T.t0), at: now });
     }
     if (performance.now() < end || tracks.size) requestAnimationFrame(tick); else { R.done = true; R.mo.disconnect(); }
   };
@@ -8302,7 +8316,7 @@ export async function capture(url, outDir, opts = {}) {
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
-    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst'), early: otherPlatform() && !ruleOff('introEarly'), endOnly: otherPlatform() && !ruleOff('introEndOnly') });
+    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst'), early: otherPlatform() && !ruleOff('introEarly'), endOnly: otherPlatform() && !ruleOff('introEndOnly'), lost: otherPlatform() && !ruleOff('introLostFrames') });
     if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
     if (!ruleOff('countUps')) await ctx.addInitScript(COUNT_INIT);
     const page = await ctx.newPage();

@@ -2027,6 +2027,30 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
             return { lost: n0 - L.ch.length - (L.sc || []).length, left: L.ch.length + (L.sc || []).length + L.fresh.length };
           }, c.i).catch(() => null);
           if (inn && inn.lost && !inn.left) { skip('hover belongs to a part inside'); keep = false; }
+          // What the inner part's turn marked outside itself (on the page's body: "a menu is open") is still in the
+          // state, and may be the large part's own (a header that turns solid wherever it is pointed at) or not. The
+          // page is asked: with the pointer on a spot of the large part where no inner part lies, what does not come
+          // is the inner part's. SoccerMaxx's and Sharge's page dimmed with the pointer on the logo or the cart
+          // (Shopify working set, 2026-12-29). PRESERVE_OFF=hoverOwnSpot
+          else if (inn && inn.lost && !ruleOff('hoverOwnSpot')) {
+            const spot = await page.evaluate((i) => {
+              const t = document.querySelector(`[data-preserve-ic~="${i}"]`), inner = [...(window.__pvHin || [])].filter((e) => e.isConnected && e !== t && t.contains(e)), r = t.getBoundingClientRect();
+              const x0 = Math.max(4, r.left), x1 = Math.min(innerWidth - 4, r.right), y0 = Math.max(2, r.top), y1 = Math.min(innerHeight - 2, r.bottom);
+              for (const fy of [0.5, 0.25, 0.75]) for (let k = 1; k < 40; k++) { const x = x0 + (x1 - x0) * k / 40, y = y0 + (y1 - y0) * fy, e = document.elementFromPoint(x, y); if (e && t.contains(e) && !inner.some((n) => n.contains(e) || e.contains(n) && e !== t && n.getBoundingClientRect().width > 0 && e.getBoundingClientRect().width < r.width / 2) && !e.closest('summary,[aria-expanded],[aria-haspopup]')) return { x, y }; }
+              return null;
+            }, c.i).catch(() => null);
+            if (spot) {
+              await page.mouse.move(spot.x, spot.y); await sleep(900);
+              if (process.env.PV_DEBUG_IA) console.log('  own spot', JSON.stringify(spot));
+              const own = await page.evaluate(() => { const L = window.__pvLast; if (!L) return null; const came = ([e, d]) => Object.keys(d).some((a) => e.getAttribute(a) !== d[a][0]);
+                const not = L.ch.filter((x) => !came(x));
+                // (One element can hold both kinds of mark in its class names: each name on its own.)
+                let cut = 0; for (const x of L.ch) { const d = x[1]; if (not.includes(x) || !d.class) continue; const T = (v) => String(v || '').split(/\s+/).filter(Boolean), was = T(d.class[0]), then = T(d.class[1]), now = T(x[0].getAttribute('class'));
+                  const next = [...was.filter((n) => then.includes(n) || now.includes(n)), ...then.filter((n) => !was.includes(n) && now.includes(n))]; if (next.length !== then.length || next.some((n) => !then.includes(n))) { cut++; d.class = [d.class[0], next.join(' ')]; } } L.rest = (L.rest || []).concat(not); L.ch = L.ch.filter((x) => !not.includes(x)); return { lost: not.length + cut, left: L.ch.length + (L.sc || []).length + L.fresh.length }; }).catch(() => null);
+              await page.mouse.move(away.x, away.y, { steps: 3 }); await closed();
+              if (own && own.lost) { out.notOwnSpot = (out.notOwnSpot || 0) + own.lost; if (!own.left) { skip('hover belongs to a part inside'); keep = false; } }
+            }
+          }
         }
         // What the first of two tries wrote on the menu and the site has left there or written again since (where the
         // menu stands) is no change the second time round: it is taken from the first. Little Big Bikes' menu was kept

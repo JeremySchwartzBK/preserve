@@ -124,5 +124,28 @@ ${'<p>More of the page.</p>'.repeat(60)}<script src="https://theme.test/menu.js"
   assert.equal(await menus([PAGES.once[0], PAGES.once[1], 'twiceKeepsPlace'], true, true), 0, 'switched off, in the corner');
   assert.equal(s1, 'm1 - m2 -', 'two menus that share one panel each show their own list');
   assert.notEqual(s0, 'm1 - m2 -', 'switched off, the second is lost');
+  // A header that listens for the pointer, its menus marking the page's body as they open ("a menu is open": the page
+  // dims). The middle of the header is a menu word, yet pointing at the logo dims nothing (SoccerMaxx, Sharge). What the
+  // header itself does wherever it is pointed at stays ("solid").
+  const DIM = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}header{position:relative;z-index:2;display:flex;height:70px;align-items:center;background:#eee}.solid header{background:#fff}nav{display:flex;margin-left:300px}.it{padding:20px}
+.sub{display:none;position:absolute;left:0;top:70px;width:900px;height:240px;background:#c9d}[data-open="1"]>.sub{display:block}#shade{position:fixed;inset:0;background:rgba(0,0,0,.4);opacity:0}.menu-on #shade{opacity:1}</style></head><body>
+<header id="head"><a id="logo" href="/" style="padding:20px 40px">Logo</a><nav>${[1, 2, 3, 4, 5].map((i) => `<div class="it" id="i${i}"><a href="/shop/${i}">Menu ${i}</a><div class="sub">Things in ${i}</div></div>`).join('')}</nav></header>${'<p>More of the page.</p>'.repeat(60)}<div id="shade"></div><script src="https://theme.test/menu.js"></script></body></html>`;
+  const DIMJS = `var B = document.body, h = document.getElementById('head'); h.addEventListener('mouseenter', function () { B.classList.add('solid'); }); h.addEventListener('mouseleave', function () { B.classList.remove('solid'); });
+    document.querySelectorAll('.it').forEach(function (m) { m.addEventListener('mouseenter', function () { m.setAttribute('data-open', '1'); B.classList.add('menu-on'); }); m.addEventListener('mouseleave', function () { m.setAttribute('data-open', '0'); B.classList.remove('menu-on'); }); });`;
+  const dim = async (off, js = DIMJS) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } }); await ctx.addInitScript(LISTEN_INIT);
+    await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: DIM })); await ctx.route('https://theme.test/menu.js', (r) => r.fulfill({ contentType: 'text/javascript', body: js }));
+    const page = await ctx.newPage(); await page.goto('https://site.test/'); await sleep(300); const rec = await recordInteractions(page, 'desktop');
+    const out = (await page.content()).replace(/<script src="https:\/\/theme.test[^>]*><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>');
+    const copy = await ctx.newPage(); await ctx.route('https://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: out })); await copy.goto('https://copy.test/'); await sleep(300);
+    const at = async (x, y) => { await copy.mouse.move(600, 700); await sleep(600); await copy.mouse.move(x, y); await sleep(600); return copy.evaluate(() => document.body.className.split(' ').filter(Boolean).sort().join(' ')); };
+    const q = await copy.evaluate(() => { const r = document.querySelector('#i2>a').getBoundingClientRect(); return [r.x + r.width / 2, r.y + 8]; });
+    const r = [await at(60, 35), await at(...q)]; await ctx.close(); return [r, rec.notOwnSpot || 0];
+  };
+  const d1 = await dim(), d0 = await dim('hoverOwnSpot'); delete process.env.PRESERVE_OFF;
+  assert.equal(d1[0][0], 'solid', 'the logo dims nothing, and the header turns solid: ' + JSON.stringify([d1, d0]));
+  assert.match(d1[0][1], /menu-on/, 'a menu word does');
+  assert.match(d0[0][0], /menu-on/, 'switched off, the logo dimmed the page: ' + JSON.stringify(d0));
   console.log('acts hover inner own: ok');
 } finally { await browser.close(); }
