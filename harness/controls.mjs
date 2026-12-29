@@ -443,8 +443,13 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       const pl0 = await running();
       const w0 = strip && await stripWords(c);
       // (Whether the note is up: a note left by an earlier press says nothing about this one.)
-      const noteUp = () => page.locator(`text=${NOTE}`).first().isVisible().catch(() => false);
-      const note0 = isCopy && c.kind === 'play' && !ruleOff('playNoteCounts') ? await noteUp() : null;
+      // (Our note fades out and stays in the page unseen, which the browser tool still calls visible.)
+      const noteUp = () => page.locator(`text=${NOTE}`).first().evaluate((e) => e.isConnected && e.getClientRects().length > 0 && +getComputedStyle(e).opacity > 0.05 && getComputedStyle(e).visibility !== 'hidden', null, { timeout: 200 }).catch(() => false);
+      let note0 = isCopy && c.kind === 'play' && !ruleOff('playNoteCounts') ? await noteUp() : null;
+      // One still up from the press before is waited out, up to ten seconds: a slideshow's three play buttons, pressed
+      // one after the other, each showed the note, and the second and third read as dead (2026-12-29).
+      // PRESERVE_OFF=playNoteWaits
+      if (note0 && !ruleOff('playNoteWaits')) for (let k = 0; k < 20 && note0; k++) { await sleep(500); note0 = await noteUp(); }
       await h.click({ timeout: 3000, force: true }).catch(() => {}); clicks++;
       const pics = []; let t = 0;
       for (const ms of TIMES) { await sleep(ms - t); t = ms; pics.push(await shot(page)); }

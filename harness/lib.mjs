@@ -1163,7 +1163,9 @@ export async function fullPageShot(page, opts = {}) {
 // recordGalleries). Only buttons and links count: 7.1 fullscreen slideshows also mark slides data-next. Squarespace 7.0 gallery and summary blocks, 7.1 gallery and list sections, and generic names.
 // The page a widget shows when its host's bot check stops our browser (Vercel's "Failed to verify your browser ... Security
 // Checkpoint", Cloudflare's "Just a moment...").
-export const BOT_CHECK_RE = /verif(?:y|ying) (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i;
+// (And Vimeo's player: "We couldn't verify the security of your connection", shown to the check's browser where a
+// visitor sees the film and the copy its cover: 23% of a first screen at two widths, 2026-12-29.)
+export const BOT_CHECK_RE = /verif(?:y|ying) (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha|verify the security of your connection/i;
 
 // A page that is only a bot check ("Just a moment...", "Verify you are human"): a few words, nothing of the site.
 // Cloudflare in front of Alabama Appliance's store gave our phone visit its wall, and the wall was saved, built and
