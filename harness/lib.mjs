@@ -1184,15 +1184,18 @@ export async function fullPageShot(page, opts = {}) {
   // a phone, hides everything that comes in on scroll once more, and six of eight photos of its live page showed a hero
   // and nothing below; the copy, which shows what a visitor sees, was held for 23.5% of the page differing (Shopify
   // working set, 2026-12-29). For a photo of a live page (opts.still) its scripts are paused meanwhile. That ends the
-  // page's own frame loops for good, so only where the page is done with after the photo.
+  // page's own frame loops for good, so only where the page is done with after the photo. With scripts paused the browser
+  // also draws what a page keeps for visitors without them (<noscript>), as plain code: Premiata's live photo had
+  // "<img src=..." all down the page and stood 50 px too tall (the same day), so those stay hidden as they were.
   // PRESERVE_OFF=photoScriptsOff
   let hold = null; const { still, ...shot } = opts;
-  if (still && otherPlatform() && !ruleOff('photoScriptsOff')) { try { hold = await page.context().newCDPSession(page); await hold.send('Emulation.setScriptExecutionDisabled', { value: true }); } catch { hold = null; } }
+  if (still && otherPlatform() && !ruleOff('photoScriptsOff')) { await page.evaluate(() => { const s = document.createElement('style'); s.id = 'pv-photo-noscript'; s.textContent = 'noscript{display:none!important}'; document.head.append(s); }).catch(() => {}); try { hold = await page.context().newCDPSession(page); await hold.send('Emulation.setScriptExecutionDisabled', { value: true }); } catch { hold = null; } }
   try {
     if (!w || !h) return await page.screenshot({ ...shot, fullPage: true });
     return await page.screenshot({ ...shot, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });
   } finally {
     if (hold) { await hold.send('Emulation.setScriptExecutionDisabled', { value: false }).catch(() => {}); await hold.detach().catch(() => {}); }
+    if (still) await page.evaluate(() => document.getElementById('pv-photo-noscript')?.remove()).catch(() => {});
     if (guard) await page.evaluate(() => window.__pvPhotoOff && window.__pvPhotoOff()).catch(() => {});
   }
 }

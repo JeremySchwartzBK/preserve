@@ -38,5 +38,11 @@ try {
   };
   assert.deepEqual(await kept(), ['', 1], 'the page is left as it stood, and its scripts run again');
   assert.deepEqual(await kept('photoScriptsOff'), ['wait', 1], 'the rule off: the theme hides its part');
+  // What a page keeps for visitors without scripts is not drawn while its scripts are paused (Premiata, 2026-12-29).
+  { delete process.env.PRESERVE_OFF; const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+    await page.setContent('<!doctype html><style>body{margin:0}@media(max-width:700px){#w{display:none}}</style><div id="w"><noscript><img src="a.png" width="900" height="1200"></noscript></div><div id="card" style="width:400px;height:300px;background:#c00"></div><div style="height:2400px"></div>'); await page.waitForTimeout(300);
+    const { data } = await sharp(await fullPageShot(page, { still: true })).extract({ left: 200, top: 2, width: 4, height: 4 }).raw().toBuffer({ resolveWithObject: true });
+    assert.ok(data[0] > 180 && data[1] < 40, 'the page is photographed without its no-script text: ' + data[0] + ',' + data[1]);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('style').length), 1, 'nothing of ours is left on the page'); await page.close(); }
   console.log('full photo resize: ok');
 } finally { delete process.env.PRESERVE_OFF; await browser.close(); }
