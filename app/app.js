@@ -507,12 +507,13 @@ async function startFromWebsite(st) {
 // and a search for long lists (mock-up, Jeremy 2026-12-07). The time note grows with each page, since pages are made
 // one after another and reviewed together once all are ready (Jeremy, 2026-12-07: "make sure we give user the heads up").
 const PAGE_TIME = ['30 to 90 minutes, depending on the site', 'one to three hours', 'one and a half to four and a half hours', 'two to six hours'];
-function pagePicker(list, picked, limit, reset, bare = false) {
+function pagePicker(list, picked, limit, reset, bare = false, taken = new Set()) {
   const box = $('#pick'); box.hidden = false;
   box.innerHTML = `<div class="picker${bare ? ' bare' : ''}">${bare ? '' : `<div class="row"><h2>Add more pages <span class="opt">optional</span></h2><span class="grow"></span><button type="button" class="link" id="paddr">Change address</button></div>
     <p class="fine">Pick up to ${num(limit)} more ${limit === 1 ? 'page' : 'pages'} from this site. Links between the pages you pick will work in your Preserve.</p>`}
     <input type="search" id="pq" placeholder="Search this site’s pages" aria-label="Search this site’s pages"><div id="pl"></div><p class="fine" id="pn"></p></div>`;
-  const row = (g) => `<label class="pg"><input type="checkbox" data-pu="${esc(g.url)}" ${picked.has(g.url) ? 'checked' : picked.size >= limit ? 'disabled' : ''}><span>${esc(g.name)}</span><small>/${esc(g.path)}</small></label>`;
+  const row = (g) => taken.has(g.path) ? `<label class="pg taken"><input type="checkbox" checked disabled><span>${esc(g.name)}</span><small>in this Preserve</small></label>`
+    : `<label class="pg"><input type="checkbox" data-pu="${esc(g.url)}" ${picked.has(g.url) ? 'checked' : picked.size >= limit ? 'disabled' : ''}><span>${esc(g.name)}</span><small>/${esc(g.path)}</small></label>`;
   const draw = () => {
     const q = $('#pq').value.trim().toLowerCase();
     if (q) { const hits = list.filter((g) => g.path.includes(q.replace(/\s+/g, '-')) || g.name.toLowerCase().includes(q)); $('#pl').innerHTML = hits.slice(0, 60).map(row).join('') || '<p class="fine">No pages match.</p>'; }
@@ -524,12 +525,40 @@ function pagePicker(list, picked, limit, reset, bare = false) {
         + Object.entries(groups).map(([k, l]) => `<details class="pgroup" ${l.some((g) => picked.has(g.url)) ? 'open' : ''}><summary>${esc(cap(k.replace(/-/g, ' ')))} <span class="fine">${l.length}</span></summary>${l.slice(0, 60).map(row).join('')}${l.length > 60 ? '<p class="fine">Search to find more.</p>' : ''}</details>`).join('');
     }
     $('#pl').querySelectorAll('[data-pu]').forEach((b) => (b.onchange = () => { b.checked ? picked.add(b.dataset.pu) : picked.delete(b.dataset.pu); draw(); }));
-    $('#pn').textContent = picked.size ? `${cap(count(picked.size, 'page'))} picked, plus the one you entered.` : '';
+    $('#pn').textContent = !picked.size ? '' : bare ? `${cap(count(picked.size, 'page'))} picked.` : `${cap(count(picked.size, 'page'))} picked, plus the one you entered.`;
+    if ($('#pgo')) { $('#pgo').disabled = !picked.size; $('#pgo').textContent = picked.size ? `Add ${count(picked.size, 'page')}` : 'Add pages'; }
     if ($('#eta')) $('#eta').textContent = `It usually takes ${PAGE_TIME[Math.min(picked.size, PAGE_TIME.length - 1)]}${picked.size ? ', since we preserve each page in turn' : ''}. ${picked.size ? 'All the pages will be ready to review together, and we’ll' : 'We’ll'} email you when ${picked.size ? 'they are' : 'it’s ready to review'}.`;
   };
   $('#pq').oninput = draw;
   if ($('#paddr')) $('#paddr').onclick = reset;
   draw();
+}
+
+// "+ Page" in review (schema-add-pages.sql, Jeremy 2026-12-29): more pages of the same site, made while the review
+// carries on and joined to this Preserve. The picker is New Preserve's, with the pages already in it ticked and greyed.
+async function addPagesCard(c) {
+  const dlg = $('#cdlg'), left = pagesLeft(c), p = pay();
+  const price = p.on && !p.gifts && p.page ? ` Each is ${usd(p.page)}, paid when you accept.` : '';
+  dlg.innerHTML = `<form method="dialog" class="addpages"><h2>Add pages</h2>
+    <p class="sub">Pick up to ${num(left)} more ${left === 1 ? 'page' : 'pages'} from this site.${price} Each new page takes 30 to 90 minutes, and you can keep reviewing meanwhile.</p>
+    <div id="pick"><p class="fine">Looking for the site’s other pages…</p></div>
+    <p class="fine bad" id="pgerr" aria-live="polite"></p>
+    <div class="row end"><button class="btn secondary" value="cancel">Cancel</button><button class="btn" type="button" id="pgo" disabled>Add pages</button></div></form>`;
+  dlg.returnValue = '';
+  dlg.onclose = () => { if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
+  dlg.showModal();
+  const list = await store.sitePages(c.url).catch(() => []);
+  if (!dlg.open) return;
+  if (!list.length) { $('#pick', dlg).innerHTML = '<p class="fine">We couldn’t find this site’s other pages.</p>'; return; }
+  const picked = new Set(), taken = new Set((c.pages || []).map((g) => g.path));
+  pagePicker(list, picked, left, null, true, taken);
+  $('#pgo', dlg).onclick = async () => {
+    const b = $('#pgo', dlg); b.disabled = true; b.textContent = 'Adding…';
+    const n = picked.size, err = await store.addPages(c.id, [...picked]);
+    if (err) { $('#pgerr', dlg).textContent = err; b.disabled = false; b.textContent = `Add ${count(n, 'page')}`; return; }
+    dlg.close('ok');
+    toast(`${cap(count(n, 'page'))} on ${n === 1 ? 'its' : 'their'} way. You can keep reviewing meanwhile.`);
+  };
 }
 
 // 4. One Preserve: pending / review / live --------------------------------------------------------------------
@@ -571,7 +600,13 @@ function pageAtPath(c, path) {
   const want = decodeURIComponent(m[1]).replace(/^\/+|\/+$/g, '');
   return ps.find((g) => (g.path || '') === want) || null;
 }
-const pageNow = (c) => { const ps = pagesOf(c); return ps ? ps.find((g) => g.id === view.page) || ps[0] : null; };
+const pageNow = (c) => { const ps = pagesOf(c); return ps ? ps.find((g) => g.id === view.page && !g.waiting) || ps[0] : null; };
+// Pages added during review (schema-add-pages.sql, Jeremy 2026-12-29): a "+ Page" tab after the page tabs, while the
+// Preserve is in review and the plan's extra pages aren't all used (pages picked at the start count too).
+const innerCount = (c) => (c?.pages || []).filter((g) => g.path).length;
+const waitingPages = (c) => (c?.pages || []).filter((g) => g.waiting);
+const pagesLeft = (c) => Math.max(0, (store.pageLimit?.() || 0) - innerCount(c));
+const canAddPages = (c) => c?.status === 'review' && !!store.addPages && !c.manualReviewAt && !offerEnded(c) && pagesLeft(c) > 0;
 const pinPage = (c, p) => p.pageId ?? pagesOf(c)?.[0].id;
 const pageName = (g) => (!g.path ? 'Home' : cap(g.path.split('/').at(-1).replace(/-/g, ' ')));
 // The Preserve as one page sees it: that page's pins (and the whole Preserve's Talent), with the whole Preserve kept
@@ -657,13 +692,18 @@ function copyPage(id) {
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button data-t="${k}" class="${view.tab === k ? 'on' : ''}">${l}${k === 'fonts' && nf ? ` <span class="count">${nf}</span>` : ''}</button>`).join('');
   app.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { view.tab = b.dataset.t; view.pinFor = null; sendMode(); copyPage(id); }));
   // The page tabs: each with how many suspected issues on it still need an answer (in review), a page left out marked.
-  const pt = $('#ptabs'), ps = pagesOf(c);
-  pt.hidden = !ps;
-  if (ps) {
-    pt.innerHTML = ps.map((g) => { const n = review && !g.leftOut ? findingsOf(onPage(c, g)).filter((p) => !verdictOf(p)).length : 0;
-      return `<button data-pg="${esc(g.id)}" class="${g.id === pg.id ? 'on' : ''}${g.leftOut ? ' out' : ''}" title="${esc(g.url || '')}">${esc(pageName(g))}${g.leftOut ? ' <small>left out</small>' : n ? ` <span class="count">${n}</span>` : ''}</button>`; }).join('');
-    pt.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { if (b.dataset.pg === pg.id) view.frameKey = null;   // pressing the page's own tab opens it again
-      view.page = b.dataset.pg; view.pinFor = null; view.missing = []; copyPage(id); }));
+  // A page still being made has a tab of its own, which opens once the page is ready. With one page and room for more,
+  // the bar shows the home page and "+ Page".
+  const pt = $('#ptabs'), ps = pagesOf(c), add = canAddPages(c);
+  pt.hidden = !ps && !add;
+  if (ps || add) {
+    pt.innerHTML = (ps || [{ id: '', path: '', url: c.url }]).map((g) => { const n = review && !g.leftOut && !g.waiting ? findingsOf(onPage(c, g)).filter((p) => !verdictOf(p)).length : 0;
+      return g.waiting ? `<button class="wait" disabled title="${esc(g.url || '')}">${esc(pageName(g))} <small>being made</small></button>`
+        : `<button data-pg="${esc(g.id)}" class="${!pg || g.id === pg.id ? 'on' : ''}${g.leftOut ? ' out' : ''}" title="${esc(g.url || '')}">${esc(pageName(g))}${g.leftOut ? ' <small>left out</small>' : n ? ` <span class="count">${n}</span>` : ''}</button>`; }).join('')
+      + (add ? `<button class="addpg" id="addpg">${ic('plus')} Page</button>` : '');
+    pt.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { if (!pg || b.dataset.pg === pg.id) view.frameKey = null;   // pressing the page's own tab opens it again
+      view.page = b.dataset.pg || null; view.pinFor = null; view.missing = []; copyPage(id); }));
+    if ($('#addpg')) $('#addpg').onclick = () => addPagesCard(c);
   }
   panel(scoped(c), review);
   // A site with Adobe fonts: offer the connection first thing in its review, before any lookalike choice, once per visit.
@@ -1071,7 +1111,8 @@ function panel(c, review) {
     const older = found.some((p) => !p.blockId) ? [] : (c.findings || []).map((f) => (typeof f === 'string' ? { text: f } : f))
       .filter((f) => !f.pinned && !HIDDEN.has(f.code) && !/pixels wide|browser window/.test(f.text || ''))
       .map((f) => ({ ...f, text: f.code ? pageMessage(f.code) : f.text }));
-    P.innerHTML = `<h2>Look and Feel</h2>${c.refineFailed ? '<p class="note">This refinement didn’t finish and we’re investigating.</p>' : ''}
+    const notMade = !waitingPages(c).length && c.pagesJob?.dropped?.length && Date.now() - Date.parse(c.pagesJob.finishedAt || 0) < 3 * 864e5 ? c.pagesJob.dropped : [];
+    P.innerHTML = `<h2>Look and Feel</h2>${c.refineFailed ? '<p class="note">This refinement didn’t finish and we’re investigating.</p>' : ''}${notMade.length ? `<p class="note">We couldn’t preserve ${notMade.length === 1 ? 'the ' + esc(pageName({ path: notMade[0] })) + ' page' : 'these pages: ' + esc(notMade.map((x) => pageName({ path: x })).join(', '))}, so ${notMade.length === 1 ? 'it isn’t' : 'they aren’t'} part of this Preserve.</p>` : ''}
       <p class="fgroup">You can flag components that don’t match the look and feel of the live site, and we’ll attempt to address by refining this Preserve.</p>
       ${rf?.all.length ? refinedGroups(c, rf) : ''}
       <p class="fgroup"><b>${rf?.all.length ? 'New issues' : 'Your review'}</b>: Flag and describe anything that doesn’t match the look and feel of the live site.</p>
@@ -1136,7 +1177,7 @@ function panel(c, review) {
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Team Member'}</button></p>
-      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}${acceptByLine(c)}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt || offerEnded(c) ? 'disabled' : ''}>${esc(acceptLabel(c))}</button></div>` : ''}`;
+      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}${waitingPages(c).length ? `<p class="fine">You can accept once your new ${waitingPages(c).length === 1 ? 'page is' : 'pages are'} ready.</p>` : ''}${acceptByLine(c)}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt || offerEnded(c) || waitingPages(c).length ? 'disabled' : ''}>${esc(acceptLabel(c))}</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
     P.innerHTML = `${flash}<h2>Share</h2><label>Link <span class="fine">(click the name to change it)</span>

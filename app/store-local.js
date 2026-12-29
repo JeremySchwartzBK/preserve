@@ -206,6 +206,18 @@ export const store = {
   updatePin(id, pid, fields) { const c = this.copy(id); const p = [...c.pins, ...(c.pastFindings || [])].find((x) => String(x.id) === String(pid)); if (p) Object.assign(p, fields); emit(); return true; },
   removePin(id, pid) { const c = this.copy(id); c.pins = c.pins.filter((x) => x.id !== pid); emit(); },
   setPinOrder(id, pids) { const c = this.copy(id); pids.forEach((pid, i) => { const p = c.pins.find((x) => x.id === pid); if (p) p.sort = i; }); c.pins.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0)); emit(); return Promise.resolve(true); },
+  // Pages added during review (schema-add-pages.sql), simulated: being made for a few seconds, then in the Preserve.
+  // A page at an address with "notcovered" in it can't be made, and is taken out again.
+  addPages(id, urls) {
+    const c = this.copy(id), ps = c.pages ||= [{ id: 'home', path: '', title: c.title, url: c.url, leftOut: false }];
+    if (ps.filter((g) => g.path).length + urls.length > this.pageLimit()) return Promise.resolve('Your plan doesn’t include that many extra pages.');
+    const added = urls.map((u) => ({ id: Math.random().toString(36).slice(2, 6), path: new URL(u).pathname.replace(/^\/+|\/+$/g, ''), title: '', url: u, leftOut: false, waiting: true })).filter((g) => g.path && !ps.some((x) => x.path === g.path));
+    ps.push(...added); emit();
+    setTimeout(() => { const gone = added.filter((g) => /notcovered/.test(g.url)).map((g) => g.path);
+      c.pages = ps.filter((g) => !gone.includes(g.path)).map((g) => { const { waiting, ...rest } = g; return rest; });
+      c.pagesJob = { state: 'ready', finishedAt: now(), dropped: gone }; emit(); }, typeof location !== 'undefined' && /[?&]fast\b/.test(location.search) ? 1500 : 8000);
+    return Promise.resolve(null);
+  },
   setPageLeftOut(id, pid, out) { const p = (this.copy(id).pages || []).find((x) => x.id === pid && x.path); if (p) p.leftOut = !!out; emit(); return Promise.resolve(null); },
   // Font choices during review. decision: keep | lookalike | upload (null until the person has looked). Each change is
   // recorded with who and when; changing a font rebuilds only the fonts (seconds), not a refinement.
