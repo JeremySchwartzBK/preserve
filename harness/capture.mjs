@@ -1,5 +1,6 @@
 // Captures a live page: every network response, the server HTML, and the rendered DOM at desktop and mobile widths.
 // Usage: node capture.mjs <url> <outDir>
+import { watchPage } from './page-watch.mjs';
 import { noteRowPlaces, markRowPlaces } from './row-places.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8124,7 +8125,8 @@ export async function samePageAliases(page, request) {
   return same;
 }
 
-export async function capture(url, outDir) {
+// opts.onStuck(prof, ms): called when a page has stopped answering for good (page-watch.mjs).
+export async function capture(url, outDir, opts = {}) {
   fs.mkdirSync(path.join(outDir, 'raw'), { recursive: true });
   const manifest = {}; // url -> { status, ct, file, size, type }
   const browser = await launch();
@@ -8231,6 +8233,7 @@ export async function capture(url, outDir) {
     page.on('pageerror', (e) => info.errors.push(`${prof}: ${e.message.slice(0, 200)}`));
     // Widgets that keep polling (chat, bot checks) can stop the network from ever going quiet: fall back to the load
     // event plus a bounded wait instead of giving up on the page.
+    if (opts.onStuck) watchPage(page, (ms) => opts.onStuck(prof, ms));
     let resp = await page.goto(url, { waitUntil: 'load', timeout: 90000 }).catch((e) => { info.errors.push(String(e.message).split('\n')[0]); return null; });
     if (resp) await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => info.errors.push(`${prof}: network never went idle (continued after 20 s)`));
     if (!resp) { await ctx.close(); continue; }
