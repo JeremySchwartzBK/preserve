@@ -2192,7 +2192,7 @@ if(c.s)for(var k in c.s){var w=c.s[k][v?1:0],fb=v&&c.f&&c.f[k]&&at(c.f[k]);if(fb
 if(c.w){var q=c.w[v?1:0];if(q!=null&&e.textContent!==q&&!e.childElementCount)e.textContent=q}
 if(c.m&&first)glide(e,c.m[v?1:0]);
 if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(n==='open'&&e.showModal&&e.hasAttribute('data-pv-modal')){modal(e,y!=null);continue}if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}
-if(c.x)try{e.scrollTo({left:c.x[v?2:0],top:c.x[v?3:1],behavior:first&&!calm&&!window.__pvStill?'smooth':'instant'})}catch(x){}}
+if(c.x)try{e.scrollTo({left:c.xf?c.xf[v?1:0]*(e.scrollWidth-e.clientWidth):c.x[v?2:0],top:c.x[v?3:1],behavior:first&&!calm&&!window.__pvStill?'smooth':'instant'})}catch(x){}}
 // A film the press started live in the window it opened (data-pv-fplay, interact.mjs) starts once that window
 // shows, from its beginning, and stops when the window closes.
 if(d.k==='c')fplay(i,v);

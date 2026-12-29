@@ -1989,7 +1989,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     let st = null;
     if (keep) {
       // Number what took part, keep the change (the elements a plugin added stay aside until the end).
-      st = await page.evaluate(([trig, kind, why, sib, moves, toPage]) => {
+      st = await page.evaluate(([trig, kind, why, sib, moves, toPage, strips]) => {
         const S = window.__pvActs ||= { n: 0, states: [], hold: [] };
         const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++)); return e.getAttribute('data-pv-at'); };
         const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return null;
@@ -2012,7 +2012,15 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         // (and how much of the window the control itself takes, to tell a tint from something that opens out of it).
         const tr = t.getBoundingClientRect(), own = !added.length && window.__pvLast.ch.every(([e]) => e === t || t.contains(e)) ? (tr.width * tr.height) / (innerWidth * innerHeight) : -1;
         // (A box the pointer left scrolled along, and only one inside what is pointed at: a hover's own doing.)
-        const sc = kind === 'h' ? (window.__pvLast.sc || []).filter(([e]) => t.contains(e)).map(([e, a, b]) => [id(e), a, b]) : [];
+        // (And a strip one of a set of presses moves along: the dots under SoccerMaxx's product photos scroll the strip they
+        // stand for, which no attribute records, so in the copy the dot lit up and the photo stayed; Shopify, 2026-12-29.
+        // As a share of the way it can go as well, since a wider phone has wider photos. PRESERVE_OFF=pressStrips)
+        // (Not the arrows of a row, which move it on from wherever it stands: scrollers.mjs has those.)
+        const dot = !t.closest('[data-pv-scr-by]') && (/^(true|page|step|location)$/.test(t.getAttribute('aria-current') || '') || ['aria-selected', 'aria-pressed'].some((k) => t.getAttribute(k) === 'true')
+          || document.querySelectorAll(`[data-preserve-grp="${CSS.escape(t.getAttribute('data-preserve-grp') || '')}"]`).length >= 3);
+        const share = (e, x) => { const w = e.scrollWidth - e.clientWidth; return w > 0 ? Math.round(Math.min(1, Math.max(0, x / w)) * 1e4) / 1e4 : 0; };
+        const sc = kind === 'h' ? (window.__pvLast.sc || []).filter(([e]) => t.contains(e)).map(([e, a, b]) => [id(e), a, b])
+          : strips && rs && dot ? (window.__pvLast.sc || []).filter(([e, a, b]) => !e.contains(t) && !t.contains(e) && Math.abs(b[0] - a[0]) >= 40 && e.clientWidth >= 100 && /auto|scroll|hidden/.test(getComputedStyle(e).overflowX) && !e.closest('[data-pv-gal],[data-pv-swiper]')).map(([e, a, b]) => [id(e), a, b, [share(e, a[0]), share(e, b[0])]]) : [];
         // (And where each stood, for the end of the pass: see movedBackHome.)
         if (moves) for (const [n] of window.__pvLast.moved || []) { const was = window.__pvLast.removed.find((x) => x[0] === n); if (was) (S.home ||= []).push([n, was[1], was[2]]); }
         // A part lifted out onto the page itself is as well off where it was, unless something round its home holds what
@@ -2033,7 +2041,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         const N = window.__pvMarks;
         if (N) { const had = new Set(N.map((m) => m.e)); for (const e of document.body.querySelectorAll('[data-pv-at]')) if (!had.has(e)) N.push(window.__pvNote(e)); }
         return { t: id(t), k: kind, ch, sc, added, tags, close, also, own, re, ...(feet ? { feet } : {}), set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
-      }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib, !ruleOff('pressMoves'), SHOP && !ruleOff('movesToPage')]);
+      }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib, !ruleOff('pressMoves'), SHOP && !ruleOff('movesToPage'), otherPlatform() && !ruleOff('pressStrips')]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
     // The whole movement, not only where it ends: a hover a script plays by writing styles frame by frame (a card's
@@ -2193,7 +2201,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // A setting the press measured off the bar it sits in: f = the setting -> that bar, measured again at each press.
     for (const id in s.feet || {}) for (const k in s.feet[id]) if (ch[id] && ch[id].s && ch[id].s[k]) (ch[id].f ||= {})[k] = s.feet[id][k];
     // Where a hover left a box scrolled inside itself: x = [left, top] at rest, [left, top] while pointed at.
-    for (const [id, a, b] of s.sc || []) (ch[id] ||= {}).x = [a[0], a[1], b[0], b[1]];
+    // (For a strip a press moves along, also xf = the share of the way it stands at, at rest and pressed.)
+    for (const [id, a, b, f] of s.sc || []) { (ch[id] ||= {}).x = [a[0], a[1], b[0], b[1]]; if (f) ch[id].xf = f; }
     if (!Object.keys(ch).length && !s.added.length) continue;
     const sig = s.k + JSON.stringify(ch) + s.added.length;
     if (s.mv) for (const id in s.mv) if (ch[id] && ch[id].s) ch[id].m = s.mv[id];
