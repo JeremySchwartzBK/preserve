@@ -1716,6 +1716,11 @@ async function layoutCss(base, stage, layout, report) {
       for (const a of Object.keys(el.attribs)) {
         if (DROP_ATTR.test(a) && !scriptText.includes(a)) e.removeAttr(a);
         else if (/^data-sqsp?-/.test(a)) { const v = el.attribs[a]; e.removeAttr(a); e.attr(renameText(a), v); }
+        // The same names as values: a film's settings say what kind of record it is ("sqsp-hosted-video"), and a
+        // section's picture carries a label for the browser's own timing. Both held a copy as Squarespace's naming left
+        // in it (2026-12-29). (data-pv-*, ours, are looked after below.) PRESERVE_OFF=attrValueNames
+        else if (!ruleOff('attrValueNames') && a === 'elementtiming') e.removeAttr(a);
+        else if (!ruleOff('attrValueNames') && /^data-(?!pv-|preserve-)/.test(a) && /(^|[^\w-])(sqs(rte|p)?|tweak)-/.test(el.attribs[a])) e.attr(a, renameText(el.attribs[a]));
       }
     });
     $('script').each((_, el) => { const t = $(el).html(); if (t && /sqs(rte|p)?-|tweak-/.test(t)) $(el).html(renameText(t)); });
