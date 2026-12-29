@@ -689,7 +689,13 @@
   function sv(tag, at) { var e = document.createElementNS(SVGNS, tag); for (var a in at) e.setAttribute(a, at[a]); return e; }
   function litBoxes(s) {
     var A = areaOf(s);
-    if (A && A.sel && A.parts && A.parts.length) return A.parts;
+    if (A && A.sel && A.parts && A.parts.length) {
+      // A part that covers most of the window (a full-screen hero picture picked along with the menu links over it)
+      // would clear the whole window, and nothing would gray out (Jeremy, 2026-12-29, egrstudio stop 1). With smaller
+      // parts beside it, only they light up.
+      var small = A.parts.filter(function (b) { return !b.big; });
+      return small.length ? small : A.parts;
+    }
     var S = subjectBox(s); return S ? [S] : [];
   }
   function dimAround(i) {
