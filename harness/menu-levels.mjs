@@ -352,25 +352,39 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
 // The check's side: with the phone menu open, one of its rows that hold more is pressed, and what new controls show is
 // counted. `row` is a number (that row, counted from the top) or the name of the row the other side pressed.
 // Read by gate.mjs on the live page first, then on the copy for the rows that open more there.
-export async function pressMenuRow(page, openMenu, row = 0) {
+export async function pressMenuRow(page, openMenu, row = 0, deeper = null) {
   await page.evaluate(LEVELS_INIT);
   const before = await page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
   if (!(await openMenu())) return { state: 'shut' };
   await sleep(900);
-  const r = await page.evaluate(([before, row]) => {
+  const find = (before, row) => page.evaluate(([before, row]) => {
     const L = window.__pvLv, had = new Set(before), open = L.now().filter(([k]) => !had.has(k) && !L.els.get(k).closest('main,#main,#MainContent,[role=main]')).map((x) => x[0]);
-    // A row's name: its own words, else those of the line it stands on (a bare arrow beside "Women").
-    const name = (k) => { let e = L.els.get(k), t = ''; for (let i = 0; e && i < 4 && !t; i++, e = e.parentElement) t = (e.innerText || '').trim().split('\n')[0]; return t.replace(/\s+/g, ' ').slice(0, 40).toLowerCase(); };
+    // A row's name: its own words, else those of the line it stands on (a bare arrow beside "Women", or one that says only
+    // "See more" to a screen reader, as all of Girlfriend's do).
+    const name = (k) => { let e = L.els.get(k), t = ''; for (let i = 0; e && i < 4 && !t; i++, e = e.parentElement) t = (e.innerText || '').split('\n').map((x) => x.trim()).find((x) => x && !/^((see|show|view|open|expand|toggle|close) ?(more|less|all|(sub)? ?-?menu|navigation)?|more|less|sub ?-?menu|[+\u2212\u203a>-])$/i.test(x)) || ''; return t.replace(/\s+/g, ' ').slice(0, 40).toLowerCase(); };
     // (A line with a link and an arrow of the same name is one row: its button, not its link.)
     const btn = (k) => (L.els.get(k).matches('a,li') ? 0 : 1), all = L.rows(open).map((k) => [k, name(k)]).filter((x) => x[1]);
     const rows = [...new Set(all.map((x) => x[1]))].map((n) => all.filter((x) => x[1] === n).sort((a, b) => btn(b[0]) - btn(a[0]))[0]), hit = typeof row === 'number' ? rows[row] : rows.find((x) => x[1] === row);
     if (!hit) return { rows: rows.length }; const p = L.bring(hit[0]); return { rows: rows.length, name: hit[1], p, id: hit[0], was: L.now().map((x) => x[0]) };
   }, [before, row]);
+  const r = await find(before, row);
   if (!r.p) return { state: r.name ? 'covered' : 'no row', rows: r.rows, name: r.name };
   const shows = (was) => page.evaluate((was) => { const s = new Set(was); return window.__pvLv.now().filter((x) => !s.has(x[0]) && x[1] && !window.__pvLv.els.get(x[0]).closest('main,#main,#MainContent,[role=main]')).length; }, was);
   await page.touchscreen.tap(r.p[0], r.p[1]); await sleep(1200);
-  return { state: 'pressed', rows: r.rows, name: r.name, opened: await shows(r.was) };
+  const out = { state: 'pressed', rows: r.rows, name: r.name, opened: await shows(r.was) };
+  // The level it opened can hold rows that hold more: the first of those (or the one the other side pressed) is pressed
+  // too. Girlfriend's "Shop, Leggings" opened nothing in the copy while "Shop" did, and the check passed it (Shopify,
+  // 2026-12-28). PRESERVE_OFF=menuRowsDeeper
+  if (out.opened >= 2 && deeper !== false && !ruleOff('menuRowsDeeper')) {
+    const q = await find(r.was, deeper ?? 0).catch(() => null);
+    if (q?.p && q.name !== r.name) { await page.touchscreen.tap(q.p[0], q.p[1]); await sleep(1200); out.inner = { name: q.name, opened: await shows(q.was) }; }
+  }
+  return out;
 }
 
 // Rows that open at least two more controls on the live page and none in the copy.
-export const deadRows = (live, copy) => (live || []).filter((l) => l.state === 'pressed' && l.opened >= 2).filter((l) => { const c = (copy || []).find((x) => x.name === l.name); return !!c && c.state === 'pressed' && c.opened === 0; }).map((l) => l.name);
+export const deadRows = (live, copy) => (live || []).filter((l) => l.state === 'pressed' && l.opened >= 2).map((l) => {
+  const c = (copy || []).find((x) => x.name === l.name); if (!c || c.state !== 'pressed') return null;
+  if (c.opened === 0) return l.name;
+  return l.inner?.opened >= 2 && c.inner?.name === l.inner.name && c.inner.opened === 0 ? `${l.name} \u203a ${l.inner.name}` : null;
+}).filter(Boolean);

@@ -189,5 +189,8 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
   const live = [await side(f, 0), await side(f, 1), await side(f, 2)]; assert.deepEqual(live.map((r) => [r.name, r.opened >= 2]), [['care', true], ['women', true], ['help', true]]);
   assert.deepEqual(deadRows(live, [await side(path.join(dir, 'mobile.html'), 'care'), await side(path.join(dir, 'mobile.html'), 'women'), await side(path.join(dir, 'mobile.html'), 'help')]), []);
   assert.deepEqual(deadRows(live, [await side(path.join(dir, 'without.html'), 'care'), await side(path.join(dir, 'without.html'), 'women'), await side(path.join(dir, 'without.html'), 'help')]), ['care', 'women', 'help']);
+  // One level further in: "Women" holds a row that opens more; dead only where the copy's opens nothing (Girlfriend).
+  const deep = [{ state: 'pressed', name: 'shop', opened: 8, inner: { name: 'tops', opened: 5 } }], c1 = (n) => [{ state: 'pressed', name: 'shop', opened: 8, ...(n === null ? {} : { inner: { name: 'tops', opened: n } }) }];
+  assert.deepEqual([0, 5, null].map((n) => deadRows(deep, c1(n)).length), [1, 0, 0]);
   console.log('ok');
 } finally { await b.close(); }

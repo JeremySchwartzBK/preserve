@@ -498,11 +498,11 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       // ones here. No copy of 11 Shopify stores opened them, and the check passed every one (2026-12-28). A row that
       // opens nothing here is pressed a second time before it holds. PRESERVE_OFF=menuRowsOpen
       if (prof === 'mobile' && otherPlatform() && !ruleOff('menuRowsOpen') && info.phoneMenu?.copy !== 'fail') {
-        const side = (u, rows) => withBrowser((b) => Promise.all(rows.map((r) => probeMenuRow(b, u, r)))).catch(() => []);
-        const live = await side(url, [0, 1]), want = live.filter((r) => r.state === 'pressed' && r.opened >= 2).map((r) => r.name);
+        const side = (u, rows) => withBrowser((b) => Promise.all(rows.map((r) => (typeof r === 'number' ? probeMenuRow(b, u, r) : probeMenuRow(b, u, r.name, r.inner?.name ?? false))))).catch(() => []);
+        const live = await side(url, [0, 1]), want = live.filter((r) => r.state === 'pressed' && r.opened >= 2);
         if (want.length) {
           const copy = await side(`${base}/${id}/mobile`, want); let dead = deadRows(live, copy);
-          if (dead.length) dead = deadRows(live.filter((r) => dead.includes(r.name)), await side(`${base}/${id}/mobile`, dead));
+          if (dead.length) { const l2 = want.filter((r) => dead.some((d) => d === r.name || d.startsWith(r.name + ' \u203a '))); dead = deadRows(l2, await side(`${base}/${id}/mobile`, l2)); }
           info.menuRows = { live, copy, dead };
           if (dead.length) fail('menu-row-dead', L(`in the opened menu, \u201c${dead[0]}\u201d opens more on the live page and nothing here`));
         } else info.menuRows = { live };
