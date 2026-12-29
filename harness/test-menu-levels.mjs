@@ -183,6 +183,19 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
     const o = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; const kept = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1)); await p.close();
     assert.equal(o.kept, 2, JSON.stringify(o)); assert.deepEqual(kept.map((d) => JSON.stringify(d.ch).includes('51px')), [true, !off], off + JSON.stringify(kept));
   }
+  // A line with a small photo, its words (a link to a page) and a second link that leads to this very page and lies over
+  // the arrow (Kidznbaby): that second link is the row, the photo is not. Switched off, nothing of it is recorded.
+  for (const off of ['', 'levelsRowLink']) {
+    const line = (n) => `<li class="sub"><a href="/c/${n}"><img alt="" width="24" height="24" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7">${n} <i class="icon-chevron-down"></i></a><a href="./" class="toggle">All collections</a><ul><li><a href="/c/${n}/1">${n} one</a></li><li><a href="/c/${n}/2">${n} two</a></li><li><a href="/c/${n}/3">${n} three</a></li></ul></li>`;
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;font:16px sans-serif}#box{display:none;position:fixed;inset:60px 0 0;background:#fff}#box.open{display:block}ul{margin:0;padding:0;list-style:none}.sub{position:relative}.sub>a{display:block;line-height:50px}.sub>a.toggle{position:absolute;right:0;top:0;width:44px;height:50px;overflow:hidden;text-indent:-300px}.icon-chevron-down{position:absolute;right:14px;top:20px;width:12px;height:10px;background:#000}.sub>ul{display:none}.sub.on>ul{display:block}</style></head><body><button id="burger" data-pv-at="1" style="width:44px;height:44px">Menu</button><div id="box" data-pv-at="2"><ul>${line('Prams')}${line('Seats')}</ul></div><script type="application/json" id="preserve-acts-data">[{"k":"c","t":[1],"ch":{"2":{"c":[["open"],[]]}}}]</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');document.querySelectorAll('.toggle').forEach(t=>t.onclick=()=>t.parentNode.classList.toggle('on'))</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://line.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://line.test/');
+    const o = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; await p.close(); assert.equal(o.kept, off ? 0 : 2, off + JSON.stringify(o));
+    if (off) continue;
+    const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.route('http://line.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await g.goto('http://line.test/');
+    const r = await pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, 'seats'); await g.close(); assert.deepEqual([r.name, r.opened], ['seats', 3], JSON.stringify(r));
+  }
   // The check: rows that open more on the live page and nothing in a copy without the levels.
   const side = async (file, row) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + file); return pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, row); };
   fs.writeFileSync(f, page(code)); fs.writeFileSync(path.join(dir, 'without.html'), page(ACT_SCRIPT));

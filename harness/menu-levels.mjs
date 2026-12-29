@@ -125,8 +125,18 @@ export const LEVELS_INIT = () => {
       const li = e.closest('li') || e; if (!li.querySelector('ul,ol')) return null;
       const own = [...li.querySelectorAll('svg,img,[class*=icon],[class*=arrow],[class*=chevron],[class*=caret],[class*=toggle]')].filter((x) => shows(x) && x.closest('li') === li && !(x.closest('ul,ol') && li.contains(x.closest('ul,ol'))) && x.getBoundingClientRect().width < 60 && !(x.innerText || '').trim());
       if (!own.length || own.some((x) => x.closest('button,summary,[role=button]'))) return null; // (a button of its own is a row already)
+      // (The small photo that stands before the words is no arrow: a sign named for one goes first, else the one furthest
+      // along the line. And a line can hold a second link of its own that leads nowhere and lies over the arrow:
+      // Kidznbaby's rows, with both, opened nothing in the copy; 2026-12-29. PRESERVE_OFF=levelsRowLink)
+      if (!window.__pvNoLvLink) {
+        if (L.nowhere(li)) return null;
+        const signs = own.filter((x) => /arrow|chevron|caret|toggle|plus|expand/i.test([x.getAttribute('class'), x.querySelector?.('use')?.getAttribute('href'), x.id].join(' '))), l = signs.length ? signs : own;
+        own.splice(0, own.length, l.reduce((a, b) => (b.getBoundingClientRect().right > a.getBoundingClientRect().right ? b : a)));
+      }
       const x = own[0].closest('svg') || own[0]; return x.parentElement !== li && x.parentElement.getBoundingClientRect().width < 60 && !(x.parentElement.innerText || '').trim() ? x.parentElement : x;
     },
+    // A line's own second link that leads to this very page ("./", with no place named), beside its list: a button by another name.
+    nowhere(li) { return [...li.querySelectorAll('a[href]')].find((x) => x.closest('li') === li && shows(x) && !x.getAttribute('href').includes('#') && x.href.split(/[?#]/)[0] === location.href.split(/[?#]/)[0] && [...li.querySelectorAll('a')].some((y) => y !== x && y.closest('li') === li && shows(y))) || null; },
     rows(ids) {
       const arrows = ids.map((k) => { const e = L.els.get(k); return e && e.isConnected && shows(e) && (e.localName === 'li' || e.localName === 'a') ? L.arrow(e) : null; }).filter(Boolean).map((e) => L.ref(e));
       const plain = ids.filter((k) => { const e = L.els.get(k); if (!e || !e.isConnected || !shows(e) || (e.localName === 'li' && L.arrow(e))) return false;
@@ -135,7 +145,7 @@ export const LEVELS_INIT = () => {
         // Every row that says it holds more, a bare button, a link to nowhere, or a link whose list item holds a list.
         if (e.matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]') || (homemade(e) && text(e))) return true;
         if (e.localName === 'button' || e.getAttribute('role') === 'button') return !e.closest('form');
-        const h = e.getAttribute('href'); return e.localName === 'a' && (h === null || /^(#|javascript:)/.test(h.trim()));
+        const h = e.getAttribute('href'); return e.localName === 'a' && (h === null || /^(#|javascript:)/.test(h.trim()) || (!window.__pvNoLvLink && !!e.closest('li')?.querySelector('ul,ol') && L.nowhere(e.closest('li')) === e));
       });
       // A box that says it is open or shut is not a row when the control for it stands inside: a <details> with a
       // <summary>, or the menu's own box with its rows (Murs du Temps, 2026-12-28).
@@ -166,6 +176,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   const popups = !ruleOff('levelsPopups'), again = !ruleOff('levelsAgain');
   if (!again) await page.evaluate(() => { window.__pvNoLvAgain = 1; });
   if (ruleOff('levelsFlatButton')) await page.evaluate(() => { window.__pvNoLvFlat = 1; });
+  if (ruleOff('levelsRowLink')) await page.evaluate(() => { window.__pvNoLvLink = 1; });
   if (ruleOff('levelWords')) await page.evaluate(() => { window.__pvNoLvWords = 1; });
   if (popups) await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-levels-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
   const clear = async () => { const n = popups ? await page.evaluate(markPromos).catch(() => 0) : 0; if (n) { out.popups = (out.popups || 0) + n; await sleep(200); } return n; };
@@ -364,6 +375,9 @@ export async function pressMenuRow(page, openMenu, row = 0, deeper = null) {
     const name = (k) => { let e = L.els.get(k), t = ''; for (let i = 0; e && i < 4 && !t; i++, e = e.parentElement) t = (e.innerText || '').split('\n').map((x) => x.trim()).find((x) => x && !/^((see|show|view|open|expand|toggle|close) ?(more|less|all|(sub)? ?-?menu|navigation)?|more|less|sub ?-?menu|[+\u2212\u203a>-])$/i.test(x)) || ''; return t.replace(/\s+/g, ' ').slice(0, 40).toLowerCase(); };
     // (A line with a link and an arrow of the same name is one row: its button, not its link.)
     const btn = (k) => (L.els.get(k).matches('a,li') ? 0 : 1), all = L.rows(open).map((k) => [k, name(k)]).filter((x) => x[1]);
+    // (Rows on different lines that all say the same, "All collections", go by their line.)
+    const li = (k) => L.els.get(k).closest('li'), same = all.map((x) => all.some((y) => y !== x && y[1] === x[1] && li(y[0]) && li(x[0]) && li(y[0]) !== li(x[0])));
+    all.forEach((x, i) => { if (same[i]) x[1] = ((li(x[0]).innerText || '').split('\n').map((t) => t.trim()).find(Boolean) || x[1]).replace(/\s+/g, ' ').slice(0, 40).toLowerCase(); });
     const rows = [...new Set(all.map((x) => x[1]))].map((n) => all.filter((x) => x[1] === n).sort((a, b) => btn(b[0]) - btn(a[0]))[0]), hit = typeof row === 'number' ? rows[row] : rows.find((x) => x[1] === row);
     if (!hit) return { rows: rows.length }; const p = L.bring(hit[0]); return { rows: rows.length, name: hit[1], p, id: hit[0], was: L.now().map((x) => x[0]) };
   }, [before, row]);
