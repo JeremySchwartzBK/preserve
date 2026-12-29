@@ -11,7 +11,7 @@ import { splitChange, LAZY_ATTR, fillsCart } from './interact.mjs';
 import { ruleOff } from './rules.mjs';
 import { OVERLAY_SELECTORS, markPromos } from './lib.mjs';
 
-const MAX_ROWS = 24, MAX_MENUS = 3, BUDGET = 150000;
+const MAX_ROWS = 24, TWIN_ROWS = 36, MAX_MENUS = 3, BUDGET = 150000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // What the page says of itself: every part's attributes, and the controls a visitor could press now.
@@ -248,8 +248,16 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       // Each level once: the rows of the menu, then the rows of what each of them opened.
       const queue = (await page.evaluate((l) => window.__pvLv.rows(l), menu)).map((row) => ({ row, path: [] }));
       const seen = new Set(queue.map((q) => q.row));
-      while (queue.length && out.rows < MAX_ROWS && !late()) {
+      // A row's words and the arrow drawn in them open the same level. Kept as two states, the rows inside hung from the
+      // arrow's alone, so in Premiata's copy a third level never opened from the words, and the pairs used up the rows a
+      // menu may have (Shopify working set, 2026-12-29). Once one such pair was seen to do the same, the next is one
+      // row with two places to press, where the words lead nowhere else. PRESERVE_OFF=levelsPairs
+      const pairs = !ruleOff('levelsPairs'); let paired = 0;
+      const does = (f) => JSON.stringify([f.ch.map(([k, d]) => [k, Object.entries(d).map(([a, v]) => [a, v[1]])]).sort((x, y) => x[0] - y[0]), f.u.by || null, !!f.u.again]);
+      const inOne = (a, b) => page.evaluate(([a, b]) => { const L = window.__pvLv, x = L.els.get(a), y = L.els.get(b); if (!x || !y || !(x.contains(y) || y.contains(x))) return null; const o = x.contains(y) ? x : y; return /^(#.*)?$/.test(o.getAttribute('href') || '') ? 'here' : 'link'; }, [a, b]).catch(() => null);
+      while (queue.length && out.rows < (pairs ? TWIN_ROWS : MAX_ROWS) && !late()) {
         const q = queue.shift();
+        if (pairs && paired) { let one = null; for (const f of found) if (f.i === i && f.path.join() === q.path.join() && await inOne(f.row, q.row) === 'here') { one = f; break; } if (one) { (one.also ||= []).push(q.row); out.pairs = (out.pairs || 0) + 1; continue; } }
         // Pressed twice where the first press opened nothing: a theme that ends a level's shutting only when the next one
         // opens takes that one away as it comes (Murs du Temps' "Horloges murales" row, right after the menu was opened
         // again, was marked open and shut in the same moment; the next press held, 2026-12-28). PRESERVE_OFF=levelsAgain
@@ -319,7 +327,9 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
             if (!u) for (const b of back) if (await press(b)) { { let at2 = await showing(); if (!wentBack(at2, at0, more) && !same(at2, at1)) { await sleep(1000); at2 = await showing(); } if (wentBack(at2, at0, more)) { u = { by: [b] }; break; } if (!same(at2, at1)) break; } }
             if (!u && says.length) u = { by: says.slice(0, 1) }; // it says it leads back
           }
-          found.push({ ...q, i, ch: r.ch, u: u || {} });
+          let one = null; if (pairs) for (const f of found) if (f.i === i && f.path.join() === q.path.join() && does(f) === does({ ch: r.ch, u: u || {} }) && await inOne(f.row, q.row)) { one = f; break; }
+          if (one) { (one.also ||= []).push(q.row); paired++; out.pairs = (out.pairs || 0) + 1; }
+          else found.push({ ...q, i, ch: r.ch, u: u || {} });
           for (const k of deeper) if (!seen.has(k) && !(u?.by || []).includes(k)) { seen.add(k); queue.push({ row: k, path: [q.row], deep: true }); }
         }
         // Back to the menu as it opened, for the next row.
@@ -368,7 +378,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         else if (ch[x].w && !L.els.get(f.row)?.contains(L.els.get(+k))) ch[x] = { ...ch[x], w: [null, ch[x].w[1]] }; }
       const add = L.place(f.row).map(mark);
       const u = f.u.by ? { ...f.u, by: f.u.by.map(id).filter((x) => x !== null) } : f.u;
-      const s = { k: 'n', id: `n${n}`, in: (up.id ||= `p${f.i}`), t: [t], ch, add, u }; D.push(s); byRow[`${f.i}|${f.row}`] = s; n++;
+      const s = { k: 'n', id: `n${n}`, in: (up.id ||= `p${f.i}`), t: [t, ...(f.also || []).map(id).filter((x) => x !== null)], ch, add, u }; D.push(s); byRow[`${f.i}|${f.row}`] = s; n++;
     }
     el.textContent = JSON.stringify(D); return n;
   }, [found.map((f) => {
@@ -380,7 +390,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       const x = splitChange(attr, ov, nv); if (!x) continue;
       const o = (changes[k] ||= {}); if (x.c) o.c = x.c; if (x.s) o.s = x.s; if (x.a) o.a = { ...(o.a || {}), ...x.a };
     }
-    return { i: f.i, row: f.row, path: f.path, u: f.u, changes };
+    return { i: f.i, row: f.row, also: f.also, path: f.path, u: f.u, changes };
   }), url0, out.jumps || []]).catch((e) => { out.error = String(e.message).split('\n')[0]; return 0; });
   await putBack().catch(() => {});
   // The menu opened again for its rows can draw its lists anew and keep them: SoccerMaxx's submenus put a fresh list in
@@ -445,3 +455,32 @@ export const deadRows = (live, copy) => (live || []).filter((l) => l.state === '
   if (c.opened === 0) return l.name;
   return l.inner?.opened >= 2 && c.inner?.name === l.inner.name && c.inner.opened === 0 ? `${l.name} \u203a ${l.inner.name}` : null;
 }).filter(Boolean);
+
+// The check's side again: with the phone menu open, the small signs in its upper part (an X) are pressed one after the
+// other until the menu has gone, and failing those the place its button stood. Premiata's menu shut by its X on the live
+// page and not in the copy, on a phone, where there is no Escape key (Shopify working set, 2026-12-29).
+export async function pressMenuShut(page, openMenu) {
+  await page.evaluate(LEVELS_INIT);
+  const before = await page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
+  await page.evaluate(() => addEventListener('pointerdown', (e) => { window.__pvTap = [Math.round(e.clientX), Math.round(e.clientY)]; }, true));
+  if (!(await openMenu())) return { state: 'shut' };
+  const from = page.url().split('#')[0], opener = await page.evaluate(() => window.__pvTap || null);
+  await sleep(900);
+  const now = () => page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
+  const open = (await now()).filter((k) => !before.includes(k)); if (open.length < 3) return { state: 'few', open: open.length };
+  const signs = await page.evaluate((open) => { const L = window.__pvLv;
+    return open.map((k) => { const e = L.els.get(k), r = e.getBoundingClientRect(), says = ['aria-label', 'title', 'class', 'id'].map((a) => e.getAttribute(a)).join(' ') + ' ' + e.getAttributeNames().join(' ');
+      const named = /close|dismiss|chiud|ferme|schlie|cerrar|fechar|sluit|閉じる/i.test(says), bare = !!e.querySelector('svg,img,i') && (e.innerText || '').trim().length < 3, l = e.closest('a[href]') || e.querySelector('a[href]'), away = !!l && !/^(#.*|javascript:.*)?$/.test(l.getAttribute('href'));
+      const x = r.left + r.width / 2, y = r.top + r.height / 2, h = document.elementFromPoint(x, y);
+      return { k, named, ok: !away && (named || bare) && r.width <= 100 && r.height <= 100 && r.top < innerHeight * 0.4 && !!h && (e.contains(h) || h.contains(e)), at: [Math.round(x), Math.round(y)] }; })
+      .filter((x) => x.ok).sort((a, b) => b.named - a.named || a.at[1] - b.at[1]).slice(0, 3).map(({ named, at }) => ({ named, at })); }, open);
+  if (opener) signs.push({ at: opener });
+  for (const s of signs) {
+    await page.touchscreen.tap(...s.at); await sleep(1100);
+    if (page.url().split('#')[0] !== from) return { state: 'left the page' };
+    const left = await now().catch(() => open); if (open.filter((k) => left.includes(k)).length <= open.length * 0.2) return { state: 'pressed', shut: true, at: s.at, open: open.length };
+  }
+  return { state: signs.length ? 'pressed' : 'no sign', shut: false, open: open.length };
+}
+// Shuts on the live page and stays here.
+export const menuStays = (live, copy) => !!(live?.shut && copy && copy.open >= 3 && copy.shut === false);

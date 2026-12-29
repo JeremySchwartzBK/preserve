@@ -2299,7 +2299,11 @@ function shuts(d,t){var b=null,byName=false;for(var e=t;e&&e.nodeType===1;e=e.pa
 if(!b&&!window.__pvNoShutBox)for(var e2=t,k=0;e2&&e2.nodeType===1&&k<4;e2=e2.parentNode,k++){var cn=String(e2.className&&e2.className.baseVal!=null?e2.className.baseVal:e2.className||'');if(/(^|[\\s_-])(close|dismiss)([\\s_-]|$)/i.test(cn)){var q=e2.getBoundingClientRect();if(q.width&&q.width<=160&&q.height<=160){b=e2;byName=true;break}}}
 if(byName)return !d.t.some(function(x){var y=at(x);return y&&(y===b||b.contains(y)||y.contains(b))})&&inside(d,b);
 if(!b||d.t.some(function(x){var y=at(x);return y&&(y===b||b.contains(y)||y.contains(b))})||!inside(d,b))return false;
-var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();return /(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l)}
+var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();if(/(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l))return true;
+// (Or in the page's own language, or by the name of a mark on it: Premiata's X is a "chiudere" with data-off-canvas--close,
+// and its phone menu could not be shut on a phone; Workgroup's says "Menu Chiudi cassetto", and Girlfriend's and Spence's
+// say it in the class name alone; Shopify working set, 2026-12-29. window.__pvNoShutWords leaves these out.)
+return !window.__pvNoShutWords&&([b.getAttribute('aria-label'),b.getAttribute('title'),b.children.length?'':b.textContent].some(function(t){return t&&t.length<40&&/(^|\\s)(chiud(i|ere)|ferme(r|z)|schlie(ß|ss)en|cerrar|cierra|fechar|sluit(en)?|luk|lukk|stäng|sulje|zamknij|zavřít|zatvoriť|bezárás|închide|kapat|закрыть|закрити|κλείσιμο|閉じる|닫기|关闭|關閉|إغلاق|סגור|סגירה)(?![a-zà-ÿ])/i.test(t.trim())})||[].some.call(b.attributes,function(a){return /^data-(.*[-_])?close$/.test(a.name)})||/(^|[\\s_-])close([\\s_-]|$)/i.test(b.getAttribute('class')||''))}
 document.addEventListener('click',function(e){D.forEach(function(d,i){if(on[i]&&d.k==='c'&&!(d.u||{}).close&&shuts(d,e.target)){e.preventDefault();set(i,0,1)}})});
 // The same in a sealed part (capture.mjs data-pv-shadow): the close button and the dimmer of a theme's drawer live in
 // its shadow tree, where a press is reported as one on the drawer itself.

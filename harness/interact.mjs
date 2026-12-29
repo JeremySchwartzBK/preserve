@@ -1761,7 +1761,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         if ([...sr.querySelectorAll('*')].some((x) => { const r = x.getBoundingClientRect(); return r.width >= 40 && r.height >= 40 && x.checkVisibility({ visibilityProperty: true, opacityProperty: true }); })) { e.__pvShOpen = sr.innerHTML; e.__pvShByOpen = e.hasAttribute('open'); if (!e.hasAttribute('open')) e.__pvSlotOpen = window.__pvSlotted(e); }
       }
     })).catch(() => {});
-    const findClose = () => page.evaluate(([i, shop, sticky, menu, px, py]) => {
+    const findClose = () => page.evaluate(([i, shop, sticky, menu, px, py, words]) => {
+            const CLOSES = /(^|\s)(chiud(i|ere)|ferme(r|z)|schlie(ß|ss)en|cerrar|cierra|fechar|sluit(en)?|luk|lukk|stäng|sulje|zamknij|zavřít|zatvoriť|bezárás|închide|kapat|закрыть|закрити|κλείσιμο|閉じる|닫기|关闭|關閉|إغلاق|סגור|סגירה)(?![a-zà-ÿ])/i;
             const L = window.__pvLast, roots = [...L.fresh, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
             // A drawer that was in the page all along and slides in when the page itself is given a class has changed
             // nothing of its own: what now lies over the middle of the window is looked through too (Little Howdy's
@@ -1803,7 +1804,11 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
             for (const r of roots) for (const e of [r, ...r.querySelectorAll('*')]) {
               const lab = ((e.getAttribute('aria-label') || '') + ' ' + (e.className && e.className.toString()) + ' ' + (e.children.length ? '' : e.textContent)).toLowerCase();
               // (And a button whose only words are "Close", kept in a box for screen readers beside a drawn x: the same menu.)
-              const says = /(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss/.test(lab) || (sticky && shop && /^(BUTTON|A)$/.test(e.tagName) && /^\s*close( (the )?(menu|navigation|drawer))?\s*$/i.test(e.textContent));
+              // (In the page's own language too, or by the name of a mark on it: Premiata's X is <div role="button"
+              // aria-label="chiudere" data-off-canvas--close>, and its phone menu could be shut by the Escape key only; Shopify
+              // working set, 2026-12-29. PRESERVE_OFF=closeWords)
+              const theirs = shop && words && ([e.getAttribute('aria-label'), e.getAttribute('title'), e.children.length ? '' : e.textContent].some((t) => t && t.length < 40 && CLOSES.test(t.trim())) || (/^(BUTTON|A)$/.test(e.tagName) || e.getAttribute('role') === 'button') && e.getAttributeNames().some((n) => /^data-(.*[-_])?close$/.test(n)));
+              const says = theirs || /(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss/.test(lab) || (sticky && shop && /^(BUTTON|A)$/.test(e.tagName) && /^\s*close( (the )?(menu|navigation|drawer))?\s*$/i.test(e.textContent));
               if (!says && !/(^|[\s_-])toggle/.test(lab) && !same(e)) continue;
               const b = e.getBoundingClientRect(); if (b.width < 6 || b.height < 6) continue;
               const x = b.left + b.width / 2, y = b.top + b.height / 2, top = document.elementFromPoint(x, y);
@@ -1811,7 +1816,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
             }
             if (second) { second.e.setAttribute('data-preserve-close', ''); return { x: second.x, y: second.y }; }
             return null;
-    }, [c.i, SHOP, !ruleOff('stickyDrawer'), c.why === 'own-menu', p.x, p.y]).catch(() => null);
+    }, [c.i, SHOP, !ruleOff('stickyDrawer'), c.why === 'own-menu', p.x, p.y, !ruleOff('closeWords')]).catch(() => null);
     if (keep) {
       if (c.k === 'h') {
         await page.mouse.move(away.x, away.y, { steps: 3 }); undo.leave = await closed();

@@ -522,6 +522,7 @@
   {"name": "A press the site makes from its own timer is kept from landing while controls are tried", "file": "test-acts-timer-clicks.mjs", "secs": 90},
   {"name": "Buttons with one said to be on are a set", "file": "test-acts-set-said.mjs", "secs": 30},
   {"name": "Fold-out rows on the phone shut on a second tap, and the check taps them twice", "file": "test-fold-rows.mjs", "secs": 45},
+  {"name": "A menu row opens its next level from its words and its arrow, and the X shuts the menu in any language", "file": "test-menu-pairs.mjs", "secs": 100},
   {"name": "Tabs that sit apart in the page are one set, and a hover tint does not stop the press", "file": "test-acts-set-apart.mjs", "secs": 45},
   {"name": "A layout is loaded again when the site answers busy to a request the page's own script made", "file": "test-capture-busy.mjs", "secs": 90},
   {"name": "A passing server error is never saved as the copy: the page is asked for again, and a site that stays down stops the capture", "file": "test-capture-error-page.mjs", "secs": 120},

@@ -4,7 +4,7 @@
 //   fail            any failed visual/content check, any "Fail" limitation, or anything we can't account for
 // There is no "close enough" score: every threshold below guards one specific kind of breakage.
 import { probeFoldRows, foldRowFaults } from './fold-rows.mjs';
-import { deadRows } from './menu-levels.mjs';
+import { deadRows, menuStays } from './menu-levels.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -116,6 +116,7 @@ const BEHAVIOR_TEXT = {
   'row-dead': 'a fold-out row of the phone page opens on the live page, and nothing here',
   'row-stays-open': 'a fold-out row of the phone page shuts on a second tap on the live page, and stays open here',
   'menu-row-dead': 'a row of the opened phone menu opens more on the live page, and nothing here',
+  'menu-stays-open': 'the close button of the opened phone menu shuts it on the live page, and does nothing here',
   'top-bar-missing': 'the header shows as the live page opens, and not here',
   'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
   'top-bar-stays': 'a bar stays at the top of the window as the page scrolls down here, and goes away on the live page',
@@ -509,6 +510,12 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           info.menuRows = { live, copy, dead };
           if (dead.length) fail('menu-row-dead', L(`in the opened menu, \u201c${dead[0]}\u201d opens more on the live page and nothing here`));
         } else info.menuRows = { live };
+      }
+      // …and shuts by what shuts it there, on a screen with no Escape key. Seen twice before it holds. PRESERVE_OFF=menuShutsThere
+      if (prof === 'mobile' && otherPlatform() && !ruleOff('menuShutsThere') && info.phoneMenu?.copy !== 'fail') {
+        const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'shut'), probeMenuRow(b, `${base}/${id}/mobile`, 'shut')])).catch(() => []); return { live, copy, stays: menuStays(live, copy) }; };
+        let m = await look(); if (m.stays) m = await look();
+        info.menuShut = m; if (m.stays) fail('menu-stays-open', L('the opened menu\u2019s own close button shuts it on the live page, not here'));
       }
       // The page's fold-out rows, tapped twice on both pages (fold-rows.mjs): what opens and shuts there does so here. A
       // fault is looked at a second time before it holds. PRESERVE_OFF=foldRowsCheck

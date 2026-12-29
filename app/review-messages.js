@@ -38,6 +38,7 @@ export const SPOT_MESSAGES = {
   'broken-images': () => 'The image is missing here, but shows on your site.',
   'blank-images': () => 'The image is blank here, but shows on your site.',
   'menu-row-dead': () => 'Part of the opened menu does nothing here, but opens more on your site.',
+  'menu-stays-open': () => 'The opened menu can\u2019t be closed here with its close button.',
   'row-dead': () => 'A row that opens on your site does nothing here.',
   'row-stays-open': () => 'A row that opens here doesn’t close again, but does on your site.',
   'phone-menu-broken': () => 'The menu doesn’t open here, but opens on your site.',

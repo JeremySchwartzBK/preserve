@@ -1,0 +1,60 @@
+// A phone menu whose rows are a link with an arrow drawn in it, both opening the same level (Premiata, 2026-12-29):
+// the level inside that one opens from the words as well as from the arrow. And the menu's X says "chiudere", with no
+// English word on it: a press shuts the menu in the copy, which was recorded as shutting on Escape.
+// Usage: node test-menu-pairs.mjs
+import assert from 'node:assert/strict';
+process.env.PRESERVE_PLATFORM = 'shopify';
+import { recordMenuLevels, pressMenuShut, menuStays } from './menu-levels.mjs';
+import { ACT_SCRIPT } from './build.mjs';
+import { launch, PROFILES } from './lib.mjs';
+
+const acts = [{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { esc: true } }];
+const arrow = `<img class="icon--chevron-right" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'/%3E" width="16" height="16">`;
+const inner = (id, words) => `<ul class="lv" id="${id}"><li><a href="#" class="back-arrow">Indietro</a></li>${words.map((w, i) => `<li><a href="#" data-sub="${id}-${i}">${w}${arrow}</a><ul class="lv" id="${id}-${i}"><li><a href="#" class="back-arrow">Indietro</a></li><li><a href="/${id}${i}">Tutto</a></li><li><a href="/${id}${i}b">Novit\u00e0</a></li></ul></li>`).join('')}</ul>`;
+const code = `<script>
+const $=(q)=>document.querySelector(q);$('#burger').onclick=()=>$('#drawer').classList.add('open');const shut=()=>$('#drawer').classList.remove('open');$('#x').onclick=shut;addEventListener('keydown',(e)=>{if(e.key==='Escape')shut()});
+document.querySelectorAll('[data-sub]').forEach((a)=>{const go=(e)=>{e.preventDefault();e.stopPropagation();document.getElementById(a.dataset.sub).classList.add('in')};a.onclick=go;a.querySelector('img').onclick=go});
+document.querySelectorAll('.back-arrow').forEach((a)=>a.onclick=(e)=>{e.preventDefault();e.stopPropagation();a.closest('.lv').classList.remove('in')});
+//# sourceURL=https://theme.example/x.js
+</script>`;
+const page = (own) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+body{margin:0;font:16px sans-serif}ul{list-style:none;margin:0;padding:0}a{display:block;height:44px}img{float:right;cursor:pointer}#burger{width:60px;height:60px}#drawer{position:fixed;inset:0;background:#fff;overflow:hidden;display:none}#drawer.open{display:block}#x{width:44px;height:44px;margin-left:300px}
+.lv{position:absolute;inset:50px 0 0;background:#fde;visibility:hidden}.lv.in{visibility:visible}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="drawer" data-pv-at="2"><div role="button" tabindex="0" aria-label="chiudere" id="x"><svg width="20" height="20"></svg></div><ul><li><a href="/uomo" aria-haspopup="true" aria-expanded="false" data-sub="uomo">Uomo${arrow}</a>${inner('uomo', ['Sneakers', 'Scarpe'])}</li><li><a href="/donna" aria-haspopup="true" aria-expanded="false" data-sub="donna">Donna${arrow}</a>${inner('donna', ['Borse', 'Stivali'])}</li><li><a href="/altro">Altro</a></li></ul></div>
+<main style="height:2000px"><a href="/x">Shop</a></main><script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(acts)}</script>${own}</body></html>`;
+
+const browser = await launch();
+const copyOf = async (off) => {
+  process.env.PRESERVE_OFF = off;
+  const c = await browser.newContext({ ...PROFILES.mobile.context }), p = await c.newPage();
+  await c.route('http://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/') ? page(code) : 'elsewhere' })); await p.goto('http://shop.test/');
+  const out = await recordMenuLevels(p); assert.ok(!out.error, out.error);
+  await p.evaluate(() => document.querySelectorAll('script:not([type])').forEach((s) => s.remove()));
+  const html = (await p.content()).replace('</body>', `${ACT_SCRIPT}</body>`); await c.close(); process.env.PRESERVE_OFF = '';
+  return { html, out };
+};
+// Taps on the copy; which levels show afterwards.
+const tap = async (html, spots, before) => {
+  const c = await browser.newContext({ ...PROFILES.mobile.context }), p = await c.newPage(); if (before) await p.addInitScript(before);
+  await p.route('http://copy.test/', (r) => r.fulfill({ contentType: 'text/html', body: html })); await p.goto('http://copy.test/');
+  for (const s of spots) { const [x, y] = await p.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s.endsWith('img') ? r.left + 8 : r.left + 20, r.top + 10]; }, s); await p.touchscreen.tap(x, y); await p.waitForTimeout(250); }
+  const r = await p.evaluate(() => [...document.querySelectorAll('#drawer,.lv')].filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.id).join()); await c.close(); return r;
+};
+try {
+  const on = await copyOf(''), off = await copyOf('levelsPairs');
+  assert.ok(on.out.pairs >= 4, JSON.stringify(on.out)); assert.ok(on.out.rows < off.out.rows, 'a pair is pressed once it was seen to be one');
+  const words = '#burger|[data-sub="uomo"]|[data-sub="uomo-0"]'.split('|'), arrows = words.map((s, i) => (i ? `${s} img` : s));
+  assert.equal(await tap(on.html, words), 'drawer,uomo,uomo-0', 'words, then words');
+  assert.equal(await tap(on.html, arrows), 'drawer,uomo,uomo-0', 'arrow, then arrow');
+  assert.equal(await tap(on.html, ['#burger', '[data-sub="donna"]', '[data-sub="donna-1"] img']), 'drawer,donna,donna-1', 'words, then arrow');
+  assert.equal(await tap(on.html, [...words, '#uomo-0 .back-arrow']), 'drawer,uomo', 'back');
+  assert.notEqual(await tap(off.html, words), 'drawer,uomo,uomo-0', 'without the rule the inner level is dead from the words');
+  assert.equal(await tap(on.html, ['#burger', '#x']), '', 'the X shuts the menu');
+  assert.equal(await tap(on.html, ['#burger', '#x'], () => { window.__pvNoShutWords = 1; }), 'drawer', 'without the rule it stays');
+  // The check presses the X on both pages.
+  const shuts = async (html, before) => { const c = await browser.newContext({ ...PROFILES.mobile.context }), p = await c.newPage(); if (before) await p.addInitScript(before);
+    await p.route('http://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: html })); await p.goto('http://copy.test/'); const r = await pressMenuShut(p, async () => { await p.locator('#burger').tap(); return true; }); await c.close(); return r; };
+  const [live, good, bad] = await Promise.all([shuts(page(code)), shuts(on.html), shuts(on.html, () => { window.__pvNoShutWords = 1; })]);
+  assert.deepEqual([live.shut, menuStays(live, good), menuStays(live, bad)], [true, false, true], JSON.stringify([live, good, bad]));
+} finally { await browser.close(); }
+console.log('menu pairs: ok');
