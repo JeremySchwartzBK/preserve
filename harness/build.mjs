@@ -1323,6 +1323,11 @@ export function openedFilms($) {
     const v = embedVideoId(`<iframe src="${(f.attr('src') || f.attr('data-src') || '').replace(/"/g, '')}">`); if (!v) return;
     const box = $('<div></div>').attr('data-pv-embed', JSON.stringify(v)).attr('data-pv-embed-auto', '').attr('style', 'position:relative;width:100%;height:100%;background:#000');
     for (const a of ['class', 'data-pv-at', 'id']) if (f.attr(a) != null) box.attr(a, f.attr(a));
+    // Until its player starts the box is empty, and a theme may hide every empty box (div:empty{display:none}, as
+    // Shopify's Dawn themes do): it was never seen, so the player never started and Hikeep's film window opened empty on
+    // the phone (2026-12-29). The box says for itself that it shows, and says so again to the script that opens it.
+    // Other platforms only. PRESERVE_OFF=filmBoxShown
+    if (otherPlatform() && !ruleOff('filmBoxShown')) { box.attr('style', box.attr('style') + ';display:block'); if (added.has(String(f.attr('data-pv-at')))) box.attr('data-pv-hide', 'block'); }
     f.replaceWith(box); n++;
   });
   return n;

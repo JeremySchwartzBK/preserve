@@ -2847,7 +2847,7 @@ export async function scrollReveals(page) {
   // My Cure Store's rows as that card reached the top, and what the card does when pointed at was kept as an entrance;
   // Shopify working set, 2026-12-29. PRESERVE_OFF=revealPointerOff)
   if (otherPlatform() && !ruleOff('revealPointerOff')) { await parkPointer(page).catch(() => {}); await sleep(150); }
-  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide, heldToo, outerFirst, thinToo]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide, heldToo, outerFirst, thinToo, stripDrawn]) => {
     // A line drawn by its stroke is as thin as it likes: its box leaves the stroke's own width out. SoccerMaxx's hand-drawn
     // underline was 6 px tall on a phone and passed over, simply there in the copy; on a desktop it was wide enough to
     // be kept (Shopify, 2026-12-28). Not Squarespace until a site check. PRESERVE_OFF=thinDrawn
@@ -2924,7 +2924,11 @@ export async function scrollReveals(page) {
       // carousel's slides off to the side come in by sliding, these by the page's scroll. (The same store's rows.)
       const g = e.closest('[data-pv-gal]'); let inRow = false;
       if (g && hidToo && r.left >= -2 && r.right <= innerWidth + 2) { try { inRow = !(JSON.parse(g.getAttribute('data-pv-gal')).auto > 0) && !ownOf(e, own.replace(', [data-pv-gal]', '')); } catch {} }
-      if (!(hidden(cs) || pse || drawn) || vis0 || (ownOf(e, own) && !inRow)) continue;
+      // A line drawn round the words of a moving strip as they slide in (Hikeep's hand-drawn ovals, Shopify, 2026-12-29)
+      // is no part of the strip's own motion, which only shifts the strip: it is looked at like any other drawn line.
+      // Not Squarespace until a site check. PRESERVE_OFF=stripDrawn
+      const inStrip = stripDrawn && drawn && !!e.closest('[class*="marquee"]') && !ownOf(e, own.replace(', .sqs-block-marquee, [class*="marquee"]', ''));
+      if (!(hidden(cs) || pse || drawn) || vis0 || (ownOf(e, own) && !inRow && !inStrip)) continue;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) continue;
       e.setAttribute('data-preserve-rv', String(k++)); last = Math.max(last, r.top + scrollY);
     }
@@ -2938,7 +2942,7 @@ export async function scrollReveals(page) {
       k = 300;
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo'), otherPlatform() && !ruleOff('marqueeWide'), otherPlatform() && !ruleOff('revealHeldInside'), otherPlatform() && !ruleOff('revealOuterFirst'), otherPlatform() && !ruleOff('thinDrawn')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo'), otherPlatform() && !ruleOff('marqueeWide'), otherPlatform() && !ruleOff('revealHeldInside'), otherPlatform() && !ruleOff('revealOuterFirst'), otherPlatform() && !ruleOff('thinDrawn'), otherPlatform() && !ruleOff('stripDrawn')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
@@ -3204,7 +3208,7 @@ export async function scrollReveals(page) {
   // of words does, can stand at the same look twice and read as an entrance that ended. PRESERVE_OFF=revealLoopsLeft)
   const again = otherPlatform() && !ruleOff('revealLoopsLeft');
   if (again) { await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvMid = e.__pvRvLook; }); await sleep(2500); await look(); await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) if (e.__pvRvMid !== e.__pvRvLook) e.__pvRvLook = 'moved'; }); }
-  const n = await page.evaluate(({ own, first, footZero, turns }) => {
+  const n = await page.evaluate(({ own, first, footZero, drawnToo, turns }) => {
     // A slide of a Swiper slideshow that plays by itself grows, shrinks or moves as its turn comes and goes, by the
     // class names our slider script puts on in the copy too: that is no entrance. Sharge's quotes stand at 0.9 of
     // their size and the one in the middle at 1.1; six were saved as growing in as the section came into view, up to
@@ -3251,9 +3255,24 @@ export async function scrollReveals(page) {
       const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8 || r.top + scrollY < innerHeight * first || e.closest(own) || e.closest('[data-pv-reveal]') || e.querySelector('[data-pv-reveal]')) continue;
       const o = JSON.parse(m.getAttribute('data-pv-reveal')); o.st = 0; e.setAttribute('data-pv-reveal', JSON.stringify(o)); spent++;
     }
+    // The strip's other copies of the same words (stripDrawn above): only those that slid in while we looked were drawn,
+    // and the site marks just those ("animated"), so in the copy the rest never got their line. Each like it takes the
+    // same entrance, and the class names, on the way up to the words' own holder, that leave the line drawn.
+    if (drawnToo) for (const m of keep) {
+      const strip = m instanceof SVGGeometryElement && m.closest('[class*="marquee"]'); if (!strip) continue;
+      const d = m.getAttribute('d'), words = (x) => { const s = x.ownerSVGElement; return s && s.parentElement ? s.parentElement : null; }, w = words(m); if (!w || !d) continue;
+      // (How far up the window the row stood as these words slid in says nothing: the line is drawn as the row comes in.)
+      const o = JSON.parse(m.getAttribute('data-pv-reveal')); o.st = 0; o.f = Math.min(o.f, 0.1); m.setAttribute('data-pv-reveal', JSON.stringify(o));
+      // (In any strip of the page: Hikeep runs the same words twice, one band behind the other.)
+      for (const e of document.querySelectorAll('[class*="marquee"] ' + m.localName)) {
+        const v = words(e); if (e === m || !v || e.getAttribute('d') !== d || v.localName !== w.localName || v.textContent !== w.textContent) continue;
+        if (parseFloat(getComputedStyle(e).strokeDashoffset) !== 0 && v.className !== w.className) v.className = w.className;
+        if (!e.hasAttribute('data-pv-reveal')) { e.setAttribute('data-pv-reveal', JSON.stringify(o)); spent++; }
+      }
+    }
     for (const e of els) { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); delete e.__pvRv; delete e.__pvRvLook; delete e.__pvRvEnd; delete e.__pvGone; }
     return keep.length + spent;
-  }, { own: c.own, first: c.first, footZero: otherPlatform() && !ruleOff('revealFootZero'), turns: otherPlatform() && !ruleOff('revealNotTurn') });
+  }, { own: c.own, first: c.first, footZero: otherPlatform() && !ruleOff('revealFootZero'), drawnToo: otherPlatform() && !ruleOff('stripDrawn'), turns: otherPlatform() && !ruleOff('revealNotTurn') });
   await page.evaluate((y) => scrollTo(0, y), y0);
   return n;
 }

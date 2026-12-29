@@ -38,6 +38,20 @@ try {
   assert.ok((await run('/box'))[0].every((c) => !c), 'rule off: cards in a box named like a strip are passed over as before');
   process.env.PRESERVE_OFF = 'marqueeNamed';
   assert.ok((await run('/'))[0].every((c) => !c), 'rule off: passed over as before');
+  delete process.env.PRESERVE_OFF;
+  // A strip whose words get a line drawn round them as they slide in, the site marking only those that were seen: every
+  // copy of the words gets the line's entrance and its finished look (Hikeep's ovals, Shopify, 2026-12-29).
+  const item = '<div class="it"><em class="hl"><strong>Smart, Strong</strong><svg viewBox="0 0 300 60" width="300" height="60" fill="none" stroke="#c30"><path pathLength="1" d="M10 30C10 5 290 5 290 30S10 55 10 30"/></svg></em></div>';
+  const oval = `<!doctype html><style>body{margin:0}.gap{height:1500px}.marquee{overflow:hidden}.strip{display:flex;width:max-content}.it{width:900px;height:100px;flex:none}
+@keyframes draw{0%{stroke-dashoffset:1;opacity:0}1%{opacity:1}100%{stroke-dashoffset:0;opacity:1}}.hl{position:relative;display:inline-block}.hl path{stroke-dasharray:1;stroke-dashoffset:1;opacity:0}.hl.animated path{animation:draw .5s forwards}</style>
+<div class="gap"></div><div class="marquee"><div class="strip">${item.repeat(5)}</div></div><div class="gap"></div>
+<script>var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting)x.target.classList.add('animated')})});document.querySelectorAll('.hl').forEach(function(e){o.observe(e)})</script>`;
+  const ovals = async () => { const page = await browser.newPage({ viewport: { width: 1200, height: 800 } }); await page.route('http://oval.test/', (r) => r.fulfill({ contentType: 'text/html', body: oval })); await page.goto('http://oval.test/'); await sleep(500);
+    await scrollReveals(page); const l = await page.evaluate(() => [...document.querySelectorAll('.hl')].map((e) => [e.classList.contains('animated'), !!e.querySelector('path').getAttribute('data-pv-reveal')])); await page.close(); return l; };
+  assert.deepEqual(await ovals(), Array(5).fill([true, true]), 'every copy of the words has its line');
+  process.env.PRESERVE_OFF = 'stripDrawn';
+  const off = await ovals();
+  assert.ok(off.every((x) => !x[1]) && off.some((x) => !x[0]), 'rule off: no entrance, and some never get their line');
   console.log('reveal marquee named: ok');
 } finally { await browser.close(); srv.close(); }
 process.exit(0);
