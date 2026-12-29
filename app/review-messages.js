@@ -40,6 +40,7 @@ export const SPOT_MESSAGES = {
   'menu-row-dead': () => 'Part of the opened menu does nothing here, but opens more on your site.',
   'phone-menu-broken': () => 'The menu doesn’t open here, but opens on your site.',
   'menu-misplaced': () => 'The dropdown menu opens in a different place here than on your site.',
+  'menu-height-off': () => 'The opened menu is taller or shorter here than on your site.',
   'dropdown-broken': () => 'The dropdown menu doesn’t open here, but opens on your site.',
   'gallery-does-not-advance': () => 'The gallery’s arrows don’t move it here, but do on your site.',
   'gallery-does-not-autoplay': () => 'The gallery is static here, but plays on its own on your site.',

@@ -7,7 +7,7 @@ import { deadRows } from './menu-levels.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, firstScreenInTurn, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, probeMenuRow, menuLostLinks, menuMisplaced, countBrokenImages } from './check.mjs';
+import { check, diffPct, firstScreenInTurn, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, probeMenuRow, menuLostLinks, menuMisplaced, menuFootOff, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
@@ -111,6 +111,7 @@ const BEHAVIOR_TEXT = {
   'top-bar-not-held': 'a bar that stays at the top of the window as the live page scrolls goes away with the page here',
   'dropdown-broken': 'a header menu that opens on the live page doesn\u2019t open',
   'menu-misplaced': 'a header menu opens in another place than on the live page',
+  'menu-height-off': 'the opened phone menu ends at another height than on the live page',
   'menu-row-dead': 'a row of the opened phone menu opens more on the live page, and nothing here',
   'top-bar-missing': 'the header shows as the live page opens, and not here',
   'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
@@ -485,6 +486,12 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           const again = await withBrowser((b) => Promise.all([probePhoneMenu(b, `${base}/${id}/mobile`, { list: true }), probePhoneMenu(b, url, { list: true })])).catch(() => []);
           const off = menuMisplaced(again[1]?.at, again[0]?.at);
           if (off.length) { info.phoneMenu.misplaced = off.slice(0, 6); fail('phone-menu-broken', L(`the menu opens with its links out of place (${off.slice(0, 3).join(', ')})`)); }
+        }
+        // …and ending where the live one ends. Also seen twice. PRESERVE_OFF=menuEndsThere
+        else if (!ruleOff('menuEndsThere') && menuFootOff(live?.foot, c.menuFoot)) {
+          const again = await withBrowser((b) => Promise.all([probePhoneMenu(b, `${base}/${id}/mobile`, { list: true }), probePhoneMenu(b, url, { list: true })])).catch(() => []);
+          const off = menuFootOff(again[1]?.foot, again[0]?.foot);
+          if (off) { info.phoneMenu.foot = [again[1].foot, off]; fail('menu-height-off', L(off > 0 ? 'the opened menu runs past the foot of the screen, which it does not on the live page' : 'the opened menu ends above the foot of the screen, which it does not on the live page')); }
         }
       }
       // …and its rows open what they open there: two of those that hold more are pressed on the live page, then the same

@@ -1183,9 +1183,9 @@ async function tapPhoneMenu(page, list = false) {
       if (r) { await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2).catch(() => {}); await sleep(1000); if (await page.evaluate(shown, false)) out.mobileMenu = 'pass'; }
     }
   }
-  let items, at;
-  if (list && out.mobileMenu === 'pass') { await sleep(800); items = (await page.evaluate(menuWords)).filter((t) => !before.has(t)); at = await page.evaluate(() => window.__pvMenuAt).catch(() => null); }
-  return { state: out.mobileMenu, items, at, btn, markMenuButton, tap };
+  let items, at, foot;
+  if (list && out.mobileMenu === 'pass') { await sleep(800); items = (await page.evaluate(menuWords)).filter((t) => !before.has(t)); at = await page.evaluate(() => window.__pvMenuAt).catch(() => null); foot = await page.evaluate(menuFoot, items).catch(() => null); }
+  return { state: out.mobileMenu, items, at, foot, btn, markMenuButton, tap };
 }
 
 export async function probePhoneMenu(browser, url, { list = false, shot = null } = {}) {
@@ -1201,7 +1201,7 @@ export async function probePhoneMenu(browser, url, { list = false, shot = null }
     else await hideOverlays(page).catch(() => {});
     const r = await tapPhoneMenu(page, list);
     if (shot) { await sleep(700); await page.screenshot({ path: shot }).catch(() => {}); }
-    return list ? { state: r.state, items: r.items, at: r.at && r.items && Object.fromEntries(r.items.filter((t) => r.at[t]).map((t) => [t, r.at[t]])) } : r.state;
+    return list ? { state: r.state, items: r.items, foot: r.foot, at: r.at && r.items && Object.fromEntries(r.items.filter((t) => r.at[t]).map((t) => [t, r.at[t]])) } : r.state;
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
   finally { await ctx.close(); }
 }
@@ -1380,9 +1380,9 @@ export async function check(url, profileName, { refDir, shotPrefix, isCopy }) {
 
   // Mobile menu or desktop dropdown.
   if (profileName === 'mobile') {
-    const { state, items, at, btn, markMenuButton, tap } = await tapPhoneMenu(page, otherPlatform() && !ruleOff('menuHoldsItsLinks'));
+    const { state, items, at, foot, btn, markMenuButton, tap } = await tapPhoneMenu(page, otherPlatform() && !ruleOff('menuHoldsItsLinks'));
     out.mobileMenu = state;
-    if (items) { out.menuItems = items; if (at) out.menuAt = Object.fromEntries(items.filter((t) => at[t]).map((t) => [t, at[t]])); }
+    if (items) { out.menuItems = items; if (foot != null) out.menuFoot = foot; if (at) out.menuAt = Object.fromEntries(items.filter((t) => at[t]).map((t) => [t, at[t]])); }
     if (state !== 'n/a') {
       if (out.mobileMenu === 'fail') spot('phone-menu-broken', [await btn.evaluate((e) => window.__preserveAnchor(e)).catch(() => null)].filter(Boolean));
       await page.screenshot({ path: `${shotPrefix}-menu-${profileName}.png` });
@@ -1492,6 +1492,24 @@ function menuWords() {
   window.__pvMenuAt = at;   // where each stands, for menuMisplaced
   return [...new Set(out)];
 }
+
+// Where the opened menu's panel ends, below the window's foot (+) or above it (-): the outermost pinned or scrolling
+// box, half a window tall or more, round most of the words the tap brought. Runs in the page.
+function menuFoot(items) {
+  const want = new Set(items), n = new Map(); let all = 0;
+  for (const e of document.querySelectorAll('a,button,summary,[role="button"]')) {
+    const t = (e.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase(), r = e.getBoundingClientRect();
+    if (![...want].some((w) => String(w).toLowerCase() === t) || r.width < 2 || r.height < 2) continue;
+    let top = null; all++;
+    for (let p = e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) { if (p.querySelector('[data-pv-menu-btn]')) break; const s = getComputedStyle(p); if ((/fixed|absolute/.test(s.position) || /auto|scroll/.test(s.overflowY)) && p.getBoundingClientRect().height >= innerHeight / 2) top = p; }
+    if (top) n.set(top, (n.get(top) || 0) + 1);
+  }
+  const best = [...n].sort((a, b) => b[1] - a[1])[0];
+  return best && best[1] >= 3 && best[1] > all / 2 ? Math.round(best[0].getBoundingClientRect().bottom - innerHeight) : null;
+}
+// A menu that ends at the window's foot on the live page and well past it, or short of it, in the copy: Glacier
+// Gaming's ran 55 px past the window, its last row out of reach, and the check passed it (Shopify, 2026-12-29).
+export const menuFootOff = (live, copy) => (live == null || copy == null || Math.abs(live) > 4 || Math.abs(copy) <= 24 ? 0 : copy);
 
 // A menu that opens with its links in the wrong place: of the words both menus hold (three or more), most stand
 // elsewhere across the window, or are spaced differently down it (the whole menu may sit higher: the copy leaves out
