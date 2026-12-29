@@ -35,5 +35,22 @@ try {
   };
   assert.equal(await play(false), false, 'Escape closes the window that lies over its own button');
   assert.equal(await play(true), true, 'switched off, it stayed');
+  // A <dialog> an earlier step left open over the page, deaf to Escape, is shut by its own close button before the
+  // page's buttons are looked for (Guests on Earth's quick add over its menu button, 2026-12-29).
+  const LEFT = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}dialog{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;background:#fff;z-index:9}#p{display:none;height:300px;background:#cde}#p.on{display:block}</style></head>
+<body><button id="m" style="margin:100px;padding:20px">Menu</button><div id="p"><a href="/a">Shop all</a> <a href="/b">Our story</a></div><div style="height:900px"></div><dialog id="d"><button aria-label="Close">x</button><p>Pick a size</p></dialog>
+<script>document.getElementById('m').addEventListener('click',function(){document.getElementById('p').classList.toggle('on')});var d=document.getElementById('d');d.querySelector('button').addEventListener('click',function(){d.close();window.byButton=1});d.show()
+//# sourceURL=https://theme.example/x.js
+</script></body></html>`;
+  const left = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } }); await c.addInitScript(LISTEN_INIT);
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: LEFT }));
+    const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(300); const r = await recordInteractions(p, 'desktop');
+    const by = await p.evaluate(() => window.byButton || 0); await c.close(); return [r.states.some((s) => /button/.test(s.what)), by];
+  };
+  assert.deepEqual(await left(), [true, 1], 'the window is shut by its close button and the menu button is recorded');
+  assert.equal((await left('leftDialogs'))[0], false, 'with the rule off the window stays and hides it');
+  delete process.env.PRESERVE_OFF;
   console.log('acts escape covered: ok');
 } finally { await browser.close(); }

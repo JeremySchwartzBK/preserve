@@ -1167,6 +1167,7 @@ export async function loadPlaceholders(page) {
 // one (gallery blocks), otherwise measured here by watching the gallery before touching it. Swiper sliders have their
 // own player (SLIDER_SCRIPT), and carousels from a site's own code are not Squarespace's, so both are left out. The gallery is put back on its first slide before the page is saved.
 export async function recordGalleries(page, opts = {}) {
+  await page.evaluate(([a, b]) => { window.__pvPlainPicks = a; window.__pvMarkOrder = b; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked')]).catch(() => {});
   const out = await recordGalleriesInPage(page, opts);
   // A row found by its own code's moves (SELF_ROWS_ARM) glides from step to step by a script tween: what was noted on
   // the way are frames of that tween, not stages of the site's, and played back as stages the copy's row jumped. Each
@@ -1940,6 +1941,21 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const rec = states.slice();
       { const k = idx.indexOf(0), loops = res.stop === 'back to the first slide' || (total > 1 && states.length === total);
         if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); if (cObs) holds[0] = cHeld(kid0); [states, dt, geos, labs, marks, idx, holds].forEach(turn); res.turned = k; } }
+      // The same told by the site's own mark: one slide for each state, side by side in the page, each wearing in its turn a
+      // class none of the others wears just then ("is-selected"), in the page's order. Slides that fade in one place
+      // move nothing, so only the mark says which came first: Augustink's product photos opened on the third
+      // (Shopify working set, 2026-12-29). Other platforms. PRESERVE_OFF=timerMarked
+      if (window.__pvMarkOrder && res.how === 'timer' && res.stop === 'back to the first slide' && !res.turned && !res.join && states.length >= 3 && [dt, geos, labs, marks, idx, holds].every((a) => a.length === states.length)) {
+        const n = states.length, byPar = new Map(); els.forEach((e, i) => { if (e.parentElement) byPar.set(e.parentElement, [...(byPar.get(e.parentElement) || []), i]); });
+        for (const l of byPar.values()) {
+          if (l.length !== n) continue; const kids = l.slice().sort((x, y) => (els[x].compareDocumentPosition(els[y]) & 4 ? -1 : 1));
+          const words = states.map((s) => kids.map((i) => new Set(s[i][0].split(/\s+/).filter(Boolean)))), all = new Set(words[0].flatMap((w) => [...w]));
+          const on = [...all].map((c) => words.map((w) => (w.filter((x) => x.has(c)).length === 1 ? w.findIndex((x) => x.has(c)) : -1))).find((o) => o.every((v, j) => v >= 0 && o[(j + 1) % n] === (v + 1) % n));
+          if (!on) continue; const k0 = on.indexOf(0);
+          if (k0 > 0) { if (cObs) holds[0] = cHeld(kid0); for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(0, k0)); res.turned = k0; res.first = k0; }
+          break;
+        }
+      }
       // A row that plays by itself, as the site plays it for a visitor: forwards, from its first card. The recorder
       // comes to it after other passes have dragged it and pressed its arrows, and a slider that keeps going the way
       // it was last sent then plays backwards while we watch, from wherever it stood: Little Big Bikes' row of cards
@@ -2072,7 +2088,26 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         // that matched neither count and did nothing in the copy. Shopify working set, 2026-12-22. Not Squarespace until
         // a site check there. PRESERVE_OFF=picksPerRound)
         const round = pickRound && res.join ? states.length - res.join : 0;
-        const picks = [...rows.values()].find((v) => v.length >= 2 && (v.length === states.length || v.length === total || v.length === round));
+        let picks = [...rows.values()].find((v) => v.length >= 2 && (v.length === states.length || v.length === total || v.length === round));
+        // A row of dots that are no buttons (Flickity draws plain list items, "Page dot 3"), or of small photos, one per
+        // slide, each perhaps round a button of its own: Augustink's thirteen dots on the phone and thirteen photos on
+        // the desktop did nothing in the copy, and with nothing to name the first slide the copy opened on the third
+        // (Shopify working set, 2026-12-29). Pressed the way a finger or mouse does: such sliders listen for the
+        // pointer, not for a click. Other platforms. PRESERVE_OFF=plainPickers
+        let plain = false;
+        if (!picks && window.__pvPlainPicks) {
+          const n = (l) => l >= 3 && (l === states.length || l === total || l === round), bw = block.getBoundingClientRect().width, fit = [];
+          for (const h of new Set([...block.querySelectorAll('li,[class*="dot" i],[class*="thumb" i],[class*="bullet" i]')].map((e) => e.parentElement))) {
+            const l = [...h.children].filter((e) => e.tagName === h.children[0].tagName && !e.hidden); if (!n(l.length) || h.closest('form,nav') || !shown(l[0])) continue;
+            if (l.some((e) => { const a = e.matches('a[href]') ? e : e.querySelector('a[href]'); return (a && !/^(#|javascript:)/.test(a.getAttribute('href'))) || e.querySelector('form,input,video,h1,h2,h3,p') || (e.innerText || '').replace(/\d+|\s+/g, '').length > 60; })) continue;
+            const r = l[0].getBoundingClientRect(), dot = r.width <= 48 && r.height <= 48 && !l[0].querySelector('img'), pic = !!l[0].querySelector('img') && r.width < bw * 0.35 && l.every((e) => getComputedStyle(e.querySelector('button') || e).cursor === 'pointer' || e.querySelector('button'));
+            if (dot || pic) fit.push([dot ? 0 : 1, l]);
+          }
+          fit.sort((a, b) => a[0] - b[0]); if (fit.length) { picks = fit[0][1]; plain = true; res.plainPicks = fit[0][0] ? 'photos' : 'dots'; }
+        }
+        const pressPick = (b) => { if (!plain) { b.click(); return; }
+          const e = b.querySelector('button') || b, r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, view: window, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }, q = { ...o, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+          e.dispatchEvent(new PointerEvent('pointerdown', { ...q, buttons: 1 })); e.dispatchEvent(new MouseEvent('mousedown', { ...o, buttons: 1 })); e.dispatchEvent(new PointerEvent('pointerup', q)); e.dispatchEvent(new MouseEvent('mouseup', o)); e.dispatchEvent(new MouseEvent('click', o)); };
           // The recorded slide it brought up: the same state, else the one it matches on the classes that come and go as
           // slides change (a class some element drops again, like "active", in the order they were recorded), when no
           // other matches as well. Classes that
@@ -2100,7 +2135,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // (One that plays by itself and changes in stages is given the same rest after a press as after a step: read
           // too soon, Lucid Motors' hero dots each looked like the slide before, and none was kept; custom-built sites,
           // round 5, 2026-12-23.)
-          const pressAll = async (rest) => { const o = []; for (const b of picks) { b.click(); await sleep(rest); if (inst) await idle(); o.push(which(whole ? await calm(1300) : await settle(), b)); } return o; };
+          const pressAll = async (rest) => { const o = []; for (const b of picks) { pressPick(b); await sleep(rest); if (inst) await idle(); o.push(which(whole ? await calm(1300) : await settle(), b)); } return o; };
           const good = (o) => new Set(o.filter((k) => k >= 0)).size - (o.filter((k) => k >= 0).length - new Set(o.filter((k) => k >= 0)).size);
           at.push(...await pressAll(400));
           // (Where some matched nothing or two landed on one slide, all are pressed once more with three times the rest,
@@ -2129,7 +2164,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
             s0 = at[0]; if (cObs) holds[0] = cHeld(kid0); for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(0, s0));
             pickAt = at.map((k) => (k - s0 + n0) % n0); res.pick = pickAt; res.first = s0; res.turned = s0;
           }
-          const b0 = s0 ? picks[0] : picks[at.indexOf(0)] || (round && picks.length === round && pickAt ? picks[at.indexOf(Math.min(...at.filter((k) => k >= 0)))] : null); if (b0) { b0.click(); await sleep(400); if (inst) await idle(); }
+          const b0 = s0 ? picks[0] : picks[at.indexOf(0)] || (round && picks.length === round && pickAt ? picks[at.indexOf(Math.min(...at.filter((k) => k >= 0)))] : null); if (b0) { pressPick(b0); await sleep(400); if (inst) await idle(); }
           scrollTo(x0, y0);
         }
         // Its arrows, where nothing names them: a pair of buttons in one holder, neither a picker nor inside a slide

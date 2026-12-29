@@ -54,9 +54,32 @@ go(2);if(${auto})t=setInterval(function(){go(i+1)},1000)</script></body></html>`
     await p.close(); return o;
   };
   assert.deepEqual(await ringRec(true), { on: [0, 1, 2, 3], whole: true }, 'a ring that plays by itself is recorded from its first slide, and its strip and slides are not both moved');
-  assert.notEqual((await ringRec(true, 'timerRing'))?.on[0], 0, 'with that rule off it opens where the recorder found it');
+  assert.notEqual((await ringRec(true, 'timerRing,timerMarked'))?.on[0], 0, 'with that rule off it opens where the recorder found it');
   assert.equal((await ringRec(false))?.on.length, 4, 'one that only its arrows move, by a press and not a click, is recorded');
   assert.ok(!((await ringRec(false, 'arrowsTapped'))?.on.length >= 4), 'with that rule off it is not');
+  // Photos that fade in one place, playing by themselves, with plain list items for dots, or small photos each round a
+  // button of its own, that answer the pointer and not a click made by script (Augustink's product, 2026-12-29).
+  const fade = (small, at = 2) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0;height:3000px}
+.row{position:relative;width:600px;height:420px;margin:60px 0 0 40px}.card{position:absolute;inset:0 0 100px;opacity:0;transition:opacity .2s}.card.is-selected{opacity:1}ol{position:absolute;bottom:0;display:flex;gap:9px;margin:0;padding:0;list-style:none}li{width:10px;height:10px;background:#ccc;cursor:pointer}li.is-selected{background:#000}.thumb{width:80px;height:60px}.thumb button,.thumb img{width:80px;height:60px;padding:0;border:0}
+</style></head><body><section class="shopify-section" id="shopify-section-a"><div class="row flickity-enabled"><div class="big flickity-slider">${[0, 1, 2, 3].map((i) => `<div class="card" style="background:hsl(${i * 70},60%,60%)">Card ${i + 1}</div>`).join('')}</div>
+<ol>${[0, 1, 2, 3].map((i) => (small ? `<div class="thumb"><button aria-label="Photo"><img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6'/%3E"></button><noscript>${'words nobody sees '.repeat(6)}</noscript></div>` : `<li class="dot" aria-label="Page dot ${i + 1}"></li>`)).join('')}</ol></div></section>
+<script>var i=0,t,K=[].slice.call(document.querySelectorAll('.card')),D=[].slice.call(document.querySelector('ol').children);function go(k){i=(k+4)%4;[K,D].forEach(function(l){l.forEach(function(e,j){e.classList.toggle('is-selected',j===i)})})}
+D.forEach(function(e,j){var d=0;e.addEventListener('pointerdown',function(){d=1});e.addEventListener('pointerup',function(){if(d){d=0;clearInterval(t);go(j)}})});go(${at});t=setInterval(function(){go(i+1)},1000)</script></body></html>`;
+  const fadeRec = async (small, off, at) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.setContent(fade(small, at)); await p.evaluate(SELF_ROWS_ARM);
+    await recordGalleries(p, { watchMs: 2500, maxSteps: 10, maxMs: 30000 });
+    const o = await p.evaluate(() => { const g = document.querySelector('[data-pv-gal]'), c = g && JSON.parse(g.getAttribute('data-pv-gal')); return c && { on: c.steps.map((st) => st.filter((s) => /^card/.test(s[0])).findIndex((s) => /is-selected/.test(s[0]))), pick: c.pick || null }; });
+    await p.close(); return o;
+  };
+  const want = { on: [0, 1, 2, 3], pick: [0, 1, 2, 3] };
+  assert.deepEqual(await fadeRec(false), want, 'fading photos open on the first, and each plain dot is known by its photo');
+  assert.deepEqual(await fadeRec(true), want, 'and so with small photos for pickers');
+  assert.equal((await fadeRec(false, 'plainPickers')).pick, null, 'with that rule off the dots are not known');
+  const asFound = []; for (const at of [0, 1, 2]) asFound.push((await fadeRec(false, 'plainPickers,timerMarked', at)).on[0]);
+  assert.ok(asFound.some((k) => k !== 0), 'and with both off it opens wherever the recorder found it: ' + asFound);
+  assert.equal((await fadeRec(false, 'plainPickers', 1)).on[0], 0, 'the mark alone says which photo is the first');
   // Every slide rests as long as live's, the one the recording began on too (Yellowbox's photo strip, 2026-12-28):
   // begun at three places within a rest, the rounds all keep the same even pace.
   delete process.env.PRESERVE_OFF;

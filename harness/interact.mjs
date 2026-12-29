@@ -292,6 +292,27 @@ const holdLateStyles = (page) => page.evaluate(() => {
   return n;
 }).catch(() => 0);
 
+// A window the page left open over everything (a <dialog open> laid over the window, not marked as a pop-up) is shut as a
+// visitor would, with its own close button, else by the browser's own way of closing one. Guests on Earth's "quick add"
+// window does not listen for Escape: left open by an earlier step, it lay over 30 of the page's 36 buttons, the phone's
+// menu button among them, and none of those was pressed (Shopify working set, 2026-12-29). Given a button's number, only
+// one that lies over that button and does not hold it. Other platforms only. PRESERVE_OFF=leftDialogs
+async function shutLeftDialogs(page, i = null) {
+  const step = (hard) => page.evaluate(([i, hard]) => {
+    const e = i == null ? null : document.querySelector(`[data-preserve-ic~="${i}"]`); if (i != null && !e) return 0; let n = 0;
+    const over = (d) => { const pts = e ? (() => { const r = e.getBoundingClientRect(); return [[r.left + r.width / 2, r.top + r.height / 2]]; })() : [[0.5, 0.5], [0.5, 0.15], [0.5, 0.85], [0.15, 0.5], [0.85, 0.5]].map(([x, y]) => [x * innerWidth, y * innerHeight]);
+      return pts.filter(([x, y]) => d.contains(document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, x)), Math.min(innerHeight - 1, Math.max(0, y))))).length >= (e ? 1 : 3); };
+    for (const d of document.querySelectorAll('dialog[open]')) {
+      if ((e && d.contains(e)) || d.closest('[data-preserve-promo]') || !/fixed/.test(getComputedStyle(d).position) && !d.matches(':modal') || !over(d)) continue;
+      const x = hard ? null : [...d.querySelectorAll('button,[role="button"]')].find((b) => /\bclose\b|dismiss/i.test([b.getAttribute('aria-label'), b.getAttribute('class'), b.getAttribute('title')].join(' ')));
+      if (x) x.click(); else if (d.close) d.close(); n++;
+    }
+    return n;
+  }, [i, hard]).catch(() => 0);
+  const n = await step(false); if (!n) return 0;
+  await sleep(700); if (await step(true)) await sleep(300); return n;
+}
+
 // A window that came up by itself and that a button on the page opens too (it names the window in aria-controls, or links
 // to its id) is shut as a visitor would, with Escape or its own close button, and is then a window like any other: at
 // rest it is shut, and its button is pressed. Mackage's sign-up window comes up five seconds after load and from the
@@ -331,6 +352,7 @@ async function shutOwnWindows(page) {
 export async function recordInteractions(page, prof, opts = {}) {
   // Pop-ups we know only by what they do (a layer that takes every tap) are found now, while one may be open.
   await page.evaluate(markPromos).catch(() => 0);
+  if (otherPlatform() && !ruleOff('leftDialogs')) await shutLeftDialogs(page);
   const ownShut = otherPlatform() && !ruleOff('ownWindowShut') ? await shutOwnWindows(page).catch(() => 0) : 0;
   // What the page holds before any press, to tell later what our presses left behind (see LEFT OVER below).
   // (With the pointer off the page first: a menu that opens on hover, opened by where the steps before left the
@@ -1249,7 +1271,9 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (process.env.PV_DEBUG_IA) console.log('slide in', i, dx);
     if (dx) { out.slidIn = (out.slidIn || 0) + 1; await sleep(300); } return !!dx;
   };
-  const where = async (i, own = false, mine = false) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || (own && (await slideIn(i)) ? await whereNow(i) : null) || (own && (await ownWindow(i)) ? await whereNow(i) : null) || ((await latePopup(mine)) ? whereNow(i) : null);
+  let dialogsShut = 0; const leftDialogs = SHOP && !ruleOff('leftDialogs');
+  const dialogAside = async (i) => { const n = leftDialogs && dialogsShut < 12 ? await shutLeftDialogs(page, i) : 0; dialogsShut += n; if (n) out.dialogsShut = dialogsShut; return n; };
+  const where = async (i, own = false, mine = false) => (await whereNow(i)) || (await sleep(600), await settle(), await whereNow(i)) || (own && (await dialogAside(i)) ? await whereNow(i) : null) || (own && (await slideIn(i)) ? await whereNow(i) : null) || (own && (await ownWindow(i)) ? await whereNow(i) : null) || ((await latePopup(mine)) ? whereNow(i) : null);
   // The pointer rests on the spot a moment before it presses, as a visitor's does. A review card of Judge.me's starts its
   // film as the pointer arrives and swaps the play button out; pressed in the same instant, the button went between the
   // press and its release, the click fell to the box behind it, and two of three cards opened nothing (Little Big Bikes,
