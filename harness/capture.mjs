@@ -1409,7 +1409,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest, markFirst, boxArrows, markTurns]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest, markFirst, boxArrows, markTurns, turnEntrances]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -2488,6 +2488,18 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           res.current = list.length;
         }
       }
+      // What comes in with a slide each time it is that slide's turn is not an entrance of the page as it is scrolled:
+      // the words of Girlfriend's press quotes rise a little at every turn, two of them were recorded as they first
+      // came by and saved as entrances that wait 1 and 2.5 seconds after the section comes into view, so the first
+      // quote came in late and the second stayed blank for most of its turn (Shopify working set, 2026-12-29). In a
+      // slideshow that plays by itself, what a slide unseen at the start holds has no entrance, nor has a part of the
+      // first slide that moves the same way. Other platforms. PRESERVE_OFF=turnEntrances
+      if (turnEntrances && auto > 0) {
+        const faded = (k, i) => { const m = /(?:^|;)\s*opacity\s*:\s*([\d.]+)/.exec(states[k][i][1] || ''); return m ? +m[1] : null; }, keys = (x) => { try { return JSON.stringify(JSON.parse(x.getAttribute('data-pv-reveal')).a.map((q) => q.k)); } catch { return null; } };
+        const slides = moving.filter((i) => states.some((_, k) => faded(k, i) === 0) && states.some((_, k) => faded(k, i) > 0.5)), went = new Set(), drop = (x) => { x.removeAttribute('data-pv-reveal'); res.entrancesLeft = (res.entrancesLeft || 0) + 1; };
+        for (const i of slides) if (faded(0, i) === 0) for (const x of els[i].querySelectorAll('[data-pv-reveal]')) { const k = keys(x); if (k) went.add(k); drop(x); }
+        for (const i of slides) if (faded(0, i) !== 0) for (const x of els[i].querySelectorAll('[data-pv-reveal]')) if (went.has(keys(x))) drop(x);
+      }
       g.setAttribute('data-pv-gal', JSON.stringify({ id, auto, ...timed, w: Math.round(g.getBoundingClientRect().width), steps: states.map((s, k) => [...moving.map((i) => [ren(s[i][0]), ren(noUrl(plainVars(s[i][1], els[i]))), ren(s[i][2]), s[i][3]]), ...curSteps.map((cs) => cs[k])]) }));
       // Arrows the site switched off while we stepped (back at the first slide after our presses, Snøhetta's row
       // marks its "previous" disabled and grey, and a disabled button takes no press in the copy) are noted with how
@@ -2511,7 +2523,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     }
     keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn'), otherPlatform() && !ruleOff('autoFoundArrows'), otherPlatform() && !ruleOff('firstRest'), otherPlatform() && !ruleOff('pickByMark'), otherPlatform() && !ruleOff('boxArrows'), otherPlatform() && !ruleOff('markTurns')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn'), otherPlatform() && !ruleOff('autoFoundArrows'), otherPlatform() && !ruleOff('firstRest'), otherPlatform() && !ruleOff('pickByMark'), otherPlatform() && !ruleOff('boxArrows'), otherPlatform() && !ruleOff('markTurns'), otherPlatform() && !ruleOff('turnEntrances')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -6923,7 +6935,7 @@ export async function shadowStills(page, outDir, prof, info) {
 // Left out: what changes by itself with no resize (something playing), what does not come back when the window does
 // (a slideshow that moved on meanwhile), and what scripts of ours already keep right at any width (the header's
 // padding, text fitted to its line, masked pictures).
-const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns]) => {
+const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns, autoFade]) => {
   // (A part a self-playing slideshow of ours moves: where it stands is the slideshow's doing, a different slide at
   // each width we happen to visit, not the width's. See widthSizes, autoGalleryOwn.)
   const galMoves = (e) => { if (!autoGal || !e.hasAttribute('data-pv-gi')) return false; const g = e.closest('[data-pv-gal]'); return !!g && /"auto":[1-9]/.test(g.getAttribute('data-pv-gal') || ''); };
@@ -6989,7 +7001,7 @@ const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns]) => {
     if (e.closest('[data-pv-fittext],[class*="scaled-text"],[data-pv-mask-r],.image-component-container-fit,svg.sqs-shape,svg.ps-shape')) continue;
     const o = {};
     const gm = e.style && e.style.length ? galMoves(e) : false, sm = e.style && e.style.length ? swMoves(e) : null;
-    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--') || (gm && /^(transform|translate|left|margin-left)$/.test(p)) || (sm && sm.test(p))) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
+    if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--') || (gm && (autoFade ? /^(transform|translate|left|margin-left|opacity|visibility|z-index)$/ : /^(transform|translate|left|margin-left)$/).test(p)) || (sm && sm.test(p))) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
     // A text whose size the site writes on it as its own custom property, a new value at each width (Framer writes
     // "--framer-font-size: 92px" on a heading at 1440 and 80px at 1024): custom properties are left out above, so
     // the copy kept the capture width's size everywhere (Billow's headline at 1024, 11.6% of the first screen). Where
@@ -7301,7 +7313,10 @@ export async function widthSizes(page, prof) {
   // on every five seconds, so each width visited found it somewhere else, "translateX(-2790px)" was written down for
   // 1024, and the copy opened there on other cards than the live page shows (Shopify working set, 2026-12-23). The
   // slideshow's own record says where it stands. Not Squarespace until a site check there. PRESERVE_OFF=autoGalleryOwn
-  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn'), otherPlatform() && !ruleOff('widthTextVars'), otherPlatform() && !ruleOff('swiperTurnsNotWidths')]);
+  // Nor is which slide of a fading one shows: Girlfriend's press quotes were written down half faded at 1320 and
+  // another quote as shown at 1632, over the one whose turn it is (Shopify working set, 2026-12-29).
+  // PRESERVE_OFF=autoGalleryFade
+  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn'), otherPlatform() && !ruleOff('widthTextVars'), otherPlatform() && !ruleOff('swiperTurnsNotWidths'), otherPlatform() && !ruleOff('autoGalleryFade')]);
   // A layout script can glide its parts to their new places (Masonry waits a tenth of a second after the window
   // changes, then moves each photo over 0.4 s): read at 450 ms they were still on the way, twice looked at was twice
   // different, and no place was kept, so Outpace's collage stood at the 1440 places in every window and ran off a

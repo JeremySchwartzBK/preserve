@@ -25,6 +25,15 @@ try {
   };
   assert.ok(!/transform/.test(await run(5000) || ''), 'a self-playing slideshow\'s strip is not tabled by width');
   assert.ok(/transform/.test(await run(5000, 'autoGalleryOwn') || ''), 'without the rule its place is written down as following the window (the old behaviour)');
+  // Which slide of a fading one shows is its turn's doing too.
+  const fade = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await pg.setContent(`<!doctype html><body style="margin:0"><div data-pv-gal='{"id":1,"auto":5000,"steps":[]}'><div id="s" data-pv-gi="0" style="opacity:1;height:200px">Quote</div></div><script>var w0=innerWidth;addEventListener('resize',function(){document.getElementById('s').style.opacity=innerWidth===w0?1:0})</script></body>`);
+    await widthSizes(pg, 'desktop'); const t = await pg.evaluate(() => document.getElementById('s').getAttribute('data-pv-ws')); await pg.close(); return t || '';
+  };
+  assert.ok(!/opacity/.test(await fade()), 'which slide shows is not tabled by width');
+  assert.ok(/opacity/.test(await fade('autoGalleryFade')), 'without the rule it is');
   assert.ok(/transform/.test(await run(0) || ''), 'a slideshow that only moves when pressed keeps its width table');
   delete process.env.PRESERVE_OFF;
   // Photos a layout script glides to their new places when the window changes (Masonry: a tenth of a second, then

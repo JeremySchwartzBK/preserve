@@ -69,5 +69,18 @@ try {
   };
   assert.deepEqual(await lit(), [0, '1000', '0100', '0010', '0100'], 'the name lit goes with the slide, and none is an entrance');
   assert.deepEqual((await lit(true)).slice(0, 3), [1, '1000', '1000'], 'the rule off: the first name stays lit');
+  // Words that rise with their slide at each turn, two of them saved as entrances of the page: none is left in a
+  // slideshow that plays by itself, but what the slide shown at the start moves in a way of its own keeps its entrance.
+  const RV = (y) => ` data-pv-reveal='{"a":[{"k":[{"opacity":"0","transform":"translateY(${y})"},{"opacity":"1"}],"d":400}],"f":0.9,"st":900}'`;
+  const FADE = `<!doctype html><body style="margin:0"><div class="quotes flickity-enabled is-fade" style="position:relative;height:300px"><div class="flickity-viewport"><div class="flickity-slider">${[0, 1, 2, 3].map((j) => `<div class="slide" style="position:absolute;left:0;top:0;width:800px;height:300px;opacity:${j ? 0 : 1}"><p${j < 2 ? RV('70%') : ''}>Quote ${j}</p><b${RV(9 + j + 'px')}>Own ${j}</b></div>`).join('')}</div></div></div>
+<script>var S=[].slice.call(document.querySelectorAll('.slide')),k=0;setInterval(function(){k=(k+1)%4;S.forEach(function(e,j){e.style.opacity=j===k?1:0})},2500)</script></body>`;
+  const kept2 = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await browser.newPage({ viewport: { width: 800, height: 600 } }); await p.setContent(FADE);
+    const r = await recordGalleries(p, { watchMs: 6000, maxSteps: 8, maxMs: 20000 });
+    const v = await p.evaluate(() => [...document.querySelectorAll('[data-pv-reveal]')].map((e) => e.textContent)); await p.close(); return [r.some((x) => x.auto > 0), v];
+  };
+  const k1 = await kept2(); assert.ok(k1[0] === true && k1[1].length === 1 && /^Own/.test(k1[1][0]), 'words that rise at each turn are no entrance: ' + JSON.stringify(k1));
+  assert.deepEqual(await kept2('turnEntrances'), [true, ['Quote 0', 'Own 0', 'Quote 1', 'Own 1', 'Own 2', 'Own 3']], 'the rule off: they are kept');
   console.log('gallery marks: ok');
 } finally { await browser.close(); }
