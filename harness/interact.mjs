@@ -1726,7 +1726,19 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // (For a hover too: Tote Label's three header menus open over a slideshow that plays by itself, the picture never
     // matched again once the pointer had left, and the copy's header opened nothing; Shopify, 2026-12-27.
     // PRESERVE_OFF=hoverUndoneByPoints)
-    const closed = async () => { for (let k = 0; k < 3; k++) { await sleep(500); await settle(); if (c.k === 'c' && !went) await page.evaluate((y) => { if (scrollY !== y) scrollTo({ top: y, behavior: 'instant' }); }, sya).catch(() => {}); const px = changedPixels(a, b, await shot(), selfMoved); if (px < seen * 0.3 || (SHOP && (c.k === 'c' || !ruleOff('hoverUndoneByPoints')) && (await undone() || (c.k === 'h' && await marksBack()))) || (c.why === 'script-link' && await backAsWas())) return true; } return false; };
+    // And for a press, at the last look: the marks it set on the part that holds the control, and inside that part, are
+    // all off again and nothing it put in the page shows. Endless August's "Shop" row at the foot of its phone page
+    // folds out just under a review slideshow that plays by itself: the picture never matched, too few points lay on
+    // what it opened, and the row was dead in the copy while the two below it worked (Shopify, 2026-12-29).
+    // Other platforms only. PRESERVE_OFF=pressMarksBack
+    const ownMarksBack = () => page.evaluate((i) => {
+      const L = window.__pvLast, t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!L || !t) return false; let n = 0;
+      const root = (e) => e === document.body || e === document.documentElement;
+      const hold = L.ch.map(([e]) => e).filter((e) => !root(e) && e.contains(t)), own = L.ch.filter(([e]) => hold.some((h) => h.contains(e)));
+      for (const [e, d] of own) for (const a in d) { if (a === 'style') continue; n++; const v = e.getAttribute(a); if (!e.isConnected || (v !== d[a][0] && !(d[a][0] === null && /^(0|false|closed)?$/.test(v)))) return false; }
+      return n > 0 && L.fresh.every((x) => !x.isConnected || !x.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+    }, c.i).catch(() => false);
+    const closed = async () => { for (let k = 0; k < 3; k++) { await sleep(500); await settle(); if (c.k === 'c' && !went) await page.evaluate((y) => { if (scrollY !== y) scrollTo({ top: y, behavior: 'instant' }); }, sya).catch(() => {}); const px = changedPixels(a, b, await shot(), selfMoved); if (px < seen * 0.3 || (SHOP && (c.k === 'c' || !ruleOff('hoverUndoneByPoints')) && (await undone() || (c.k === 'h' && await marksBack()))) || (c.why === 'script-link' && await backAsWas()) || (k === 2 && SHOP && c.k === 'c' && !ruleOff('pressMarksBack') && await ownMarksBack())) return true; } return false; };
     // A window drawn round the page's content in a sealed part (Shopify themes' <quick-buy-modal>, <cart-drawer>,
     // <header-menu-drawer>: a white box, a dimmer and a close button in the shadow tree, the content in its slot) is
     // noted as it stands open; shut, it is not drawn, and was left out of the saved page: Mackage's phone menu and
