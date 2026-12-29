@@ -42,15 +42,32 @@ try {
 <script>document.getElementById('m').addEventListener('click',function(){document.getElementById('p').classList.toggle('on')});var d=document.getElementById('d');d.querySelector('button').addEventListener('click',function(){d.close();window.byButton=1});d.show()
 //# sourceURL=https://theme.example/x.js
 </script></body></html>`;
-  const left = async (off) => {
+  const left = async (off, body = LEFT) => {
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const c = await browser.newContext({ viewport: { width: 1200, height: 800 } }); await c.addInitScript(LISTEN_INIT);
-    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: LEFT }));
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body }));
     const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(300); const r = await recordInteractions(p, 'desktop');
     const by = await p.evaluate(() => window.byButton || 0); await c.close(); return [r.states.some((s) => /button/.test(s.what)), by];
   };
   assert.deepEqual(await left(), [true, 1], 'the window is shut by its close button and the menu button is recorded');
   assert.equal((await left('leftDialogs'))[0], false, 'with the rule off the window stays and hides it');
+  // The same window with its "open" mark written away: still modal, still over the page.
+  const BARE = LEFT.replace('d.show()', "d.showModal();d.removeAttribute('open')").replace('dialog{', 'dialog{display:block;').replace('</style>', 'dialog:not(:modal){visibility:hidden}</style>');
+  assert.equal((await left('', BARE))[0], true, 'a modal window without its mark is shut too');
+  assert.equal((await left('leftDialogs', BARE))[0], false, 'with the rule off it stays');
+  // A small button that puts a thing in the shop's cart: the request stays here, and the cart keeps its count
+  // (Contour & Kin's phone copy showed a "1").
+  const CART = `<!doctype html><html><body style="margin:0"><header style="height:60px">Cart <b id="n">0</b></header><button id="q" style="margin:100px;padding:20px">+</button><div style="height:900px"></div>
+<script>document.getElementById('q').addEventListener('click',function(){fetch('/cart/add',{method:'POST'}).then(function(){var n=document.getElementById('n');n.textContent=+n.textContent+1}).catch(function(){})});
+//# sourceURL=https://theme.example/x.js
+</script></body></html>`;
+  const cart = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    let n = 0; const c = await browser.newContext({ viewport: { width: 1200, height: 800 } }); await c.addInitScript(LISTEN_INIT);
+    await c.route('https://site.test/**', (r) => (r.request().method() === 'POST' ? (n++, r.fulfill({ body: '{}' })) : r.fulfill({ contentType: 'text/html', body: CART })));
+    const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(300); await recordInteractions(p, 'desktop'); await c.close(); return n;
+  };
+  assert.equal(await cart(), 0, 'nothing goes into the cart'); assert.ok(await cart('cartStays') > 0, 'switched off, it did');
   delete process.env.PRESERVE_OFF;
   console.log('acts escape covered: ok');
 } finally { await browser.close(); }

@@ -7,7 +7,7 @@
 // press on the row (`again`) or a control the opened level shows (`by`). A row inside an opened level is pressed too.
 // Afterwards every part is put back as it was, whatever the menu's own way of closing left behind.
 // build.mjs ACT_SCRIPT replays them, own-css.mjs writes their looks. Other platforms only. PRESERVE_OFF=menuLevels
-import { splitChange, LAZY_ATTR } from './interact.mjs';
+import { splitChange, LAZY_ATTR, fillsCart } from './interact.mjs';
 import { ruleOff } from './rules.mjs';
 import { OVERLAY_SELECTORS, markPromos } from './lib.mjs';
 
@@ -207,7 +207,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       if (e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && e.checked !== ('checked' in was)) e.checked = 'checked' in was; }
   }, [LAZY_ATTR.source, LAZY_ATTR.flags]);
   // A press the site answers by going to another page is held back at the request, and the page stays.
-  const stay = (r) => { const q = r.request(); let main = q.isNavigationRequest(); if (main) try { main = q.frame() === page.mainFrame(); } catch {} return main ? r.abort('aborted') : r.fallback(); };
+  const stay = (r) => { const q = r.request(); if (!ruleOff('cartStays') && fillsCart(q)) return r.abort(); let main = q.isNavigationRequest(); if (main) try { main = q.frame() === page.mainFrame(); } catch {} return main ? r.abort('aborted') : r.fallback(); };
   const found = [];
   await page.route('**/*', stay).catch(() => {});
   try {

@@ -292,6 +292,9 @@ const holdLateStyles = (page) => page.evaluate(() => {
   return n;
 }).catch(() => 0);
 
+// A request that puts something in a shop's cart.
+export const fillsCart = (q) => q.method() !== 'GET' && /\/(cart|basket|bag)\/add(\.js(on)?)?\/?$/i.test(new URL(q.url()).pathname);
+
 // A window the page left open over everything (a <dialog open> laid over the window, not marked as a pop-up) is shut as a
 // visitor would, with its own close button, else by the browser's own way of closing one. Guests on Earth's "quick add"
 // window does not listen for Escape: left open by an earlier step, it lay over 30 of the page's 36 buttons, the phone's
@@ -302,8 +305,9 @@ async function shutLeftDialogs(page, i = null) {
     const e = i == null ? null : document.querySelector(`[data-preserve-ic~="${i}"]`); if (i != null && !e) return 0; let n = 0;
     const over = (d) => { const pts = e ? (() => { const r = e.getBoundingClientRect(); return [[r.left + r.width / 2, r.top + r.height / 2]]; })() : [[0.5, 0.5], [0.5, 0.15], [0.5, 0.85], [0.15, 0.5], [0.85, 0.5]].map(([x, y]) => [x * innerWidth, y * innerHeight]);
       return pts.filter(([x, y]) => d.contains(document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, x)), Math.min(innerHeight - 1, Math.max(0, y))))).length >= (e ? 1 : 3); };
-    for (const d of document.querySelectorAll('dialog[open]')) {
+    for (const d of document.querySelectorAll('dialog[open],dialog:modal')) {
       if ((e && d.contains(e)) || d.closest('[data-preserve-promo]') || !/fixed/.test(getComputedStyle(d).position) && !d.matches(':modal') || !over(d)) continue;
+      if (!d.open) { d.setAttribute('open', ''); d.close(); n++; continue; } // (Its mark written away by hand, by the site or by our undoing, a modal window still lies over the page, and close() alone does nothing.)
       const x = hard ? null : [...d.querySelectorAll('button,[role="button"]')].find((b) => /\bclose\b|dismiss/i.test([b.getAttribute('aria-label'), b.getAttribute('class'), b.getAttribute('title')].join(' ')));
       if (x) x.click(); else if (d.close) d.close(); n++;
     }
@@ -883,7 +887,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // Nothing leaves the page while we click: navigations get an empty "no content" answer (the browser then stays on the
   // page; refusing them outright would swap the page for an error page), new windows don't open, forms don't send.
   let navs = 0;
-  const block = (route) => (route.request().isNavigationRequest() && route.request().frame() === page.mainFrame() ? (navs++, route.fulfill({ status: 204, body: '' })) : route.fallback());
+  // Nor does anything go into the shop's cart: Contour & Kin's small cart buttons put a bag in it, and the phone copy was
+  // saved with a "1" on the cart (Shopify working set, 2026-12-29). Other platforms only. PRESERVE_OFF=cartStays
+  const cartStays = otherPlatform() && !ruleOff('cartStays');
+  const block = (route) => (cartStays && fillsCart(route.request()) ? route.abort() : route.request().isNavigationRequest() && route.request().frame() === page.mainFrame() ? (navs++, route.fulfill({ status: 204, body: '' })) : route.fallback());
   await page.route('**/*', block);
   try { return await record(); } finally {
     await page.unroute('**/*', block).catch(() => {});
@@ -2127,6 +2134,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   if (!out.error) { await sleep(2000); if (await routedAway()) { skip('goes to another page'); if (!(await routeBack())) out.error = 'the page went to another page while we clicked'; } }
   // An empty part our undo put back that the page has made anew by now (see __pvUntwin) goes again.
   await page.evaluate(() => { for (const n of window.__pvPutBack || []) { const p = n.parentElement; if (n.isConnected && p && [...p.children].some((x) => x !== n && x.tagName === n.tagName && x.className === n.className && !x.firstElementChild && !(x.textContent || '').trim())) n.remove(); } }).catch(() => {});
+  if (leftDialogs && !out.error) { const n = await shutLeftDialogs(page); if (n) out.dialogsShut = (out.dialogsShut || 0) + n; }
   // What lay over the last few we couldn't press, for the record.
   if (out.slidIn) await slideIn(null);
   if (out.skipped['covered or off screen']) out.coveredBy = await page.evaluate(() => window.__pvCoveredBy || null).catch(() => null);
