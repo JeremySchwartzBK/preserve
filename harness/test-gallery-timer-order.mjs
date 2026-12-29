@@ -74,12 +74,24 @@ D.forEach(function(e,j){var d=0;e.addEventListener('pointerdown',function(){d=1}
     await p.close(); return o;
   };
   const want = { on: [0, 1, 2, 3], pick: [0, 1, 2, 3] };
-  assert.deepEqual(await fadeRec(false), want, 'fading photos open on the first, and each plain dot is known by its photo');
-  assert.deepEqual(await fadeRec(true), want, 'and so with small photos for pickers');
-  assert.equal((await fadeRec(false, 'plainPickers')).pick, null, 'with that rule off the dots are not known');
-  const asFound = []; for (const at of [0, 1, 2]) asFound.push((await fadeRec(false, 'plainPickers,timerMarked', at)).on[0]);
+  const [dots, small] = await Promise.all([fadeRec(false), fadeRec(true)]);
+  assert.deepEqual(dots, want, 'fading photos open on the first, and each plain dot is known by its photo');
+  assert.deepEqual(small, want, 'and so with small photos for pickers');
+  const asFound = (await Promise.all([0, 1, 2].map((at) => fadeRec(false, 'plainPickers,timerMarked', at)))).map((o) => o.on[0]);
   assert.ok(asFound.some((k) => k !== 0), 'and with both off it opens wherever the recorder found it: ' + asFound);
-  assert.equal((await fadeRec(false, 'plainPickers', 1)).on[0], 0, 'the mark alone says which photo is the first');
+  const noDots = await fadeRec(false, 'plainPickers', 1); assert.deepEqual([noDots.on[0], noDots.pick], [0, null], 'without the dots the mark alone says which photo is the first');
+  // Two pictures that say in their settings how long each rests, longer than the recorder's watch, and which stands
+  // (Premiata's opening, 2026-12-29): waited for, played at that pace, opened on the first.
+  const slow = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.setContent(`<!doctype html><style>body{margin:0;height:3000px}.row{position:relative;width:600px;height:400px;overflow:hidden}.x{display:flex;width:200%}.s{width:50%;height:400px;background:#ccd}</style><section class="shopify-section" id="shopify-section-b"><div class="row flickity-enabled" data-auto-rotate="true" data-rotate-frequency="5"><div class="x flickity-slider"><div class="s">One</div><div class="s">Two</div></div><i data-active="true"></i><i data-active="false"></i></div></section>
+<script>var i=0,x=document.querySelector('.x'),d=document.querySelectorAll('i');function go(k){i=k%2;x.style.transform='translateX('+(-50*i)+'%)';d.forEach(function(e,j){e.setAttribute('data-active',j===i)})}go(1);setInterval(function(){go(i+1)},5000)</script>`);
+    await recordGalleries(p, { watchMs: 1500, maxSteps: 10, maxMs: 40000 });
+    const o = await p.evaluate(() => { const g = document.querySelector('[data-pv-gal]'), c = g && JSON.parse(g.getAttribute('data-pv-gal')); return c && [c.auto, c.steps.length, (c.steps[0].find((s) => /translateX/.test(s[1])) || [])[1]]; }); await p.close(); return o; };
+  const sl = await slow(); assert.ok(sl && Math.abs(sl[0] - 5000) <= 500 && sl[1] === 2 && /translateX\((-?0)%\)/.test(sl[2]), 'two slow pictures: ' + JSON.stringify(sl));
+  assert.ok(!(await slow('statedPace'))?.[0], 'with the rule off they are taken to stand still');
+  delete process.env.PRESERVE_OFF;
   // Every slide rests as long as live's, the one the recording began on too (Yellowbox's photo strip, 2026-12-28):
   // begun at three places within a rest, the rounds all keep the same even pace.
   delete process.env.PRESERVE_OFF;

@@ -1167,7 +1167,7 @@ export async function loadPlaceholders(page) {
 // one (gallery blocks), otherwise measured here by watching the gallery before touching it. Swiper sliders have their
 // own player (SLIDER_SCRIPT), and carousels from a site's own code are not Squarespace's, so both are left out. The gallery is put back on its first slide before the page is saved.
 export async function recordGalleries(page, opts = {}) {
-  await page.evaluate(([a, b]) => { window.__pvPlainPicks = a; window.__pvMarkOrder = b; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked')]).catch(() => {});
+  await page.evaluate(([a, b, c]) => { window.__pvPlainPicks = a; window.__pvMarkOrder = b; window.__pvStatedPace = c; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked'), otherPlatform() && !ruleOff('statedPace')]).catch(() => {});
   const out = await recordGalleriesInPage(page, opts);
   // A row found by its own code's moves (SELF_ROWS_ARM) glides from step to step by a script tween: what was noted on
   // the way are frames of that tween, not stages of the site's, and played back as stages the copy's row jumped. Each
@@ -1346,6 +1346,34 @@ async function swipeTests(page, out) {
 }
 
 // How long the slideshow recorder may go on (see where it is called).
+// The room a page leaves under a header that is always in view, when the bar of announcements the copy leaves out
+// stands inside that header: a set number for both together (Premiata: 107 px for a 42 px bar and a 62 px header). With
+// the bar gone the header is shorter and the page's opening picture stood under an empty white band (Shopify working
+// set, 2026-12-29). Where the room is as large as header and bar together, and the site's own code leaves it so once
+// the bar is hidden, the page starts higher by the bar's height. Returns that height. Other platforms only.
+// PRESERVE_OFF=barRoom
+export async function barRoom(page) {
+  return page.evaluate(async (sel) => {
+    const main = document.querySelector('main,[role="main"]'); if (!main) return 0;
+    let head = null; for (const e of document.querySelectorAll('body *')) {
+      if (getComputedStyle(e).position !== 'fixed' || e.closest('[data-preserve-promo]') || main.contains(e)) continue; const r = e.getBoundingClientRect();
+      if (Math.abs(r.top) <= 3 && r.width >= innerWidth * 0.9 && r.height > 25 && r.height < innerHeight * 0.4 && e.querySelector('a[href]') && e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) { head = e; break; }
+    }
+    if (!head) return 0;
+    const bars = [...head.querySelectorAll(sel)].filter((e) => /static|relative/.test(getComputedStyle(e).position) && !e.parentElement.closest(sel)); if (!bars.length) return 0;
+    const was = bars.map((e) => [e.style.getPropertyValue('display'), e.style.getPropertyPriority('display')]), tall = () => head.getBoundingClientRect().height;
+    const room = () => main.getBoundingClientRect().top + scrollY + (parseFloat(getComputedStyle(main).paddingTop) || 0);
+    const full = tall(), r0 = room(); for (const e of bars) e.style.setProperty('display', 'none', 'important');
+    dispatchEvent(new Event('resize')); await new Promise((r) => setTimeout(r, 500));
+    const h = Math.round(full - tall()), r1 = room();
+    bars.forEach((e, i) => (was[i][0] ? e.style.setProperty('display', was[i][0], was[i][1]) : e.style.removeProperty('display')));
+    for (const e of bars) if (e.getAttribute('style') === '') e.removeAttribute('style');
+    dispatchEvent(new Event('resize'));
+    if (h < 10 || Math.abs(r0 - full) > 24 || Math.abs(r1 - r0) > 4) return 0;
+    main.style.setProperty('margin-top', (parseFloat(getComputedStyle(main).marginTop) || 0) - h + 'px', 'important'); return h;
+  }, [...OVERLAY_SELECTORS, '[data-preserve-promo]'].join(','));
+}
+
 export const galleryRoom = (longer) => (longer ? { watchMs: 24000, maxSteps: 40, maxMs: 120000 } : otherPlatform() ? { allMs: 240000, ...(ruleOff('galleryRoundRoom') ? {} : { maxSteps: 44, maxMs: 60000 }) } : {});
 // A row whose own code moves it on by a timer, with no arrows and no name that says what it is: Snøhetta's hero
 // (custom-built, held-back set, 2026-12-25) is nine project cards in a plain box, and every 4 s the site's code gives
@@ -1661,7 +1689,17 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         // changes is measured and not the part of one that was left when the watch began. Not on Squarespace until
         // a site check. PRESERVE_OFF=galleryStagedWatch
         const note = async (s) => { const t = performance.now(), stage = stagedWatch && seen.length && t - seen[seen.length - 1] < 1500; if (!same(s, last)) { if (!stage) seen.push(t); last = await settle(); } };
-        while (performance.now() - t0 < watchMs) { await sleep(200); await note(snap()); }
+        // A pace the slideshow gives in its own settings (data-auto-rotate, data-rotate-frequency="15"; data-autoplay
+        // "8000") longer than the watch: the first change is waited for that long. Premiata's two opening pictures, 15
+        // seconds each, were taken for ones that stand still (Shopify working set, 2026-12-29). PRESERVE_OFF=statedPace
+        let stated = 0;
+        if (window.__pvStatedPace) for (const e of [g, g.parentElement, ...[...g.querySelectorAll('*')].slice(0, 400)]) {
+          if (!e || e.matches('video,video *')) continue; const at = [...e.attributes].filter((a) => /^data-/.test(a.name) && a.value.length < 12);
+          if (at.some((a) => /auto-?(play|rotate|slide|advance)(-enabled)?$/.test(a.name) && /^(false|0|no)$/i.test(a.value))) continue;
+          const on = at.some((a) => /auto-?(play|rotate|slide|advance)(-enabled)?$/.test(a.name) && a.value !== '');
+          for (const a of at) { const v = +a.value; if (!(v > 1) || !(/auto-?(play|rotate|slide|advance)$/.test(a.name) || (on && /(speed|interval|delay|frequency|duration|time)$/.test(a.name)))) continue; const ms = v <= 60 ? v * 1000 : v; if (ms >= 2000 && ms <= 30000) stated = Math.max(stated, ms); }
+        }
+        while (performance.now() - t0 < (seen.length ? watchMs : Math.max(watchMs, stated ? stated + 3000 : 0))) { await sleep(200); await note(snap()); }
         if (stagedWatch && seen.length === 1) while (seen.length === 1 && performance.now() - seen[0] < 31000) { await sleep(200); await note(snap()); }
         // The watch may end on a change: its later stages are let through before the first slide is noted.
         if (stagedWatch && seen.length && performance.now() - seen[seen.length - 1] < 1600) await sleep(1600 - (performance.now() - seen[seen.length - 1]));
@@ -1945,11 +1983,15 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // class none of the others wears just then ("is-selected"), in the page's order. Slides that fade in one place
       // move nothing, so only the mark says which came first: Augustink's product photos opened on the third
       // (Shopify working set, 2026-12-29). Other platforms. PRESERVE_OFF=timerMarked
-      if (window.__pvMarkOrder && res.how === 'timer' && res.stop === 'back to the first slide' && !res.turned && !res.join && states.length >= 3 && [dt, geos, labs, marks, idx, holds].every((a) => a.length === states.length)) {
-        const n = states.length, byPar = new Map(); els.forEach((e, i) => { if (e.parentElement) byPar.set(e.parentElement, [...(byPar.get(e.parentElement) || []), i]); });
+      if (window.__pvMarkOrder && res.how === 'timer' && res.stop === 'back to the first slide' && !res.turned && !res.join && states.length >= 2 && [dt, geos, labs, marks, idx, holds].every((a) => a.length === states.length)) {
+        const n = states.length, byPar = new Map(); const ids = new Map(); // like parts beside one another
+        els.forEach((e, i) => { if (!e.parentElement) return; if (!ids.has(e.parentElement)) ids.set(e.parentElement, ids.size); const k = ids.get(e.parentElement) + e.tagName; byPar.set(k, [...(byPar.get(k) || []), i]); });
         for (const l of byPar.values()) {
           if (l.length !== n) continue; const kids = l.slice().sort((x, y) => (els[x].compareDocumentPosition(els[y]) & 4 ? -1 : 1));
-          const words = states.map((s) => kids.map((i) => new Set(s[i][0].split(/\s+/).filter(Boolean)))), all = new Set(words[0].flatMap((w) => [...w]));
+          // (Its marks: class names, and settings such as data-active="true". Of two slides, where whatever one lacks the
+          // other has, only a name that says so; Premiata's two opening pictures, the same day.)
+          const says = (x) => n > 2 || (/active|current|selected/i.test(x) && !/inactive|not-|un-?selected|=(false|0|)$/i.test(x));
+          const words = states.map((s) => kids.map((i) => new Set([...s[i][0].split(/\s+/), ...s[i][2].split('\u001f')].filter((x) => x && says(x))))), all = new Set(words[0].flatMap((w) => [...w]));
           const on = [...all].map((c) => words.map((w) => (w.filter((x) => x.has(c)).length === 1 ? w.findIndex((x) => x.has(c)) : -1))).find((o) => o.every((v, j) => v >= 0 && o[(j + 1) % n] === (v + 1) % n));
           if (!on) continue; const k0 = on.indexOf(0);
           if (k0 > 0) { if (cObs) holds[0] = cHeld(kid0); for (const a of [states, dt, geos, labs, marks, idx, holds]) a.push(...a.splice(0, k0)); res.turned = k0; res.first = k0; }
@@ -8491,6 +8533,7 @@ export async function capture(url, outDir) {
     // Put back and saved in one go: a slideshow still playing on the site's own timer (Ela House's) could otherwise move
     // on, or have a slide out of the page, in the moment between the two.
     if (otherPlatform() && !ruleOff('widthVars')) await page.evaluate(putWidthVars).catch(() => 0);
+    if (otherPlatform() && !ruleOff('barRoom')) { const r = await barRoom(page).catch(() => 0); if (r) (info.barRoom ||= {})[prof] = r; }
     // Names a scroll switch leaves out that the part carries only at the very top (scrollSpy, spyTopOnlyNames): off as the page is saved.
     // A window of the site's own that a recorded press of ours opens is not dropped as a marketing pop-up (see
     // keepOwnLayers). Not on Squarespace until a site check. PRESERVE_OFF=ownLayersKept
