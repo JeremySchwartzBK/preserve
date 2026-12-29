@@ -45,7 +45,14 @@ export async function pageViews(pages, { fetchHtml = liveHtml, max = 8 } = {}) {
       if (target && q && !wanted.has(target.path + '\n' + q) && wanted.size < max) wanted.set(target.path + '\n' + q, { target, q });
     });
   }
-  let n = 0; const marks = new Map(); // file -> [[ids of marked nodes by index]]
+  // Views made before (pages added to a Preserve later run this again over every page) keep their numbers: new ones
+  // count on from the highest already on any page.
+  let n = 0;
+  for (const p of pages) for (const layout of ['desktop', 'mobile']) {
+    const file = path.join(p.dir, `${layout}.html`); if (!fs.existsSync(file)) continue;
+    for (const m of fs.readFileSync(file, 'utf8').matchAll(/data-pv-vw="([\d ]+)"/g)) for (const x of m[1].split(' ')) n = Math.max(n, +x || 0);
+  }
+  const marks = new Map(); // file -> [[ids of marked nodes by index]]
   for (const [k, { target, q }] of wanted) {
     out.tried++;
     const src = new URL(target.source_url); src.search = q; src.hash = '';
