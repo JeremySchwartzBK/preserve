@@ -63,7 +63,6 @@
     '.pt-menu .pt-dot,.pt-menu .pt-pill,.pt-menu .pt-card,.pt-menu .pt-panel{visibility:hidden!important}',
     '.pt-card{position:absolute;left:0;top:0;z-index:4;width:290px;max-width:calc(100vw - 24px);box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:16px 16px 12px;pointer-events:auto;opacity:0;transform:translateY(6px);transition:opacity .18s,transform .18s}',
     '.pt-card.pt-show{opacity:1;transform:none}',
-    '.pt-page{margin-left:auto;padding-left:8px;font-size:12px;color:#6c6878;white-space:nowrap}',
     '.pt-endlist{max-height:calc(100vh / var(--preserve-k, 1) - 300px);min-height:120px;overflow:auto;margin:0 -4px 12px;padding:0 4px;overscroll-behavior:contain}',
     '.pt-sheet .pt-endlist{max-height:calc(70vh / var(--preserve-k, 1) - 140px)}',
     '.pt-end .pt-group:first-child{margin-top:4px}',
@@ -690,7 +689,13 @@
   function sv(tag, at) { var e = document.createElementNS(SVGNS, tag); for (var a in at) e.setAttribute(a, at[a]); return e; }
   function litBoxes(s) {
     var A = areaOf(s);
-    if (A && A.sel && A.parts && A.parts.length) return A.parts;
+    if (A && A.sel && A.parts && A.parts.length) {
+      // A part that covers most of the window (a full-screen hero picture picked along with the menu links over it)
+      // would clear the whole window, and nothing would gray out (Jeremy, 2026-12-29, egrstudio stop 1). With smaller
+      // parts beside it, only they light up.
+      var small = A.parts.filter(function (b) { return !b.big; });
+      return small.length ? small : A.parts;
+    }
     var S = subjectBox(s); return S ? [S] : [];
   }
   function dimAround(i) {
@@ -789,10 +794,12 @@
     });
     atEnd = true;
   }
-  function open(i, tapped, quiet) {
+  // early: the card shows at once, and the page is moved to frame the stop only when frame() is called (arriving
+  // from another page, where the page has to finish loading first). The card's place doesn't depend on the page.
+  function open(i, tapped, quiet, early) {
     if (!onHere(tour.spots[i])) return goTo(pageOf(tour.spots[i]), 'pt-stop=' + encodeURIComponent(tour.spots[i].id));
     layer.classList.add('pt-quiet'); // stop pulsing once someone has found the notes
-    bringIntoView(i, function () {
+    var show = function () {
       var s = tour.spots[i], n = tour.spots.length;
       showCard(i, function (c) {
         c.classList.add('pt-stop'); if (!quiet) c.classList.add('pt-ping');
@@ -844,11 +851,16 @@
         }
         c._after = function () { if (!body || body.scrollHeight <= body.clientHeight + 1) c.classList.add('pt-fits'); };
       });
-    }, tapped);
+    };
+    if (!early) return bringIntoView(i, show, tapped);
+    show();
+    return function frame() { if (openIdx === i) bringIntoView(i, function () { if (openIdx === i && card) placeCard(); }); };
   }
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') close();
-    if (!editing && openIdx >= 0 && e.key === 'ArrowRight') { if (openIdx < tour.spots.length - 1) open(openIdx + 1, false, true); else if ((tour.credits || []).length) toTalent(); }
+    // On the Tour tab (its intro and list of stops), the right arrow starts the Tour (Jeremy, 2026-12-28).
+    if (!editing && openIdx < 0 && panel && panel._tab === 'tour' && e.key === 'ArrowRight' && tour.spots.length) open(0);
+    else if (!editing && openIdx >= 0 && e.key === 'ArrowRight') { if (openIdx < tour.spots.length - 1) open(openIdx + 1, false, true); else if ((tour.credits || []).length) toTalent(); }
     else if (!editing && openIdx >= 0 && e.key === 'ArrowLeft' && openIdx > 0) open(openIdx - 1, false, true);
     else if (!editing && card && atEnd && e.key === 'ArrowLeft' && tour.spots.length) open(tour.spots.length - 1);
   });
@@ -912,6 +924,7 @@
         var b = btn(t[1], '', function () { show(t[0]); }); b.className = 'pt-tab'; b.setAttribute('role', 'tab'); b.dataset.tab = t[0]; tabs.appendChild(b);
       });
       function show(which) {
+        panel._tab = which;
         [].forEach.call(tabs.children, function (b) { b.setAttribute('aria-selected', b.dataset.tab === which ? 'true' : 'false'); });
         body.innerHTML = '';
         if (which === 'tour') {
@@ -926,7 +939,6 @@
           tour.spots.forEach(function (s, i) {
             var li = el('li'), b = btn('', '', function () { open(i); });
             b.className = ''; b.appendChild(el('span', 'pt-num', String(i + 1))); b.appendChild(el('span', '', s.title));
-            if (!onHere(s)) b.appendChild(el('span', 'pt-page', pageName(pageOf(s))));
             li.appendChild(b); ol.appendChild(li);
           });
           body.appendChild(ol);
@@ -975,12 +987,15 @@
     var arrived = /^#pt-(stop=(.+)|end)$/.exec(location.hash);
     if (arrived) {
       try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
-      var goOn = function () {
-        if (arrived[1] === 'end') { scrollTo(0, 0); if ((tour.credits || []).length) toTalent(); return; }
+      // The card opens straight away, so the visitor never sees the Tour closed between pages (Jeremy, 2026-12-28:
+      // it flashed closed); only moving the page to its stop waits for the page to finish loading.
+      var later = null;
+      if (arrived[1] === 'end') { scrollTo(0, 0); if ((tour.credits || []).length) toTalent(); }
+      else {
         var at = -1; tour.spots.forEach(function (s, i) { if (s.id === decodeURIComponent(arrived[2])) at = i; });
-        if (at >= 0 && onHere(tour.spots[at])) open(at);
-      };
-      if (document.readyState === 'complete') setTimeout(goOn, 600); else addEventListener('load', function () { setTimeout(goOn, 600); });
+        if (at >= 0 && onHere(tour.spots[at])) later = open(at, false, true, true);
+      }
+      if (later) { if (document.readyState === 'complete') setTimeout(later, 600); else addEventListener('load', function () { setTimeout(later, 600); }); }
     }
   }
   if (!editing) return;

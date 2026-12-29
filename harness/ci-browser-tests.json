@@ -1,4 +1,8 @@
 [
+  {"name": "A picked full-bleed part is framed inside the window, with no line where it runs off screen", "file": "test-area-edge-frame.mjs", "secs": 10},
+  {"name": "A stop lighting menu links over a full-screen picture still grays out the page", "file": "test-tour-dim-hero.mjs", "secs": 15},
+  {"name": "Tour across pages: the card is open from the new page's first frame (slow page, desktop and phone); right arrow starts the Tour", "file": "test-tour-page-change.mjs", "secs": 25},
+  {"name": "Tour overview lists stops without page names; a stop on another page still goes there", "file": "test-tour-overview-pages.mjs", "secs": 10},
   {"name": "Brand and Tour CTA are review steps until the studio applies them, between Tour and Team", "file": "test-app-review-steps.mjs", "secs": 45},
   {"name": "Paying at Accept: the price on the button and its card, Live with Unaccept for a day, and Unaccept", "file": "test-app-pay.mjs", "secs": 20},
   {"name": "Every arrow, dot and buy button pressed on both pages; add-ons named from the code", "file": "test-controls.mjs", "secs": 90},
