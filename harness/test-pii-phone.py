@@ -17,7 +17,7 @@ for keep in ['Open 01.12.2026 to 05.12.2026', 'From 09 30 to 17 00', 'Only 0.50 
 out, found = run('Tel: +44 1483 222022 or (212) 736-5000')
 assert len(found) == 2 and '222022' not in out and '736' not in out, (out, found)
 # A number the page names as one is replaced whatever its country's way of writing it (an Italian or Spanish mobile).
-for t, n in [('Cellulare: 379 2271525', '379 2271525'), ('Mob. 612 34 56 78', '612 34 56 78'), ('WhatsApp 3792271525', '3792271525'), ('Tel: 912 345 678', '912 345 678')]:
+for t, n in [('Cellulare: 379 2271525', '379 2271525'), ('Mob. 612 34 56 78', '612 34 56 78'), ('WhatsApp 3792271525', '3792271525'), ('Tel: 912 345 678', '912 345 678'), ('VIBER 695 1112220', '695 1112220')]:
     out, found = run(t)
     assert found == [n] and len(out) == len(t) and not any(c in out for c in '123456789'), (t, out, found)
 for keep in ['Phone 15 cases', 'Mobile 2024 - 2026', 'Call 24 7', 'Handy 1200 ml', 'iPhone 14 1234567', 'Fax 12.05.2026', 'Hotel 912 345 678', 'Phone case, 120 000 sold']:
