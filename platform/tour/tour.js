@@ -50,11 +50,11 @@
     // Phones keep the smaller pin (Jeremy, 2026-12-25); computers have the 50% bigger one.
     '@media (max-width:767px){.pt-dot{width:26px;height:26px;margin:-13px 0 0 -13px;border-width:2px;font-size:12px;line-height:22px}.pt-dot::after{inset:-2px;border-width:2px}}',
     '.pt-dot::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:3px solid #1d1a24;animation:pt-pulse 2s ease-out infinite;pointer-events:none}',
-    '.pt-dot.pt-on{background:#fff;color:#1d1a24;border-color:#1d1a24}',
     // On a dark part of the page the dot turns white (user testing, 2026-11-12), and dark again when open.
     '.pt-dot.pt-light{background:#fff;color:#1d1a24;border-color:#1d1a24}',
     '.pt-dot.pt-light::after{border-color:#fff}',
-    '.pt-dot.pt-light.pt-on{background:#1d1a24;color:#fff;border-color:#fff}',
+    // The open stop's pin looks like the others: the lit part of the page already shows what the stop is about, so the
+    // pins don't change as the visitor moves through (Jeremy, 2026-12-29). They pulse only until the first note opens.
     '.pt-dot.pt-on::after,.pt-quiet .pt-dot::after{animation:none;opacity:0}',
     '@keyframes pt-pulse{0%{transform:scale(1);opacity:.7}80%,100%{transform:scale(2.2);opacity:0}}',
     '@media (prefers-reduced-motion:reduce){.pt-dot::after{animation:none;opacity:0}}',
@@ -133,9 +133,6 @@
     '.pt-ctl .pt-csep{width:1px;align-self:stretch;margin:4px 2px;background:rgba(255,255,255,.22)}',
     // A note opened from the pill, the stop list or a pin pulses briefly so it is seen (Jeremy, 2026-12-22); one opened
     // from the note's own Back or Next doesn't, since the visitor is already looking at it.
-    '.pt-card.pt-ping::after{content:"";position:absolute;inset:-1px;border:2px solid currentColor;border-radius:inherit;pointer-events:none;opacity:0;animation:pt-ping .9s cubic-bezier(.2,.6,.3,1) .15s 2}',
-    '@keyframes pt-ping{0%{opacity:.9;inset:-1px;border-width:3px}100%{opacity:0;inset:-18px;border-width:1px}}',
-    '@media (prefers-reduced-motion:reduce){.pt-card.pt-ping::after{animation:none}}',
     '.pt-panel{position:fixed;left:12px;bottom:62px;z-index:4;width:320px;max-width:calc(100vw - 24px);max-height:calc(100vh - 86px);overflow:auto;box-sizing:border-box;background:#fff;color:#1d1a24;border-radius:12px;box-shadow:0 1px 2px rgba(29,26,36,.06),0 12px 36px rgba(29,26,36,.18);padding:6px 16px 14px;pointer-events:auto;opacity:0;transform:translateY(8px);transition:opacity .18s,transform .18s}',
     '.pt-panel.pt-show{opacity:1;transform:none}',
     '.pt-panel.pt-sheet{left:8px;right:8px;bottom:8px;width:auto;max-width:none;max-height:70vh;border-radius:14px}',
@@ -143,7 +140,7 @@
     '.pt-tabs{display:flex;gap:4px;border-bottom:1px solid #e7e5ec;margin:0 -16px 10px;padding:0 44px 0 12px}',
     '.pt-tab{flex:0 0 auto;border:0;background:none;font:500 14px "Preserve Inter",system-ui,-apple-system,"Segoe UI",sans-serif;color:#6c6878;padding:12px 8px 10px;border-bottom:2px solid transparent;cursor:pointer;margin-bottom:-1px}',
     '.pt-tab[aria-selected=true]{color:#1d1a24;border-bottom-color:#1d1a24}',
-    '.pt-intro{margin:0 0 10px;padding:0 4px 12px;border-bottom:1px solid #ecebf0}.pt-intro .pt-title{margin-right:0}.pt-intro .pt-body{margin:0;max-height:40vh;overflow:auto}',
+    '.pt-intro{margin:0 0 10px;padding:0 4px 12px;border-bottom:1px solid #ecebf0}.pt-intro .pt-title{margin-right:0}.pt-intro .pt-body{margin:0;max-height:40vh;overflow:auto}.pt-intro-only{border-bottom:0;padding-bottom:4px}',
     '.pt-stops{list-style:none;margin:0 0 12px;padding:0}',
     '.pt-stops button{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;font:inherit;color:#1d1a24;padding:8px 4px;border-radius:8px;cursor:pointer}',
     '.pt-stops button:hover{background:#f2f1f5}',
@@ -753,6 +750,7 @@
   // Group headings in capitals, roles with initial capitals (Jeremy, 2026-12-01).
   // Talent in two groups (2026-11-18): people (individuals, agencies) and tools (type 'tool'). Older entries are people.
   // Headings only when both groups have entries. Shown in the panel's Talent tab and on the tour's last card.
+  function seeLabel() { var g = talentGroups(); return g[0][1].length ? 'See the Team' : g[1][1].length ? 'See the Tools' : ''; }
   function talentGroups() {
     var c = tour.credits || [];
     return [['Team', c.filter(function (x) { return x.type !== 'tool'; })], ['Tools', c.filter(function (x) { return x.type === 'tool'; })]];
@@ -802,7 +800,7 @@
     var show = function () {
       var s = tour.spots[i], n = tour.spots.length;
       showCard(i, function (c) {
-        c.classList.add('pt-stop'); if (!quiet) c.classList.add('pt-ping');
+        c.classList.add('pt-stop'); // no ring around a new note: it always opens in the same place (Jeremy, 2026-12-29)
         c.setAttribute('aria-label', 'Tour stop ' + (i + 1) + ' of ' + n);
         // The stop's number sits in the title, like its pin, in place of an "N of M" counter (Jeremy, 2026-12-24).
         var ttl = c.appendChild(el('p', 'pt-title pt-ttl-n')); ttl.appendChild(el('span', 'pt-num', String(i + 1))); ttl.appendChild(el('span', '', s.title));
@@ -828,7 +826,11 @@
         // The last stop leads on to the Team when there is any; otherwise it closes. Across pages: Next names the page
         // it goes to, and the last stop away from home leads back home.
         var away = multi && i < n - 1 && !onHere(tour.spots[i + 1]), last = multi && i === n - 1 && base.here !== homeId;
-        if (last) nav.appendChild(link('Back to home \u2192', function () { goTo(homeId, 'pt-end'); }, 'pt-next'));
+        // The final stop leads on to the people and tools behind the site when there are any, on whichever page it is
+        // ("See the Team", Jeremy, 2026-12-29; "See the Tools" when only tools are listed); otherwise back home.
+        var see = i === n - 1 ? seeLabel() : '';
+        if (see) nav.appendChild(link(see + ' \u2192', toTalent, 'pt-next'));
+        else if (last) nav.appendChild(link('Back to home \u2192', function () { goTo(homeId, 'pt-end'); }, 'pt-next'));
         else if (i < n - 1) nav.appendChild(link((away ? 'Next: ' + pageName(pageOf(tour.spots[i + 1])) + ' page' : 'Next') + ' \u2192', function () { open(i + 1, false, true); }, 'pt-next'));
         else if ((tour.credits || []).length) nav.appendChild(link('Team \u2192', toTalent, 'pt-next'));
         else nav.appendChild(link('Done', close, 'pt-next'));
@@ -838,13 +840,13 @@
           // On a computer the note and the Tour controls are one card (Jeremy, 2026-12-24, the framing mock-up):
           // the title and note, then ← N of M → ✕ along its foot. Read more stays with the note, above the button.
           if (!more.parentNode || more.parentNode === foot) { more.className += ' pt-more-solo'; if (cta && cta.parentNode) c.insertBefore(more, cta); else c.appendChild(more); }
-          var nextFn = last ? function () { goTo(homeId, 'pt-end'); } : i < n - 1 ? function () { open(i + 1, false, true); } : (tour.credits || []).length ? toTalent : null;
+          var nextFn = see ? toTalent : last ? function () { goTo(homeId, 'pt-end'); } : i < n - 1 ? function () { open(i + 1, false, true); } : (tour.credits || []).length ? toTalent : null;
           var bar = el('div', 'pt-cbar'); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Tour controls');
           function cb(text, label, fn) { var b = btn(text, '', fn || function () {}); b.className = 'pt-cb'; b.setAttribute('aria-label', label); if (!fn) b.disabled = true; return b; }
           bar.appendChild(cb('\u2190', 'Back', i > 0 ? function () { open(i - 1, false, true); } : null));
           bar.appendChild(el('span', 'pt-count'));
           // When Next leaves this page, say where it goes, so the visitor isn't surprised by a new page.
-          var goes = last ? 'Back to home' : i < n - 1 && away ? 'Next: ' + pageName(pageOf(tour.spots[i + 1])) + ' page' : '';
+          var goes = see || (last ? 'Back to home' : i < n - 1 && away ? 'Next: ' + pageName(pageOf(tour.spots[i + 1])) + ' page' : '');
           var nb = bar.appendChild(cb(goes ? goes + ' \u2192' : '\u2192', goes || (i < n - 1 ? 'Next' : 'Team'), nextFn)); nb.classList.add('pt-next'); if (goes) nb.classList.add('pt-cb-wide');
           bar.appendChild(cb('\u2715', 'End tour', close)).classList.add('pt-cx');
           c.appendChild(bar);
@@ -929,19 +931,24 @@
         body.innerHTML = '';
         if (which === 'tour') {
           // The intro card (AI-written Tour, 2026-12-07): the project's challenge and goals, read before the stops.
-          if (tour.intro && (tour.intro.title || tour.intro.body)) {
-            var intro = el('div', 'pt-intro');
+          // With an intro, the card has no list of stops: visitors follow the Tour as it was laid out, and the card stays
+          // small (Jeremy, 2026-12-29). Without one, the list is what the tab shows.
+          var hasIntro = !!(tour.intro && (tour.intro.title || tour.intro.body));
+          if (hasIntro) {
+            var intro = el('div', 'pt-intro pt-intro-only');
             if (tour.intro.title) intro.appendChild(el('p', 'pt-title', tour.intro.title));
             if (tour.intro.body) intro.appendChild(el('p', 'pt-body', tour.intro.body));
             body.appendChild(intro);
           }
-          var ol = el('ol', 'pt-stops');
-          tour.spots.forEach(function (s, i) {
-            var li = el('li'), b = btn('', '', function () { open(i); });
-            b.className = ''; b.appendChild(el('span', 'pt-num', String(i + 1))); b.appendChild(el('span', '', s.title));
-            li.appendChild(b); ol.appendChild(li);
-          });
-          body.appendChild(ol);
+          if (!hasIntro) {
+            var ol = el('ol', 'pt-stops');
+            tour.spots.forEach(function (s, i) {
+              var li = el('li'), b = btn('', '', function () { open(i); });
+              b.className = ''; b.appendChild(el('span', 'pt-num', String(i + 1))); b.appendChild(el('span', '', s.title));
+              li.appendChild(b); ol.appendChild(li);
+            });
+            body.appendChild(ol);
+          }
           var row = el('div', 'pt-row'); row.appendChild(el('span', 'pt-grow'));
           row.appendChild(btn('Start tour', 'pt-primary', function () { open(0); }));
           body.appendChild(row);

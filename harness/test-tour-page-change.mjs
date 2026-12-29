@@ -48,12 +48,14 @@ for (const [name, opts] of [['desktop', { viewport: { width: 1280, height: 800 }
   await p.goto(base + '/c/x/desktop'); await p.waitForTimeout(300);
   if (name === 'desktop') {
     await p.click('.pt-pill'); await p.waitForSelector('.pt-panel');
+    assert.equal(await p.locator('.pt-panel .pt-stops').count(), 0, 'desktop: the intro card lists no stops (Jeremy, 2026-12-29)');
+    assert.equal(await p.getByRole('button', { name: 'Start tour' }).count(), 1, 'desktop: just Start tour');
     await p.keyboard.press('ArrowRight');
     await p.waitForSelector('.pt-card.pt-stop');
     assert.match((await states(p)).at(-1), /card:One/, 'desktop: the right arrow on the Tour tab opens the first stop');
     await p.keyboard.press('ArrowRight'); await p.waitForTimeout(400);
   } else {
-    await p.click('.pt-pill'); await p.click('.pt-panel .pt-stops li:nth-child(2) button'); await p.waitForSelector('.pt-card.pt-stop'); await p.waitForTimeout(300);
+    await p.click('.pt-pill'); await p.getByRole('button', { name: 'Start tour' }).click(); await p.waitForSelector('.pt-card.pt-stop'); await p.waitForTimeout(600); await next(p); await p.waitForTimeout(800);
   }
   assert.match((await states(p)).at(-1), /card:Two/, name + ': on stop two');
   await Promise.all([p.waitForURL(/\/services\//, { waitUntil: 'commit' }), next(p)]);
