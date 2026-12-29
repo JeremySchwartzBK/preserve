@@ -5,10 +5,17 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 // The stylesheet's address changes with its content, so a new deploy never shows new pages with an old cached one.
 const cssV = createHash('sha1').update(readFileSync(process.cwd() + '/public/site.css')).digest('hex').slice(0, 8);
-const { title, description = 'Preserve keeps a working copy of the sites you design, as they looked at launch, to share with future clients.', bare = false } = Astro.props;
+const { title, description = 'Preserve keeps a working copy of the sites you design, as they looked at launch, to share with future clients.', bare = false,
+  jsonld = [], ogType = 'website', image = '/og-default.png' } = Astro.props;
 const path = Astro.url.pathname;
 const index = import.meta.env.PUBLIC_INDEX === '1';
 const nav = [['/pricing/', 'Pricing'], ['/help/', 'Help'], ['/blog/', 'Blog'], ['/about/', 'About']];
+const canonical = new URL(path, Astro.site).href;
+const imageUrl = new URL(image, Astro.site).href;
+// Structured data for search engines and AI answers: who we are on every page, plus whatever the page adds (jsonld).
+const org = { '@type': 'Organization', '@id': `${Astro.site}#org`, name: 'Preserve', url: Astro.site.href, logo: new URL('/favicon.svg', Astro.site).href, email: 'hello@preserve.studio' };
+const site = { '@type': 'WebSite', '@id': `${Astro.site}#site`, name: 'Preserve', url: Astro.site.href, publisher: { '@id': org['@id'] } };
+const graph = { '@context': 'https://schema.org', '@graph': [org, site, ...jsonld] };
 const full = title ? `${title} · Preserve` : 'Preserve: keep the sites you design, as they launched';
 ---
 <!doctype html>
@@ -19,6 +26,21 @@ const full = title ? `${title} · Preserve` : 'Preserve: keep the sites you desi
   <title>{full}</title>
   <meta name="description" content={description}>
   {!index && <meta name="robots" content="noindex">}
+  <link rel="canonical" href={canonical}>
+  <meta property="og:type" content={ogType}>
+  <meta property="og:site_name" content="Preserve">
+  <meta property="og:title" content={full}>
+  <meta property="og:description" content={description}>
+  <meta property="og:url" content={canonical}>
+  <meta property="og:image" content={imageUrl}>
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content={full}>
+  <meta name="twitter:description" content={description}>
+  <meta name="twitter:image" content={imageUrl}>
+  <link rel="sitemap" href="/sitemap-index.xml">
+  <script type="application/ld+json" set:html={JSON.stringify(graph).replace(/</g, "\\u003c")} />
   <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href={`/site.css?v=${cssV}`}>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
