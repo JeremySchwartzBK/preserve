@@ -2,8 +2,20 @@
 import Base from '../layouts/Base.astro';
 import PreserveForm from '../components/PreserveForm.astro';
 import facts from '../facts.mjs';
+// Prices for search engines come from the same facts as the page, so the two never disagree.
+const amount = (p) => String(p).replace(/[^0-9.]/g, '');
+const offer = (name, price, description) => ({ '@type': 'Offer', name, price: amount(price), priceCurrency: 'USD', description });
+const jsonld = [{
+  '@type': 'SoftwareApplication', name: 'Preserve', applicationCategory: 'DesignApplication', operatingSystem: 'Web',
+  url: new URL('/pricing/', Astro.site).href, publisher: { '@id': `${Astro.site}#org` },
+  offers: [
+    offer('One Preserve', facts.priceOne, 'One page, on phone and desktop.'),
+    offer(`Bundle of ${facts.bundleFiveCount}`, facts.priceBundleFive, 'Use them on any Preserves you accept later.'),
+    offer('Extra page', facts.priceExtraPage, 'Each extra page from the same site.'),
+  ],
+}];
 ---
-<Base title="Pricing" description="Start and review for free. Pay once when you accept a Preserve.">
+<Base title="Pricing" description="Start and review for free. Pay once when you accept a Preserve." jsonld={jsonld}>
   <section class="hero">
     <div class="wrap">
       <h1>Pay once. Keep it online.</h1>
