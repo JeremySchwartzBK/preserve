@@ -1195,10 +1195,12 @@ export async function recordGalleries(page, opts = {}) {
   // was told the reel can't be swiped, and the check found the live one swiping and the copy not (Nov 29 showcase re-run).
   // (On a phone, a sideways swipe the carousel doesn't claim is the browser's "back": Volatus' Webflow slider let it
   // through, the page went back to nothing mid-capture, and the phone copy was saved empty (second Webflow round,
-  // 2026-12-10). The page's edges don't pass a swipe on while these tests run. Other platforms only for now.)
+  // 2026-12-10). The page's edges don't pass a swipe on while these tests run. On every platform since
+  // 2026-12-29: a Squarespace phone page with a ticket seller's frames went back to nothing at this step every time,
+  // and on the runner its trip cards were missing from the copy. PRESERVE_OFF=swipeKeepsPage)
   // (One that came up after pop-ups were set aside, during the recording above, is set aside first: PRESERVE_OFF=promosLate.)
   if (otherPlatform() && !ruleOff('promosLate')) await page.evaluate(markPromos).catch(() => 0);
-  await page.evaluate(([sel, other]) => { const st = document.createElement('style'); st.id = 'pv-swipe-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}' + (other ? 'html,body{overscroll-behavior-x:none!important}' : ''); document.head.appendChild(st); }, [(otherPlatform() && !ruleOff('passHidesInside') ? OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']) : OVERLAY_SELECTORS).join(','), otherPlatform()]).catch(() => {});   // (and what is inside one: scrollers.mjs recordScrollers)
+  await page.evaluate(([sel, other]) => { const st = document.createElement('style'); st.id = 'pv-swipe-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}' + (other ? 'html,body{overscroll-behavior-x:none!important}' : ''); document.head.appendChild(st); }, [(otherPlatform() && !ruleOff('passHidesInside') ? OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']) : OVERLAY_SELECTORS).join(','), !ruleOff('swipeKeepsPage')]).catch(() => {});   // (and what is inside one: scrollers.mjs recordScrollers)
   try { await swipeTests(page, out); } finally { await page.evaluate(() => document.getElementById('pv-swipe-pass')?.remove()).catch(() => {}); }
   return out;
 }

@@ -51,5 +51,18 @@ try {
   assert.equal(on.swiped, (on.first + 1) % 5, 'a swipe that starts on the arrow moves on one slide: ' + JSON.stringify(on));
   assert.equal(on.tapped, (on.swiped + 1) % 5, 'a tap on the arrow still steps once');
   assert.equal(off.swiped, off.first, 'with the rule off the swipe is ignored');
+  // A slideshow on a Squarespace phone page that moves on a swipe without keeping it from the browser: the recorder
+  // swipes on and back again, the browser took the second for "go back", and the page went to nothing (a ticket seller's cards missing from a phone copy, 2026-12-29).
+  const plain = html.replace(/w-slider-arrow-(left|right)/g, 'x-$1').replace(/w-slider-mask|w-slider|w-slide/g, (m) => ({ 'w-slider': 'sqs-gallery-block-slideshow', 'w-slide': 'slide', 'w-slider-mask': 'mask' })[m]).replace(/x-left/g, 'previous').replace(/x-right/g, 'next').replace(/sl\.forEach\(function \(e\) \{[^}]*\}\)/, "sl.forEach(function (e, n) { e.style.display = n === i ? 'inline-block' : 'none'; })")
+    .replace('})();</script>', "var sx; document.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; }, { passive: true }); document.addEventListener('touchmove', function (e) { if (sx !== null && sx - e.touches[0].clientX > 60) { sx = null; go(i + 1); } }, { passive: true }); })();</script>");
+  const { PROFILES } = await import('./lib.mjs');
+  const stays = async (off) => {
+    delete process.env.PRESERVE_PLATFORM; if (off) process.env.PRESERVE_OFF = 'swipeKeepsPage'; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.mobile.context }); await ctx.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: plain }));
+    const q = await ctx.newPage(); await q.goto('https://a.test/'); await q.waitForTimeout(300);
+    const got = await recordGalleries(q, { maxMs: 60000 }).catch((e) => String(e)); const u = q.url(); if (process.env.DBG) console.log(off, u, JSON.stringify(got).slice(0, 400)); await ctx.close(); return u;
+  };
+  assert.equal(await stays(false), 'https://a.test/', 'the page is still there after the swipes');
+  assert.equal(await stays(true), 'about:blank', 'without the rule it went back to nothing');
   console.log('ok test-gallery-swipe-from-arrow');
 } finally { await b.close(); }
