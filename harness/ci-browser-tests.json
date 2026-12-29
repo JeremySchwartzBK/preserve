@@ -645,7 +645,7 @@
   {"name": "A copy whose links and buttons take no clicks is held", "file": "test-gate-dead-page.mjs", "secs": 5},
   {"name": "A pop-up sign-up form written into the page is left out", "file": "test-popup-kajabi.mjs", "secs": 5},
   {"name": "Layers the capture drops by how they behave are hidden in every look at the live page, the AI frames too", "file": "test-hide-overlays-marked.mjs", "secs": 10},
-  {"name": "Scroll-state rules cover only what the switch changes", "file": "test-own-css-spy-drift.mjs", "secs": 20},
+  {"name": "Scroll-state rules cover only what the switch changes", "file": "test-own-css-spy-drift.mjs", "secs": 40},
   {"name": "Films are left out of the photos that judge our own stylesheet", "file": "test-own-css-films-out.mjs", "secs": 165},
   {"name": "The stylesheet photos show an entrance that starts over at its end", "file": "test-own-css-photo-resize.mjs", "secs": 90},
   {"name": "own-css photos read a picture address held in a custom property whole", "file": "test-own-css-var-url.mjs", "secs": 110},

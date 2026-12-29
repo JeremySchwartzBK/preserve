@@ -2391,8 +2391,26 @@ E.forEach(function(p){var e=p[0],c=p[1],s=c.s0;c.b.forEach(function(b){if(top[b[
 [0,1].forEach(function(w){c.v.forEach(function(x){var on=s.indexOf(x)>=0;if(on!=w)return;var m=/^\\[([\\w-]+)=([\\w-]*)\\]$/.exec(x);if(!m){if(e.classList.contains(x)!==on)e.classList.toggle(x,on)}else if(on){if(e.getAttribute(m[1])!==m[2])e.setAttribute(m[1],m[2])}else if(e.getAttribute(m[1])===m[2])e.removeAttribute(m[1])})})});
 document.documentElement.setAttribute('data-pv-spys',key.join('|'))}
 var q=0;function tick(){if(q)return;q=requestAnimationFrame(function(){q=0;set()})}
-set();addEventListener('scroll',tick,{passive:true});addEventListener('resize',tick);addEventListener('load',tick);
+function go(){set();addEventListener('scroll',tick,{passive:true});addEventListener('resize',tick);addEventListener('load',tick)}
+if(window.__pvSpyOpen==null||scrollY>0)return go();
+E.forEach(function(p){getComputedStyle(p[0]).opacity});requestAnimationFrame(function(){requestAnimationFrame(go)});setTimeout(function(){if(document.documentElement.getAttribute('data-pv-spys')===window.__pvSpyOpen)go()},1500);
 })();</script>`;
+// Names such a part carries at the top of the page that the page as it was sent does not have: the site's own script
+// puts them on as the page opens, so the photos of the first screen slide in, and in the copy they were just there while
+// the ones further down slid in (60-site test, 2026-12-29). Noted beside the switches (`o`); own-css.mjs writes the look
+// before them and names it on the root in the head, and the stand-in above puts the names on. Only parts found by their
+// own id in the page as sent. PRESERVE_OFF=opensWith
+export function opensWith($, sent) {
+  if (!sent || ruleOff('opensWith')) return 0;
+  const S = cheerio.load(sent); let n = 0;
+  $('[data-pv-spy][id]').each((_, el) => { try {
+    const c = JSON.parse($(el).attr('data-pv-spy')); if (!c.s0?.length) return;
+    const was = S('[id]').filter((_, e) => S(e).attr('id') === $(el).attr('id')); if (was.length !== 1) return;
+    const o = c.s0.filter((x) => x[0] !== '[' && !was.hasClass(x)); if (!o.length) return;
+    c.o = o; $(el).attr('data-pv-spy', JSON.stringify(c)); n++;
+  } catch { /* not ours */ } });
+  return n;
+}
 
 // Films that play only under the pointer (capture.mjs hoverVideos, data-pv-vhov): each plays, silently, while the
 // pointer is on it, and stops when it leaves. Not on Squarespace copies (capture marks none there).
@@ -3645,7 +3663,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (!splitLate) splitText($);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-pv-goto]').length) $('body').append(GOTO_SCRIPT);
-      if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
+      if ($('[data-pv-spy]').length) {
+        const sent = path.join(siteDir, 'server.html'), n = opensWith($, fs.existsSync(sent) ? fs.readFileSync(sent, 'utf8') : ''); if (n) (report.opensWith ||= {})[outName] = n;
+        $('body').append(SPY_SCRIPT);
+      }
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
       { const css = wbandCss($('[data-pv-wband]').map((_, e) => $(e).attr('data-pv-wband')).get()); if (css) $('head').append(`<style id="preserve-wbands">${css}</style>`); }
       if (otherPlatform() && !ruleOff('dirRestLooks')) dirRestLooks($);

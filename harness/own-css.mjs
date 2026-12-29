@@ -1295,6 +1295,7 @@ async function layoutCss(base, stage, layout, report) {
     // page, shown once and its look written as rules keyed on the whole set, which the stand-in names on the root
     // (data-pv-spys). Keyed on the whole set because the look of one dot can hang on two of them at once (the
     // navigation's colour and the dot's own "current"), which rules keyed on one changed element got wrong.
+    let spyOpen = null;
     const spy = await page.evaluate(() => [...document.querySelectorAll('[data-pv-spy]')].map((e) => { try { return [e.getAttribute('data-pz'), JSON.parse(e.getAttribute('data-pv-spy'))]; } catch { return null; } }).filter(Boolean));
     if (spy.some(([E]) => E != null)) {
       let rules = 0, shown = 0;
@@ -1307,8 +1308,10 @@ async function layoutCss(base, stage, layout, report) {
       // once the page had scrolled, whatever the carousel did (gap row 233).
       const drift = diffAll(rest, await capture());
       const same = (i, ps, v) => drift[i] && drift[i][ps] && JSON.stringify(drift[i][ps]) === JSON.stringify(v);
-      for (const y of points) {
-        const st = spy.map(([, c]) => at(c, y)), key = JSON.stringify(st);
+      // And the page before the names it opens with are put on (build.mjs opensWith, `o`): what slides in as it opens.
+      const early = spy.some(([, c]) => c.o?.length) ? spy.map(([, c]) => at(c, -1).filter((x) => !(c.o || []).includes(x))) : null;
+      for (const st of [...(early ? [early] : []), ...points.map((y) => spy.map(([, c]) => at(c, y)))]) {
+        const key = JSON.stringify(st);
         if (seen.has(key)) continue; seen.add(key);
         await startObs();
         await page.evaluate(([spy, st]) => spy.forEach(([E, c], j) => { const e = E != null && document.querySelector(`[data-pz="${E}"]`); if (e) for (const on of [false, true]) for (const x of c.v) { if (st[j].includes(x) !== on) continue; const m = /^\[([\w-]+)=([\w-]*)\]$/.exec(x); if (!m) e.classList.toggle(x, on); else if (on) e.setAttribute(m[1], m[2]); else if (e.getAttribute(m[1]) === m[2]) e.removeAttribute(m[1]); } }), [spy, st]);
@@ -1318,7 +1321,7 @@ async function layoutCss(base, stage, layout, report) {
           await holdVars(null);
           const d = diffAll(rest, await capture());
           const key = st.map((x) => x.map(rename).join(' ')).join('|').replace(/["\\]/g, '\\$&');
-          for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-spys="${key}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; } }
+          for (const i in d) { if (!T.get(+i)) continue; for (const ps in d[i]) { if (same(i, ps, d[i][ps])) continue; unique.add(+i); stateRules.push(`:where(html[data-pv-spys="${key}"]) .u${i}${ps}{${ser(d[i][ps])}}`); rules++; }   if (st === early && rules) spyOpen = st.map((x) => x.map(rename).join(' ')).join('|'); }
           shown++;
         }
         await revert(ch);
@@ -1713,7 +1716,7 @@ async function layoutCss(base, stage, layout, report) {
     $('[data-pv-tp]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-tp')); c.v = (c.v || []).map(rename); c.s = c.s.map((s) => s.map(rename)); $(el).attr('data-pv-tp', JSON.stringify(c)); } catch {} });
     // And the class names a part carries at some window widths only (build.mjs WIDTH_SIZES_SCRIPT, listed with a dot).
     $('[data-pv-ws]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-ws')), o = {}; let any = false; for (const k in c) { const r = k[0] === '.' ? '.' + rename(k.slice(1)) : k; if (r !== k) any = true; o[r] = c[k]; } if (any) $(el).attr('data-pv-ws', JSON.stringify(o)); } catch {} });
-    $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
+    $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); if (c.o) c.o = c.o.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
     // Carousels the real Swiper runs: the looks of their marks are rules now, so our stand-in must not swap look names.
     $('[data-pv-swiper]').each((_, el) => { if (realSwipers.includes($(el).attr('data-pv-swiper'))) $(el).attr('data-pv-states', '1'); });
     $('[data-pv-pdir]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-pdir')); $(el).attr('data-pv-pdir', JSON.stringify({ u: c.u.map(rename), d: c.d.map(rename) })); } catch {} });
@@ -1724,6 +1727,8 @@ async function layoutCss(base, stage, layout, report) {
     if (Object.keys(actTall).length) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); for (const i in actTall) for (const id in actTall[i]) for (const n in actTall[i][id]) if (d[i]?.ch?.[id]?.s?.[n]) d[i].ch[id].s[n][1] = actTall[i][id][n]; $(el).text(JSON.stringify(d)); });
     if (dropActs.size) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); $(el).text(JSON.stringify(d.filter((_, i) => !dropActs.has(i)))); });
     $('head').append(`<style id="pv-css">${css}</style>`);
+    // (Set in the head, so the first picture of the page is already the one before the entrance.)
+    if (spyOpen != null) $('head').append(`<script id="preserve-spy-open">if(!window.__pvStill&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&!location.hash)document.documentElement.setAttribute('data-pv-spys',window.__pvSpyOpen=${JSON.stringify(spyOpen).replace(/</g, '\\u003c')})</script>`);
     let out = $.html();
     // Markup the element walk doesn't reach (template and noscript contents): same renames.
     out = out.replace(/(\sclass=")([^"]*)"/g, (_, a, c) => `${a}${c.split(/(\s+)/).map((x) => (/\S/.test(x) ? rename(x) : x)).join('')}"`);
