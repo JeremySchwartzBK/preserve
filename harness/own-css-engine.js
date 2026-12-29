@@ -37,6 +37,10 @@
     // ".xl\\:text-lg" over ".mega-menu__nav ul a", every menu grew, and the page came out 36 px taller: held for
     // own-stylesheet-mismatch, Shopify round 2, 2026-12-10).
     let a = 0, b = 0, c = 0, s = sel.replace(/\\(?:[0-9a-fA-F]{1,6}\s?|[\s\S])/g, 'x');
+    // (":where(…)" counts for nothing, whatever it holds, so it goes first: with a ":has(…)" inside, that one was
+    // counted, and Cranks and Coffee's rule that greys the other header links also greyed the one pointed at;
+    // Shopify, 2026-12-29. window.__ocWhereLast)
+    if (!window.__ocWhereLast) for (let i; (i = s.indexOf(':where(')) >= 0;) { let k = i + 7; for (let d = 1; k < s.length && d; k++) d += s[k] === '(' ? 1 : s[k] === ')' ? -1 : 0; s = s.slice(0, i) + ' ' + s.slice(k); }
     s = s.replace(/:(not|is|has|matches|-webkit-any)\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/g, (_, fn, inner) => {
       let best = [0, 0, 0];
       for (const x of splitTop(inner, ',')) { const t = spec(x); if (t[0] > best[0] || (t[0] === best[0] && (t[1] > best[1] || (t[1] === best[1] && t[2] > best[2])))) best = t; }

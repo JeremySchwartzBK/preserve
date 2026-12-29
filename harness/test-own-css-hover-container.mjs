@@ -48,5 +48,9 @@ try {
   const got = await page.evaluate(hasHoverRead);
   assert.deepEqual(got, [{ x: 2, box: 1, sub: 1, ps: '::after', d: [['display', 'block', false]] }, { x: 3, box: 1, sub: 1, ps: '::after', d: [['display', 'block', false]] }, { x: 5, box: 4, sub: 6, ps: '', d: [['opacity', '0.4', false], ['color', 'red', true]] }]);
   assert.deepEqual(await page.evaluate(() => [document.documentElement.outerHTML, document.styleSheets[0].cssRules.length]), before, 'the page is left as it was');
+  // ":where(…)" counts for nothing even with a ":has(…)" inside it: the link pointed at keeps its colour while the others fade (Cranks and Coffee, 2026-12-29).
+  await page.setContent(`<style>a{color:red} .m .l:where(:hover) .k{color:blue} .m:where(:has(.l:hover)) .k{color:gray}</style><div class="m" data-pz=1><p class="l" data-pz=2><a class="k" data-pz=3>a</a></p><p class="l" data-pz=4><a class="k" data-pz=5>b</a></p></div>`);
+  const colours = async (old) => { await page.evaluate((o) => { delete window.__oc; window.__ocWhereLast = o; }, old); await page.addScriptTag({ content: ENGINE }); await page.evaluate(() => window.__oc.hoverTargets(400)); return [(await at(3, 3)).color, (await at(3, 5)).color]; };
+  assert.deepEqual([await colours(false), await colours(true)], [['blue', 'gray'], ['gray', 'gray']]);
   console.log('own-css hover container: ok');
 } finally { await b.close(); }
