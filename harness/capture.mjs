@@ -943,17 +943,21 @@ export function snapshotDom() {
     // "breakpoints"): the copy's row follows them as the window changes, where it used to keep the count of the width
     // it was saved at (Half Baked Harvest's collection cards: five across at 1024 wide where the live page shows
     // four; Shopify round 3, 2026-12-11). Every platform but Squarespace for now (known here by noteSwipers running).
+    // (The space may be written as text, "20" or "20px", which Swiper reads as the number: Mini Mad Things' rows were
+    // saved with no space between their cards, each card wider for it; Shopify working set, 2026-12-29.
+    // PRESERVE_OFF=swiperGapText)
+    const spc = (v) => (window.__pvSwGapText && typeof v === 'string' && /^\s*\d+(\.\d+)?(px)?\s*$/.test(v) ? parseFloat(v) : v);
     let bp = null;
     if (window.__pvSwiperNote) try {
       const b = p.breakpoints, o = w.originalParams || p, num = (v) => (typeof v === 'number' ? v : typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? +v : v === 'auto' ? null : '-');
-      const at = b && typeof b === 'object' ? Object.keys(b).filter((k) => /^\d+(\.\d+)?$/.test(k) && b[k]).map((k) => [+k, num(b[k].slidesPerView), typeof b[k].spaceBetween === 'number' ? b[k].spaceBetween : '-']).filter((x) => x[1] !== '-' || x[2] !== '-').sort((x, y) => x[0] - y[0]) : [];
-      if (at.length) bp = { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof o.spaceBetween === 'number' ? o.spaceBetween : 0], at, ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
+      const at = b && typeof b === 'object' ? Object.keys(b).filter((k) => /^\d+(\.\d+)?$/.test(k) && b[k]).map((k) => [+k, num(b[k].slidesPerView), typeof spc(b[k].spaceBetween) === 'number' ? spc(b[k].spaceBetween) : '-']).filter((x) => x[1] !== '-' || x[2] !== '-').sort((x, y) => x[0] - y[0]) : [];
+      if (at.length) bp = { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof spc(o.spaceBetween) === 'number' ? spc(o.spaceBetween) : 0], at, ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
       // And how many slides one press moves it by at each of those widths (Swiper's "slidesPerGroup"), where the site
       // set more than one anywhere: a fourth number beside each width's two (third in the base).
       const grp = (v) => (typeof v === 'number' && v >= 1 ? Math.round(v) : '-');
       if (window.__pvSwGroup && b && typeof b === 'object' && (Object.values(b).some((x) => x && grp(x.slidesPerGroup) > 1) || grp(o.slidesPerGroup) > 1)) {
         const ks = Object.keys(b).filter((k) => /^\d+(\.\d+)?$/.test(k) && b[k]).sort((x, y) => +x - +y);
-        bp = bp || { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof o.spaceBetween === 'number' ? o.spaceBetween : 0], at: [], ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
+        bp = bp || { base: [num(o.slidesPerView) === '-' ? 1 : num(o.slidesPerView), typeof spc(o.spaceBetween) === 'number' ? spc(o.spaceBetween) : 0], at: [], ...(p.breakpointsBase === 'container' ? { box: 1 } : {}) };
         bp.base[2] = grp(o.slidesPerGroup) === '-' ? 1 : grp(o.slidesPerGroup);
         for (const k of ks) { const g = grp(b[k].slidesPerGroup); if (g === '-') continue; const x = bp.at.find((y) => y[0] === +k); if (x) x[3] = g; else bp.at.push([+k, '-', '-', g]); }
         bp.at.sort((x, y) => x[0] - y[0]);
@@ -966,7 +970,7 @@ export function snapshotDom() {
     // with dead dots), and dots the site keeps outside the slideshow's own box, as Swiper holds them.
     const vert = p.direction === 'vertical' && p.effect !== 'fade' && spvN === 1 && !flow;
     try { const pg = w.pagination || {}; for (const b of Array.from(pg.bullets || [])) if (b instanceof Element && !el.contains(b)) b.setAttribute('data-pv-swiper-dot', sid); } catch {}
-    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(vert ? { vert: 1 } : {}), ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: spvN, gap: typeof p.spaceBetween === 'number' ? p.spaceBetween : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(p.centeredSlides ? { cen: 1 } : {}), ...(window.__pvSwFits && p.watchOverflow === true ? { wo: 1 } : {}), ...(bp ? { bp } : {}), ...(spg && !flow ? { spg } : {}), ...(flow ? { flow } : {}) }));
+    el.setAttribute('data-pv-swiper', JSON.stringify({ id: sid, ...(vert ? { vert: 1 } : {}), ...(offLook ? { off: offLook } : {}), effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: !!p.loop, autoplay: ap, autoHeight: !!p.autoHeight, spv: spvN, gap: typeof spc(p.spaceBetween) === 'number' ? spc(p.spaceBetween) : null, ...(p.allowTouchMove === false ? { noTouch: 1 } : {}), ...(p.centeredSlides ? { cen: 1 } : {}), ...(window.__pvSwFits && p.watchOverflow === true ? { wo: 1 } : {}), ...(bp ? { bp } : {}), ...(spg && !flow ? { spg } : {}), ...(flow ? { flow } : {}) }));
     // One dot is on, the one for the slide on show. A page saved while its carousel was changing slides (or after one
     // of our own recorders put a dot's classes back as it had found them) carried two dots marked "on": the copy's
     // styles were then measured for the wrong one, and Eddie Rocket's hero showed four bright dots and a faint one for
@@ -5621,6 +5625,34 @@ export async function timedMotion(page, { hover = true } = {}) {
     }
     return n;
   }).catch(() => 0);
+  // Strips alike in one row go at one speed. Each was timed on its own, so on a busy machine they came out a little
+  // apart: Mini Mad Things' ten message strips, one 8-second round on the live page, were saved at 48.8 to 53.2 px a
+  // second, drifted out of step, and at every jump back two of them lay over each other (Shopify working set,
+  // 2026-12-29). Where the site itself states the round (an endless even animation of its own over the same way), the
+  // speed is that one; the others of a row take what most agree on. Not Squarespace until a site check.
+  // PRESERVE_OFF=tickRowSpeed
+  if (otherPlatform() && !ruleOff('tickRowSpeed')) await page.evaluate(() => {
+    const rows = [], get = (e) => { try { return JSON.parse(e.getAttribute('data-pv-tick')); } catch { return null; } };
+    const stated = (e, c) => {
+      if (!(c.p > 0) || (c.k !== 'x' && c.k !== 'y')) return 0;
+      for (const a of e.getAnimations ? e.getAnimations() : []) {
+        let t, k; try { t = a.effect.getTiming(); k = a.effect.getKeyframes(); } catch { continue; }
+        if (t.iterations !== Infinity || !(t.duration > 0) || t.easing !== 'linear' || !/^(normal|reverse)$/.test(t.direction) || k.length !== 2 || k.some((q) => !q.transform || (q.easing || 'linear') !== 'linear')) continue;
+        const v = c.p / (t.duration / 1000) * Math.abs(a.playbackRate || 1); if (Math.abs(v - Math.abs(c.v)) <= Math.abs(c.v) * 0.15) return Math.sign(c.v) * v;
+      }
+      return 0;
+    };
+    for (const e of document.querySelectorAll('[data-pv-tick]')) {
+      const c = get(e); if (!c || !c.v) continue;
+      const alike = (o) => o.e.parentElement === e.parentElement && o.e.tagName === e.tagName && (o.e.getAttribute('class') || '') === (e.getAttribute('class') || '') && o.c.k === c.k && Math.abs(o.c.p - c.p) <= 1 && Math.sign(o.c.v) === Math.sign(c.v) && Math.abs(o.c.v - c.v) <= Math.abs(c.v) * 0.15;
+      const r = rows.find((q) => alike(q[0])); if (r) r.push({ e, c }); else rows.push([{ e, c }]);
+    }
+    for (const r of rows) {
+      const own = r.map((o) => stated(o.e, o.c)).find(Boolean) || 0; if (!own && r.length < 2) continue;
+      const vs = r.map((o) => o.c.v).sort((x, y) => x - y), v = Math.round((own || vs[vs.length >> 1]) * 100) / 100;
+      for (const o of r) if (o.c.v !== v || o.c.p !== r[0].c.p) { o.c.v = v; o.c.p = r[0].c.p; o.e.setAttribute('data-pv-tick', JSON.stringify(o.c)); }
+    }
+  }).catch(() => {});
   await page.evaluate(() => { document.querySelectorAll('[data-preserve-tm]').forEach((e) => e.removeAttribute('data-preserve-tm')); scrollTo(0, 0); });
   await sleep(400);
   return kept;
@@ -8738,7 +8770,7 @@ export async function capture(url, outDir, opts = {}) {
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     if (info.rowPlaces?.[prof]) info.rowPlaces[prof].kept = await markRowPlaces(page);
     if (otherPlatform() && !ruleOff('hoverMarksOff')) { const hm = await hoverMarksOff(page).catch(() => 0); if (hm) (info.hoverMarksOff ||= {})[prof] = hm; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('loadMarksAgain') ? `try { (${loadMarksAgain})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('galleryOneMark') ? `try { (${galleryOneMark})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true, !ruleOff('openingsNotTimed')])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('loadMarksAgain') ? `try { (${loadMarksAgain})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('galleryOneMark') ? `try { (${galleryOneMark})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true, !ruleOff('openingsNotTimed')])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperGapText') ? ' window.__pvSwGapText = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);
