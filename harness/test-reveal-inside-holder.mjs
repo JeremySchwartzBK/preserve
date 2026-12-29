@@ -8,7 +8,7 @@ import http from 'node:http';
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
 const { launch, sleep } = await import('./lib.mjs');
-const { scrollReveals } = await import('./capture.mjs');
+const { scrollReveals, revealAside } = await import('./capture.mjs');
 const { REVEAL_SCRIPT } = await import('./build.mjs');
 
 const live = `<!doctype html><style>body{margin:0}.gap{height:1500px}#hold{opacity:0;display:flex;gap:20px;height:400px}.part{width:300px;height:300px;background:#2a8}</style>
@@ -41,5 +41,15 @@ try {
   await sleep(100); const mid = await op(); await sleep(1500); const end = await op();
   assert.ok(mid < 0.9, 'the second part is still coming in just after the section enters the window: ' + mid);
   assert.equal(end, 1, 'shown once it is over');
+  // A row's part that lies out of sight to the side keeps no entrance (Augustink's small photos); the one on show, the one
+  // below the window and one that belongs to the page's opening do.
+  const e = (id, f) => `<img id="${id}" alt="" width="100" height="80" data-pv-reveal='${JSON.stringify({ f, a: [{ d: 500, k: [{ opacity: 0 }, { opacity: 1 }] }] })}'>`, r = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  await r.setContent(`<div style="overflow:hidden;width:300px"><div style="display:flex;width:900px">${e('in', -0.1)}<div style="width:300px"></div>${e('aside', 0.7)}${e('opening', -3)}</div></div><div style="height:2000px"></div>${e('below', 0.1)}<i id="dot" style="display:block;width:8px;height:8px" data-pv-reveal='${JSON.stringify({ f: 0.76, a: [{ d: 16, k: [{ offset: 0, opacity: '0.2' }, { offset: 1, opacity: '0.9' }] }] })}'></i>`);
+  assert.equal(await r.evaluate(revealAside), 2); assert.deepEqual(await r.evaluate(() => [...document.querySelectorAll('[data-pv-reveal]')].map((x) => x.id)), ['in', 'opening', 'below']);
+  // A card at the window's edge that fades something in when pointed at is not an entrance: the pointer is on nothing.
+  const cards = async (off) => { if (off) process.env.PRESERVE_OFF = off; const q = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+    await q.setContent('<style>body{margin:0}.card{width:300px;height:300px;background:#eee}.over{height:300px;opacity:0;background:#357;transition:opacity .3s}.card:hover .over{opacity:.6}</style><div style="height:1200px"></div><div class="card"><div class="over" id="over"></div></div><div style="height:2500px"></div>');
+    await q.mouse.move(1, 1); await sleep(200); await scrollReveals(q); delete process.env.PRESERVE_OFF; const k = await q.evaluate(() => document.getElementById('over').hasAttribute('data-pv-reveal')); await q.close(); return k; };
+  assert.deepEqual([await cards(''), await cards('revealPointerOff')], [false, true], 'the pointed-at look is no entrance');
   console.log('reveal inside holder: ok');
 } finally { await browser.close(); srv.close(); }

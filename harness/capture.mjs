@@ -2770,6 +2770,10 @@ export async function markInViewStates(page) {
 
 export async function scrollReveals(page) {
   const y0 = await page.evaluate(() => scrollY);
+  // (The pointer on nothing, as in the other steps that scroll: at the window's corner it lay on the first card of each of
+  // My Cure Store's rows as that card reached the top, and what the card does when pointed at was kept as an entrance;
+  // Shopify working set, 2026-12-29. PRESERVE_OFF=revealPointerOff)
+  if (otherPlatform() && !ruleOff('revealPointerOff')) { await parkPointer(page).catch(() => {}); await sleep(150); }
   const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide, heldToo, outerFirst, thinToo]) => {
     // A line drawn by its stroke is as thin as it likes: its box leaves the stroke's own width out. SoccerMaxx's hand-drawn
     // underline was 6 px tall on a phone and passed over, simply there in the copy; on a desktop it was wide enough to
@@ -3581,6 +3585,27 @@ async function scrollThrough(page) {
   await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
   await page.evaluate(() => scrollTo(0, 0));
   await sleep(1500);
+}
+
+// An entrance kept on a part that lies out of sight to the side at rest, in a row that clips it, was seen when the row
+// brought that part in, not when the page was scrolled: how far up the window it stood then says nothing. Four of the
+// small photos under Augustink's product were held until the page stood 73% further down and stayed blank as the row
+// moved on (Shopify working set, 2026-12-29). They are shown plainly. Runs in the page. PRESERVE_OFF=revealAside
+export function revealAside() {
+  let n = 0;
+  for (const e of document.querySelectorAll('[data-pv-reveal]')) {
+    let f = 0, d = null; try { d = JSON.parse(e.getAttribute('data-pv-reveal')); f = +d.f || 0; } catch {}
+    // (Nor is a part that steps from one shown look to another in a single frame coming in: a slideshow's dot changing
+    // over, as Premiata's on phones, stood dimmed until the page was scrolled on.)
+    if (d && f > 0.25 && Array.isArray(d.a) && d.a.length && d.a.every((x) => x.d <= 40 && x.k.every((k) => Object.keys(k).every((y) => /^(offset|easing|composite)$/.test(y) || (y === 'opacity' && +k.opacity >= 0.1))))) { e.removeAttribute('data-pv-reveal'); n++; continue; }
+    if (f <= 0.25) continue; // (One that came in with its row, or as the page opened, is left.)
+    const r = e.getBoundingClientRect(); if (r.width < 2) continue;
+    for (let p = e.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      if (!/hidden|clip|auto|scroll/.test(getComputedStyle(p).overflowX)) continue;
+      const q = p.getBoundingClientRect(); if (q.width > 8 && (r.left >= q.right - 1 || r.right <= q.left + 1)) { e.removeAttribute('data-pv-reveal'); n++; break; }
+    }
+  }
+  return n;
 }
 
 // Floating parts (fixed in the window, outside the site header) as a visitor finds them on arrival (gap row 120). Our
@@ -8384,6 +8409,7 @@ export async function capture(url, outDir) {
     await latePromos();
     // Cards whose photo follows the pointer (hover-scrub.mjs): crossed once each, before the presses.
     if (prof === 'desktop' && otherPlatform() && !ruleOff('hoverScrub')) (info.hoverScrub ||= {})[prof] = await recordHoverScrub(page);
+    if (otherPlatform() && !ruleOff('revealAside')) { const n = await page.evaluate(revealAside).catch(() => 0); if (n) (info.revealAside ||= {})[prof] = n; }
     // The slide number and the filling line beside a Swiper slideshow (swiper-count.mjs).
     if (otherPlatform() && !ruleOff('swiperCounts')) { const n = await recordSwiperCounts(page); if (n.numbers || n.lines || n.dots || n.error) (info.swiperCounts ||= {})[prof] = n; }
     // The dots under rows the browser scrolls (row-dots.mjs).
