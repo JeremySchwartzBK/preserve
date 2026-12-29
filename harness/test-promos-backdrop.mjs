@@ -31,5 +31,15 @@ try {
   const nav = (left) => page('color(srgb 0.9 0.9 0.9 / 0.7)', false).replace('<div class="body-overlay">', `<nav class="site-drawer" id="NavDrawer" style="position:fixed;top:0;bottom:0;left:${left};width:300px;z-index:9000;background:#fff"><a href="/a">Shop</a><a href="/b">Ideas</a><a href="/c">Story</a></nav><div class="body-overlay" id="NavDrawerOverlay">`);
   assert.deepEqual(await marks(nav('0')), [], "the open menu's dimming veil stays");
   assert.deepEqual(await marks(nav('-320px')), ['div.body-overlay'], 'a dimmed page with the menu shut is still a pop-up at work');
+  // One not named as the menu's (Yellowbox's "page-shade", 2026-12-28): the menu's where its panel stands clear above it,
+  // chat bubble or no; a pop-up's where it lies over the menu too, and with the menu shut.
+  const shade = (left, z, bubble = '') => nav(left).replace(' id="NavDrawerOverlay"', '').replace('z-index:9000', `z-index:${z}`).replace('0.9 0.9 0.9 / 0.7', '0 0 0 / 0.3').replace('</body>', bubble + '</body>');
+  const chat = '<div class="chat" style="position:fixed;right:8px;bottom:8px;width:60px;height:60px;z-index:99999"><button>chat</button></div>';
+  assert.deepEqual(await marks(shade('0', 9000)), [], 'an unnamed veil beneath the open menu stays');
+  assert.ok(!(await marks(shade('0', 9000, chat))).includes('div.body-overlay'), 'and with a chat bubble over the page');
+  const sheet = '<div style="position:fixed;left:8px;bottom:8px;width:280px;height:380px;z-index:99999;background:#fff"><button>join</button></div>';
+  assert.ok(!(await marks(shade('0', 9000, sheet))).includes('div.body-overlay'), 'and with a prompt over the lower half of the menu');
+  assert.ok((await marks(shade('0', 500))).includes('div.body-overlay'), 'one over the menu goes');
+  assert.ok((await marks(shade('-320px', 9000))).includes('div.body-overlay'), 'and one with the menu shut');
   console.log('promos backdrop: ok');
 } finally { await b.close(); }

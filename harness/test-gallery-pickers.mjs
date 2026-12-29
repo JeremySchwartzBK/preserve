@@ -50,6 +50,18 @@ await c.click('.slideDot >> nth=1'); await c.waitForTimeout(300);
 assert.deepEqual(await state(), { on: 1, dots: [false, true, false] }, 'going back works too');
 await c.click('[data-pv-gal-next]'); await c.waitForTimeout(300);
 assert.deepEqual(await state(), { on: 2, dots: [false, false, true] }, 'the arrows move the mark along');
+// The slideshow's own frame says "start" and "end" (Blaze Slider; DLG's phone dots, Shopify 2026-12-29): it changes with
+// the slides and holds the dots, and they are pickers all the same.
+const dotsRow = html.slice(html.indexOf('<div class="customSlideButtons">'), html.indexOf('</div>', html.indexOf('<div class="customSlideButtons">')) + 6);
+const framed = html.replace(dotsRow, '').replace('height:400px">', 'height:400px"><div class="frame start" style="position:absolute;inset:0">').replace('>Next</button>', `>Next</button><div style="position:absolute;bottom:40px">${dotsRow}</div></div>`)
+  .replace("function show(k) {", "function show(k) { var f = document.querySelector('.frame'), q = (k + 3) % 3; f.classList.toggle('start', q === 0); f.classList.toggle('end', q === 2);");
+process.env.PRESERVE_PLATFORM = 'shopify';
+for (const off of ['', 'pickersInFrame,plainPickers']) {
+  if (off) process.env.PRESERVE_OFF = off;
+  const p = await b.newPage({ viewport: { width: 1100, height: 700 } }); await p.setContent(framed); await p.waitForTimeout(300);
+  const r = await recordGalleries(p, { watchMs: 1500, maxSteps: 8, maxMs: 20000 }); delete process.env.PRESERVE_OFF; await p.close();
+  assert.deepEqual(r.find((x) => x.pick)?.pick, off ? undefined : [0, 1, 2], off + JSON.stringify(r));
+}
 await b.close();
 console.log('gallery pickers: ok');
 process.exit(0);

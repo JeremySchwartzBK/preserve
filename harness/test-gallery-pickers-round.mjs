@@ -50,5 +50,23 @@ const p2 = await b.newPage({ viewport: { width: 1100, height: 700 } });
 await p2.setContent(html); await p2.waitForTimeout(300);
 const o2 = await recordGalleries(p2, { watchMs: 1500, maxSteps: 10, maxMs: 30000 });
 assert.ok(!o2.some((r) => r.pick), 'rule off: as before');
-console.log('gallery pickers, one per slide of the round: ok');
+// And one that never looks the same twice (each lap leaves something new on a slide), whose dots say which slide is
+// current: the round is the last lap by that mark, and each dot is read by it (rule pickByMark; the same store on a busy
+// machine, 2026-12-28).
+{
+  const site2 = SITE.replace('setInterval(', "var laps = 0, show0 = show; show = function (k) { show0(k); laps++; sl[i].setAttribute('class', sl[i].className + ' lap-' + laps); dots.forEach(function (d, j) { d.setAttribute('aria-current', j === i ? 'true' : 'false'); }); };\nsetInterval(");
+  const html2 = html.replace(SITE, site2).replace('Next</button>\n</div>\n', 'Next</button>\n').replace('</div>\n</div><style>', '</div>\n</div></div><style>').replace('<div class="customSlideButtons">', '<div class="customSlideButtons" style="position:absolute;left:200px;bottom:0;z-index:9">').replace(/class="slideDot( active-slide)?"/g, (m, a) => m + ` aria-current="${a ? 'true' : 'false'}"`);
+  for (const off of ['', 'pickByMark']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await b.newPage({ viewport: { width: 1100, height: 700 } }); await p.setContent(html2); await p.waitForTimeout(300);
+    const o = await recordGalleries(p, { watchMs: 1500, maxSteps: 8, maxMs: 30000 }); assert.ok(Array.isArray(o), JSON.stringify(o)); const r = o.find((x) => x.steps);
+    if (off) assert.equal(r?.join, undefined, 'with the rule off no round is found: ' + JSON.stringify(o));
+    else { assert.deepEqual([r.stop, r.join, r.pick], ['round by its own mark', 5, [6, 7, 5]], JSON.stringify(o));
+      const d = await b.newPage({ viewport: { width: 1100, height: 700 } }); await d.setContent((await p.content()).replace(/<script id="site">[\s\S]*?<\/script>/, '').replace('</body>', GALLERY_SCRIPT + '</body>')); await d.waitForTimeout(300);
+      for (const k of [2, 0, 1]) { await d.click(`.slideDot >> nth=${k}`); await d.waitForTimeout(400); assert.equal(await d.evaluate(() => [...document.querySelectorAll('.slide')].findIndex((e) => e.classList.contains('sqs-active-slide'))), k, 'dot ' + (k + 1)); } await d.close(); }
+    await p.close();
+  }
+  delete process.env.PRESERVE_OFF;
+}
 await b.close();
+console.log('gallery pickers, one per slide of the round: ok');

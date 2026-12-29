@@ -6,7 +6,7 @@ import http from 'node:http';
 import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';
 import { scrollDirection } from './capture.mjs';
-import { DIR_SCRIPT } from './build.mjs';
+import { DIR_SCRIPT, dirScript } from './build.mjs';
 
 const page0 = (how) => `<!doctype html><style>body{margin:0}.tall{height:5000px;background:linear-gradient(#fff,#ccd)}
 #bar{position:fixed;top:0;left:0;right:0;height:80px;background:#225;color:#fff}${how === 'class' ? '#bar{transition:transform .4s ease}#bar.away{transform:translateY(-100%)}' : ''}
@@ -47,6 +47,22 @@ for (const how of ['script', 'class']) {
   await v.mouse.wheel(0, -100); await sleep(1200);
   assert.equal(await top(), 0, `${how}: back the moment the page goes up`);
   await page.close(); await v.close();
+}
+// A bar that fades away whole lets presses through to the page under it, it and the held box it fills, until it is back
+// (Little Cup's unseen bar took the taps along the top; dirScript in build.mjs, other platforms, PRESERVE_OFF=dirGoneLets).
+for (const mode of ['on', 'off', 'squarespace']) {
+  if (mode === 'squarespace') delete process.env.PRESERVE_PLATFORM; else process.env.PRESERVE_PLATFORM = 'any';
+  if (mode === 'off') process.env.PRESERVE_OFF = 'dirGoneLets'; else delete process.env.PRESERVE_OFF;
+  const dir = JSON.stringify({ y: 50, dn: { d: 200, k: [{ offset: 0, opacity: '1' }, { offset: 1, opacity: '0' }] }, up: { d: 200, k: [{ offset: 0, opacity: '0' }, { offset: 1, opacity: '1' }] } });
+  copy = `<!doctype html><style>body{margin:0}header{position:sticky;top:0;height:80px}header a{display:block;height:80px;background:#225}main{height:5000px}</style><header style="pointer-events:auto"><div data-pv-dir='${dir}'><a href="#x">Name</a></div></header><main>Text</main>${dirScript()}`;
+  const v = await browser.newPage({ viewport: { width: 1200, height: 800 } }); await v.goto(base + '/copy', { waitUntil: 'load' });
+  const under = () => v.evaluate(() => document.elementFromPoint(600, 40).localName);
+  assert.equal(await under(), 'a', mode + ': at the top the bar takes the press');
+  await v.mouse.move(600, 400); await v.mouse.wheel(0, 400); await sleep(700);
+  assert.equal(await under(), mode === 'on' ? 'main' : 'a', mode + ': away, what is under it does');
+  await v.mouse.wheel(0, -100); await sleep(700);
+  assert.deepEqual([await under(), await v.evaluate(() => document.querySelector('header').getAttribute('style').replace(/[\s;]/g, ''))], ['a', 'pointer-events:auto'], mode + ': back, it takes them again, as it was written');
+  await v.close();
 }
 await browser.close(); srv.close();
 console.log('scroll direction: ok');

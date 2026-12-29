@@ -18,10 +18,15 @@ section{height:${short ? 300 : 900}px}section:nth-child(odd){background:#eee}</s
 <section data-section-id="a"><p>One</p></section><section data-section-id="b"><p>Two</p></section><section data-section-id="c"><p>Three</p></section><section data-section-id="d"><p>Four</p></section><section data-section-id="e"><p>End</p></section>
 <script>${held === 2 ? "hd.style.cssText='position:fixed;top:0;left:0;right:0;transform:translateY(-100%)';hd.setAttribute('data-pv-dir','{}');hd.textContent='Store'" : held === 6 ? "hd.classList.add('stuck');hd.setAttribute('data-pv-dir','{}')" : held === 3 ? "addEventListener('scroll',function(){hd.classList.toggle('stuck',scrollY>810)},{passive:true})" : held === 5 ? "var y0=0;addEventListener('scroll',function(){var up=scrollY<y0;y0=scrollY;hd.style.cssText=up&&scrollY>0?'position:sticky;top:0':''},{passive:true})" : held === 4 ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck');hd.style.background='none';hd.style.pointerEvents='none';hd.firstElementChild.style.cssText=scrollY>1200?'display:block;transform:translateY(-100px)':''},{passive:true})" : held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
 for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1], ['lostdir', 2, 0], ['livelate', 3, 0], ['liveslid', 4, 0], ['liveback', 5, 0], ['dirstuck', 6, 0]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
+for (const [name, css] of [['liveheader', ''], ['awayheader', 'header{transform:translateY(-100%)}']]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index', 'desktop']) fs.writeFileSync(path.join(dir, name, f + '.html'), `<!doctype html><style>body{margin:0}header{height:70px}section{height:400px}${css}</style><header><a href="/">Store</a> <button>Menu</button></header><section>One</section><section>Two</section>`); }
 const srv = await serve(dir), base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
 try {
-  const probe = (name, isCopy) => probeBehavior(browser, `${base}/${name}/${isCopy ? 'desktop' : 'index'}.html`, 'desktop', { isCopy });
+  // Each page is looked at once and three are looked at side by side: a look takes most of a minute.
+  const looks = new Map(), look = (name, isCopy) => probeBehavior(browser, `${base}/${name}/${isCopy ? 'desktop' : 'index'}.html`, 'desktop', { isCopy });
+  const todo = [['live', false], ['good', true], ['lost', true], ['livelate', false], ['liveslid', false], ['liveback', false], ['liveheader', false], ['awayheader', true], ['dirstuck', true], ['lostdir', true], ['liveshort', false], ['lostshort', true]];
+  await Promise.all([0, 1, 2].map(async () => { while (todo.length) { const [name, isCopy] = todo.shift(); looks.set(name + isCopy, await look(name, isCopy)); } }));
+  const probe = async (name, isCopy) => (!process.env.PRESERVE_OFF && looks.get(name + isCopy)) || look(name, isCopy);
   const live = await probe('live', false), good = await probe('good', true), lost = await probe('lost', true);
   assert.ok(!live.error && !good.error && !lost.error, 'the probes run: ' + [live.error, good.error, lost.error]);
   assert.equal(live.top.held, true, 'the live header is held at both depths: ' + JSON.stringify(live.top));
@@ -42,6 +47,14 @@ try {
   assert.deepEqual([back.top.down, back.top.back, gone.top.back], [false, true, false], JSON.stringify([back.top, gone.top]));
   assert.equal(compareBehavior(back, gone, 'desktop')['top-bar-not-back'].length, 1, 'found');
   assert.deepEqual([compareBehavior(back, back, 'desktop'), compareBehavior(gone, back, 'desktop'), compareBehavior(back, good, 'desktop')].map((r) => r['top-bar-not-back'].length), [0, 0, 0], 'alike, only in the copy, or held all along: not this');
+  // A header that is there as the live page opens and out of the window as the copy does (Contourkin, 2026-12-28).
+  const opens = { ...live, atTop: { n: 4, at: null } }, shut = { ...good, atTop: { n: 0, at: null } };
+  assert.equal(live.atTop.n, 0, 'the first test pages name no header: ' + JSON.stringify(live.atTop));
+  const [hd, away] = [await probe('liveheader', false), await probe('awayheader', true)];
+  assert.deepEqual([hd.atTop.n, away.atTop.n], [2, 0], JSON.stringify([hd.atTop, away.atTop]));
+  assert.equal(compareBehavior(hd, away, 'desktop')['top-bar-missing'].length, 1, 'found');
+  assert.deepEqual([compareBehavior(opens, opens, 'desktop'), compareBehavior(shut, opens, 'desktop'), compareBehavior(shut, shut, 'desktop')].map((r) => r['top-bar-missing'].length), [0, 0, 0], 'there on both, only in the copy, or on neither: not this');
+  process.env.PRESERVE_OFF = 'topBarMissing'; assert.deepEqual(compareBehavior(hd, away, 'desktop')['top-bar-missing'], [], 'rule off'); delete process.env.PRESERVE_OFF;
   // It is its own: a header that leaves on the live page and stays over the copy all the way down (Lobie, 2026-12-23).
   assert.equal(compareBehavior(lost, live, 'desktop')['top-bar-stays'].length, 1, 'a bar only the copy holds is found');
   assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-stays'], [], 'one both hold is not');
@@ -82,6 +95,12 @@ try {
   const said = (l, c) => compareBehavior({ ...live, menus: l }, { ...good, menus: c }, 'desktop')['dropdown-broken'];
   assert.ok(/menu 2/.test(said(both, one)[0]?.detail) && !/menu 1/.test(said(both, one)[0].detail), 'the one shut in the copy is named');
   assert.deepEqual([said(both, both), said(one, both), said(both, {}), said(null, one)], [[], [], [], []], 'alike, live shut, no such item, not looked at: nothing said');
+  // One that opens on both, in the corner of the copy's window instead of under its link, is found too (Little Big Bikes).
+  const { strayHeaderMenus } = await import('./header-menus.mjs');
+  assert.deepEqual(strayHeaderMenus({ guide: [30, 31, 32], faqs: [30, 31], about: [] }, { guide: [0, 1, 2], faqs: [31, 32], about: [] }), ['guide']);
+  const stray = (l, c) => compareBehavior({ ...live, menuPlaces: l }, { ...good, menuPlaces: c }, 'desktop')['menu-misplaced'];
+  assert.ok(/guide/.test(stray({ guide: [30, 31] }, { guide: [0, 1] })[0]?.detail));
+  assert.deepEqual([stray({ guide: [30, 31] }, { guide: [31, 36] }), stray({ guide: [30, 31] }, {}), stray(undefined, { guide: [0, 1] })], [[], [], []], 'overlapping, missing or not looked at: nothing said');
   console.log('top bar held: ok');
 } finally { await browser.close(); srv.close(); }
 process.exit(0);

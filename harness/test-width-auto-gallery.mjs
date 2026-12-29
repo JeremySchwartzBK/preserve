@@ -57,5 +57,18 @@ e.ontransitionend=function(){e.style.transitionProperty='';e.style.transitionDur
   const theme = await slide('', THEME);
   assert.ok(theme.width && !theme.opacity, 'the same for one the theme turns on its own timer: ' + JSON.stringify(theme));
   assert.ok(was.opacity, 'with the rule off it is, as before');
+  // A slideshow that does nothing about a window that changes while its slide is on the way (Flickity): it is told
+  // again once it stands still, so its height is kept at every width (Grundig's hero, 2026-12-28).
+  const FL = `<!doctype html><body style="margin:0"><div data-pv-gal='{"id":1,"auto":900,"steps":[]}'><div id="v" style="height:360px;overflow:hidden;position:relative"><div id="r" data-pv-gi="0" style="transform:translateX(0px)">Slide</div></div></div>
+<script>var going=false,t,r=document.getElementById('r'),v=document.getElementById('v');addEventListener('resize',function(){clearTimeout(t);t=setTimeout(function(){if(!going)v.style.height=innerWidth/4+'px'},100)});
+setInterval(function(){going=true;var s=performance.now();(function f(){var k=Math.min(1,(performance.now()-s)/550);r.style.transform='translateX('+(-500*k)+'px)';if(k<1)requestAnimationFrame(f);else going=false})()},900)</script></body>`;
+  const tall = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } }); await pg.setContent(FL); await widthSizes(pg, 'desktop'); delete process.env.PRESERVE_OFF;
+    const r = await pg.evaluate(() => JSON.parse(document.getElementById('v').getAttribute('data-pv-ws') || '{}').height); await pg.close(); return r;
+  };
+  const kept = await tall(), right = [[1024, '256px'], [2560, '640px']];
+  assert.deepEqual(kept, right, 'the height follows the window: ' + JSON.stringify(kept));
+  assert.notDeepEqual(await tall('widthsWhileStill'), right, 'with the rule off a width passed over mid-slide spoils it');
   console.log('width auto gallery: ok');
 } finally { await browser.close(); }

@@ -62,6 +62,37 @@ try {
     await wheel(12, -100); assert.deepEqual(await at(), start, name + ': at the top as it was saved');
     await page.close(); await v.close();
   }
+  // A class name that comes with the depth alone (another part of the copy's own player) puts the header away; a step up
+  // brings it back and it stays, until the page goes down or is at its top (Hadrian, 2026-12-28).
+  const m = (from, to) => ({ k: [{ offset: 0, transform: `matrix(1, 0, 0, 1, 0, ${from})` }, { offset: 1, transform: `matrix(1, 0, 0, 1, 0, ${to})` }], d: 200 });
+  const deep = `<!doctype html><style>body{margin:0}.tall{height:5000px}#h{position:fixed;top:0;left:0;right:0;height:80px}#h.gone{transform:translateY(-100%)}</style><div id="h" data-pv-dir='${JSON.stringify({ dn: m(0, -80), up: m(-80, 0), y: 5 })}'>Site name</div><div class="tall"></div><script>addEventListener('scroll',function(){h.classList.toggle('gone',scrollY>5)})</script>`;
+  for (const off of [false, true]) {
+    const v = await browser.newPage({ viewport: { width: 1200, height: 800 } }); await v.setContent(deep.replace('<style>', (off ? '<script>window.__pvNoUpKept=1</script>' : '') + '<style>') + DIR_SCRIPT);
+    const to = async (...ys) => { for (const y of ys) { await v.evaluate((y) => scrollTo(0, y), y); await sleep(60); } await sleep(700); return v.evaluate(() => Math.round(document.getElementById('h').getBoundingClientRect().bottom)); };
+    const seen = [await to(300, 600, 900), await to(800, 700), await to(900), await to(800, 700), await to(0), await to(400)];
+    assert.deepEqual(seen, off ? [0, 0, 0, 0, 80, 0] : [0, 80, 0, 80, 80, 0], (off ? 'rule off: ' : '') + 'down, up, down, up, top, down');
+    await v.close();
+  }
+  // Left hidden at the top by an earlier step: that is not how it stands at rest (Contourkin's phone header, 2026-12-28).
+  for (const off of ['', 'dirRestAway']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } }); await page.setContent(base.replace('class="clear"', 'class="clear away"').replace('transition:transform .3s ease', 'transition:transform .3s ease;margin-top:0')); await sleep(400);
+    assert.equal((await scrollDirection(page)).kept, 1);
+    const h = await page.evaluate(() => JSON.parse(document.getElementById('sec').getAttribute('data-pv-dir')).hold);
+    assert.equal(h.off.includes('away'), !!off, (off || 'rule on') + ': the names it has at the top ' + JSON.stringify(h)); assert.ok(h.off.includes('clear'));
+    await page.close();
+  }
+  // The same with its slide out only just begun as the recorder starts: still in the window, not at rest all the same.
+  for (const off of ['', 'dirRestAway']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } }); await page.setContent(base.replace('transition:transform .3s ease', 'transition:transform .3s ease 1s')); await sleep(400);
+    await page.evaluate(() => { const s = document.getElementById('sec'); s.classList.add('away'); setTimeout(() => { s.style.transitionDelay = '0s'; }, 900); });
+    const got = await scrollDirection(page); assert.equal(got.kept, 1);
+    const h = await page.evaluate(() => JSON.parse(document.getElementById('sec').getAttribute('data-pv-dir')).hold);
+    assert.equal(h.off.includes('away'), !!off, (off || 'rule on') + ', slide just begun: ' + JSON.stringify(h)); assert.ok(h.off.includes('clear'));
+    await page.close();
+  }
+  delete process.env.PRESERVE_OFF;
   console.log('scroll direction, held later: ok');
 } finally { await browser.close(); }
 process.exit(0);

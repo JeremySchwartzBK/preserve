@@ -56,5 +56,5 @@ export const MOVE_FAMILY = {
   'gallery-does-not-autoplay': 'play', 'widget-frozen': 'play',
   'gallery-does-not-advance': 'arrows', 'gallery-dots-broken': 'dots',
   'hover-effect-lost': 'hover', 'pointer-missing': 'pointer', 'scroll-effect-lost': 'scroll',
-  'phone-menu-broken': 'menu', 'dropdown-broken': 'menu',
+  'phone-menu-broken': 'menu', 'menu-row-dead': 'menu', 'menu-misplaced': 'menu', 'menu-height-off': 'menu', 'dropdown-broken': 'menu',
 };

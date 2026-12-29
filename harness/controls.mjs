@@ -347,7 +347,10 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           // here is something new at the window's middle that sits in a pinned layer. PRESERVE_OFF=buyOpensWindow
           const mid = (set) => page.evaluate((set) => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); if (set) { window.__pvMid = e; return false; }
             const was = window.__pvMid; if (!e || e === was) return false;
-            for (let x = e; x && x !== document.documentElement; x = x.parentElement) { const p = getComputedStyle(x).position; if (p === 'fixed' || x.tagName === 'DIALOG') return !(was && x.contains(was)); }
+            // (Through a sealed part's own tree too: Mackage's window is an element with no box, whose pinned layer is sealed
+            // inside it, and its six buttons that open it read as answering nothing; Shopify, 2026-12-28.)
+            const first = (e.shadowRoot && e.shadowRoot.elementFromPoint(innerWidth / 2, innerHeight / 2)) || e;
+            for (let x = first; x && x !== document.documentElement; x = x.assignedSlot || x.parentElement || x.getRootNode().host) { const p = getComputedStyle(x).position; if (p === 'fixed' || x.tagName === 'DIALOG') return !(was && x.contains(was)); }
             return false; }, set).catch(() => false);
           for (let t = 0; t < 2 && !note; t++) {
             if (!ruleOff('buyOpensWindow')) await mid(true);
@@ -488,6 +491,39 @@ export function liveGapsOver(a, b) {
   for (const [k, v] of Object.entries(b.controls)) { const g = a.controls[k]?.gap; controls[k] = g != null && v?.gap != null && g > v.gap ? { ...v, gap: g } : v; }
   return { ...b, controls };
 }
+// The copy's own slideshows, stepped all the way round: the turn from the last slide to the first is where a player can
+// lose the slide going out, and the presses above are only ever the first ones. Grundig's and Hazlewood's heroes ran the
+// first slide in beside a blank and passed (Shopify, 2026-12-28). Counted where slides standing in a row fill the
+// slideshow's window at rest and leave a fifth of it empty for over a tenth of a second on the way, more than half of it
+// at some moment (the glide starts fast, so more than half is bare only briefly).
+// roundTrips(browser, url, prof) -> [{ at, detail }]. Other platforms. PRESERVE_OFF=roundTrips
+export const ROUND_BARE = 0.5, ROUND_MS = 120, ROUND_STEPS = 10;
+export async function roundTrips(browser, url, prof, { maxMs = 45000 } = {}) {
+  const ctx = await browser.newContext({ ...PROFILES[prof].context, deviceScaleFactor: 1, ignoreHTTPSErrors: true });
+  try {
+    const page = await ctx.newPage(); await page.addInitScript(ANCHOR);
+    await gotoSteady(page, url, { waitUntil: 'load', timeout: 90000 }).catch(() => {}); await sleep(1200);
+    const seen = await page.evaluate(async ([maxSteps, maxMs]) => {
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = performance.now(), out = [];
+      await Promise.all([...document.querySelectorAll('[data-pv-gal]')].map(async (g) => {
+        let c; try { c = JSON.parse(g.getAttribute('data-pv-gal')); } catch { return; } if (!c || !c.steps || c.steps.length < 3 || c.steps.length > maxSteps) return;
+        const next = [...document.querySelectorAll('[data-pv-gal-next]')].find((e) => e.getAttribute('data-pv-gal-next').split(/\s+/).includes(String(c.id))); if (!next && !c.auto) return;
+        const rows = [...g.querySelectorAll('*')].filter((e) => e.children.length > 1 && /translate/.test(e.style.transform) && ![...e.querySelectorAll('*')].some((k) => k.children.length > 1 && /translate/.test(k.style.transform) && k.getBoundingClientRect().width > innerWidth * 0.5)); if (!rows.length) return;
+        // How much of the window (0 to 1) some slide lies over at this moment.
+        const full = () => { const G = g.getBoundingClientRect(), W = Math.max(1, G.width), R = [];
+          for (const row of [...rows, ...g.querySelectorAll('[data-pv-ghost]')]) for (const k of row.children) { const r = k.getBoundingClientRect(), x = Math.max(0, r.left - G.left), y = Math.min(W, r.right - G.left); if (y > x && r.height > G.height * 0.4) R.push([x, y]); }
+          let n = 0, e = 0; for (const [a, z] of R.sort((p, q) => p[0] - q[0])) if (z > e) { n += z - Math.max(a, e); e = z; } return n / W; };
+        if (g.getBoundingClientRect().width < innerWidth * 0.3 || full() < 0.95) return;
+        let on = true, since = 0, worst = 0, least = 1; const f = (now) => { const v = full(); if (v < 0.8) { since ||= now; worst = Math.max(worst, now - since); least = Math.min(least, v); } else since = 0; if (on) requestAnimationFrame(f); }; requestAnimationFrame(f);
+        for (let k = 0; k <= c.steps.length && performance.now() - t0 < maxMs; k++) { if (next) next.click(); await wait(next ? 1000 : Math.min(c.auto, 6000) + 200); }
+        on = false; const a = window.__preserveAnchor ? window.__preserveAnchor(g) : null;
+        out.push({ worst: Math.round(worst), least, rest: full(), at: a && { blockId: a.blockId, x: a.x, y: a.y, pageY: a.pageY, label: a.label } });
+      })); return out; }, [ROUND_STEPS, maxMs]).catch(() => []);
+    if (process.env.PV_DEBUG_ROUND) console.log('ROUND', prof, JSON.stringify(seen.map((x) => [x.worst, +x.least.toFixed(2), +x.rest.toFixed(2)])));
+    return seen.filter((x) => x.worst >= ROUND_MS && x.least < ROUND_BARE).map((x) => ({ at: x.at || { blockId: 'el:body', x: 0.5, y: 0.1 }, detail: `${prof}: going round from its last slide to its first, a slideshow shows ${Math.round((1 - x.least) * 100)}% bare background in the copy` }));
+  } finally { await ctx.close().catch(() => {}); }
+}
+
 // The copy against the live page, control by control.
 //   control-does-nothing      pressing it changes its part on the live page, not in the copy
 //   control-moves-differently the part shows much more bare background mid-move in the copy (pictures shrunk to strips)
@@ -508,6 +544,9 @@ export function compareControls(live, copy, prof) {
         lost['control-does-nothing'].push({ at, detail: `${prof}: pressing "${l.label}" changes the page on the live site (${Math.round(l.reacted * 100)}% of the window), not in the copy (${Math.round(c.reacted * 100)}%)` });
       continue;
     }
+    // An arrow no visitor can see on either page, on a phone, where nothing brings it out (Mackage's journal row shows its
+    // arrows under a mouse only): how it moves the row is nobody's concern (Shopify, 2026-12-28). PRESERVE_OFF=arrowsUnseen
+    if (prof === 'mobile' && otherPlatform() && !ruleOff('arrowsUnseen') && l.style?.opacity < 0.05 && c.style?.opacity < 0.05) continue;
     // Out of sight in the copy when it was pressed, and another of the same kind in the same part answers there: the
     // press reached nothing, which says nothing about the control (see "away" above).
     const part = (key) => key.split('|').slice(0, 3).join('|');

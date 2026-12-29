@@ -4,10 +4,14 @@
 // set, 2026-12-24). On other platforms the copy glides the row over the stages' time.
 // Made-up page. Usage: node test-gallery-staged-glide.mjs
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { chromium } from 'playwright';
 process.env.PRESERVE_PLATFORM = 'shopify';
 const { recordGalleries } = await import('./capture.mjs');
 const { GALLERY_SCRIPT } = await import('./build.mjs');
+const { roundTrips } = await import('./controls.mjs');
 const html = `<!doctype html><style>.gal{position:relative;width:600px;height:300px;overflow:hidden}.row{position:absolute;inset:0}.slide{position:absolute;top:0;width:600px;height:300px}</style>
 <body style="margin:0"><section id="shopify-section-a" class="shopify-section" style="height:400px"><div class="gal hero flickity-enabled"><div class="row flickity-slider" style="left: 0px; transform: translateX(0%);">
 ${[0, 1, 2, 3].map((j) => `<div class="slide${j ? '' : ' is-selected'}" style="left:${j * 600}px;background:${['#a33', '#3a3', '#33a', '#aa3'][j]}"${j ? ' aria-hidden="true"' : ''}>${j}</div>`).join('')}
@@ -57,6 +61,29 @@ try {
   // window onto the slideshow is never empty (Primitive Skate's hero going back from its first slide).
   const bare = saved0.replace(/data-pv-gal="([^"]*)"/, (m, v) => { const c = JSON.parse(v.replace(/&quot;/g, '"')); delete c.tr; return 'data-pv-gal="' + JSON.stringify(c).replace(/"/g, '&quot;') + '"'; });
   assert.notEqual(bare, saved0, 'the stages were taken out for this part');
+  // On its last slide Flickity sets the first one down after it, so going round, the slide that was showing has its new
+  // place on the far side: it goes out the way the others go, and the window stays full (Grundig's hero ran its first
+  // slide in beside a blank, 2026-12-28).
+  const round = bare.replace(/data-pv-gal="([^"]*)"/, (m, v) => { const c = JSON.parse(v.replace(/&quot;/g, '"')); let n = 0; c.steps = c.steps.slice(0, 3); if (Array.isArray(c.dt)) c.dt = c.dt.slice(0, 3);
+    for (const st of c.steps) if (st.some((x) => /translateX\(-200%\)/.test(x[1] || ''))) for (const x of st) if (/(^|[; ])left: ?0px/.test(x[1] || '') && /slide/.test(x[0]) && !/slider/.test(x[0])) { x[1] = x[1].replace(/left: ?0px/, 'left: 1800px'); n++; }
+    assert.equal(n, 1, 'the first slide is set down after the last: ' + JSON.stringify(c.steps).slice(0, 700)); return 'data-pv-gal="' + JSON.stringify(c).replace(/"/g, '&quot;') + '"'; });
+  const [rd, rdOff] = await Promise.all([mids(false, round), mids('__pvNoWrapOut', round)]);
+  assert.ok(rd.at >= 3 && rd.least >= 560, 'the slide going out stays beside the one coming in: ' + JSON.stringify(rd));
+  assert.ok(rdOff.least < 300, 'switched off, a blank runs in with it: ' + JSON.stringify(rdOff));
+  // The check goes all the way round on the copy and finds that blank (controls.mjs roundTrips).
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-round-')), at = (n, off) => { const f = path.join(dir, n + '.html'); fs.writeFileSync(f, '<!doctype html>' + round.replace('</body>', (off ? '<script>window.__pvNoWrapOut=1</scr' + 'ipt>' : '') + GALLERY_SCRIPT + '</body>')); return 'file://' + f; };
+  const [good, blank] = await Promise.all([roundTrips(browser, at('good'), 'desktop'), roundTrips(browser, at('blank', true), 'desktop')]);
+  assert.equal(good.length, 0, 'a slideshow that goes round full is left alone: ' + JSON.stringify(good));
+  assert.equal(blank.length, 1, 'one that goes round beside a blank is found: ' + JSON.stringify(blank));
+  // Held for the width check's photos, a self-playing slideshow stays on its first slide; a visitor's plays (Rawls).
+  const plays = async (held) => {
+    const p = await browser.newPage({ viewport: { width: 1200, height: 600 } }); if (held) await p.addInitScript(() => { window.__pvGalHeld = true; });
+    await p.goto('file://' + (() => { const f = path.join(dir, 'auto' + (held ? 1 : 0) + '.html'); fs.writeFileSync(f, '<!doctype html>' + round.replace(/data-pv-gal="([^"]*)"/, (m, v) => { const c = JSON.parse(v.replace(/&quot;/g, '"')); c.auto = 400; delete c.dt; return 'data-pv-gal="' + JSON.stringify(c).replace(/"/g, '&quot;') + '"'; }).replace('</body>', GALLERY_SCRIPT + '</body>')); return f; })());
+    const look = () => p.evaluate(() => [...document.querySelectorAll('[data-pv-gi]')].map((e) => e.style.transform + e.className).join('|'));
+    const a = await look(), seen = new Set([a]); for (let k = 0; k < 8; k++) { await p.waitForTimeout(250); seen.add(await look()); } await p.close(); return seen.size;
+  };
+  const [free, stay] = await Promise.all([plays(false), plays(true)]);
+  assert.ok(free > 1, 'it plays by itself: ' + free); assert.equal(stay, 1, 'held, it stays where it is: ' + stay);
   const plain = await mids(false, bare), plainOff = await mids('__pvNoKidsCarry', bare);
   assert.ok(plain.at >= 2 && plain.least >= 560, 'slides fill the window all the way through: ' + JSON.stringify(plain));
   assert.ok(plainOff.least < 400, 'switched off, the window stands part empty: ' + JSON.stringify(plainOff));
