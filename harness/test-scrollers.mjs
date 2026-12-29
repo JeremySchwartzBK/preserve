@@ -154,5 +154,12 @@ const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 800 
 const clipCopy = await phoneCtx.newPage();
 await clipCopy.setContent(clipHtml.replace('</body>', SCROLLER_SCRIPT + '</body>'));
 assert.equal(await clipCopy.evaluate(() => getComputedStyle(document.getElementById('row')).overflowX), 'auto', 'a finger can scroll it in the copy');
+// A pull that takes long (a busy machine) still presses nothing: its click opened a shop's product window for the rest
+// of the capture (Hikeep, Shopify working set, 2026-12-29).
+const slow = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+await slow.setContent(`<!doctype html><body style="margin:0"><div id="row" style="display:flex;overflow-x:auto;width:1000px">${'<div class="c" style="flex:0 0 400px;height:400px;background:#cde">Bike</div>'.repeat(6)}</div><script>
+var row=document.getElementById('row');row.addEventListener('mousemove',function(){var t=performance.now();while(performance.now()-t<190);});row.addEventListener('click',function(){window.pressed=(window.pressed||0)+1})</script>`);
+const t0 = Date.now(); await recordScrollers(slow, { drag: true }); assert.ok(Date.now() - t0 > 3000, 'the pulls were slow');
+assert.equal(await slow.evaluate(() => window.pressed || 0), 0, 'a slow pull presses nothing');
 await browser.close();
 console.log('scrollers: ok');

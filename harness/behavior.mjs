@@ -366,7 +366,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       // sideways as a whole under a swipe. That is the page moving, not the strip, and says nothing about the copy.
       const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
       const swipe = async () => {
-      await page.evaluate(() => { const stop = (e) => { e.preventDefault(); e.stopPropagation(); }; addEventListener('click', stop, { capture: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 1500); });
+      await page.evaluate(() => { const stop = (e) => { e.preventDefault(); e.stopPropagation(); }; addEventListener('click', stop, { capture: true }); window.__pvPullEnd = () => removeEventListener('click', stop, { capture: true }); }); // (Until the pull is over, however slow the machine: see scrollers.mjs.)
       if (profileName === 'mobile') {
         // A swipe on a phone: touch events through the browser's own input, as a finger would.
         const cdp = await ctx.newCDPSession(page);
@@ -378,7 +378,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         await page.mouse.move(box.x + box.w * 0.75, cy); await page.mouse.down();
         await page.mouse.move(box.x + box.w * 0.25, cy, { steps: 12 }); await page.mouse.up();
       }
-      await sleep(1000);
+      await sleep(1000); await page.evaluate(() => window.__pvPullEnd?.()).catch(() => {});
       };
       const x0 = await left();
       await swipe();

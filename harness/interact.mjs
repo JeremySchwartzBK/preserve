@@ -325,20 +325,27 @@ export const fillsCart = (q) => q.method() !== 'GET' && /\/(cart|basket|bag)\/ad
 // menu button among them, and none of those was pressed (Shopify working set, 2026-12-29). Given a button's number, only
 // one that lies over that button and does not hold it. Other platforms only. PRESERVE_OFF=leftDialogs
 async function shutLeftDialogs(page, i = null) {
-  const step = (hard) => page.evaluate(([i, hard]) => {
+  const step = (hard) => page.evaluate(([i, hard, windows]) => { let esc = false;
     const e = i == null ? null : document.querySelector(`[data-preserve-ic~="${i}"]`); if (i != null && !e) return 0; let n = 0;
     const over = (d) => { const pts = e ? (() => { const r = e.getBoundingClientRect(); return [[r.left + r.width / 2, r.top + r.height / 2]]; })() : [[0.5, 0.5], [0.5, 0.15], [0.5, 0.85], [0.15, 0.5], [0.85, 0.5]].map(([x, y]) => [x * innerWidth, y * innerHeight]);
       return pts.filter(([x, y]) => d.contains(document.elementFromPoint(Math.min(innerWidth - 1, Math.max(0, x)), Math.min(innerHeight - 1, Math.max(0, y))))).length >= (e ? 1 : 3); };
+    // (One that is not a <dialog> but says it is a window over the page: only its own close button, then Escape below.
+    // Hikeep's product windows are elements of the theme's own. PRESERVE_OFF=leftWindows)
+    if (windows) for (const d of document.querySelectorAll('[role="dialog"][aria-modal="true"]:not(dialog)')) {
+      if ((e && d.contains(e)) || d.closest('[data-preserve-promo]') || !/fixed/.test(getComputedStyle(d).position) || !over(d)) continue;
+      const x = [...d.querySelectorAll('button,[role="button"]')].find((b) => /\bclose\b|dismiss/i.test([b.getAttribute('aria-label'), b.getAttribute('class'), b.getAttribute('title')].join(' ')));
+      if (hard) { esc = true; continue; } if (x) x.click(); n++;
+    }
     for (const d of document.querySelectorAll('dialog[open],dialog:modal')) {
       if ((e && d.contains(e)) || d.closest('[data-preserve-promo]') || !/fixed/.test(getComputedStyle(d).position) && !d.matches(':modal') || !over(d)) continue;
       if (!d.open) { d.setAttribute('open', ''); d.close(); n++; continue; } // (Its mark written away by hand, by the site or by our undoing, a modal window still lies over the page, and close() alone does nothing.)
       const x = hard ? null : [...d.querySelectorAll('button,[role="button"]')].find((b) => /\bclose\b|dismiss/i.test([b.getAttribute('aria-label'), b.getAttribute('class'), b.getAttribute('title')].join(' ')));
       if (x) x.click(); else if (d.close) d.close(); n++;
     }
-    return n;
-  }, [i, hard]).catch(() => 0);
+    return esc ? -1 : n;
+  }, [i, hard, !ruleOff('leftWindows')]).catch(() => 0);
   const n = await step(false); if (!n) return 0;
-  await sleep(700); if (await step(true)) await sleep(300); return n;
+  await sleep(700); const m = await step(true); if (m < 0) await page.keyboard.press('Escape').catch(() => {}); if (m) await sleep(m < 0 ? 700 : 300); return n;
 }
 
 // A window that came up by itself and that a button on the page opens too (it names the window in aria-controls, or links
