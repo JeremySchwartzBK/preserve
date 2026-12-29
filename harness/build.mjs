@@ -23,6 +23,18 @@ import { MORE_SCRIPT } from './load-more.mjs';
 export const VARIANTS = { 'frozen-opt': {} };
 
 // Server options per variant (see server.mjs).
+// Which pictures may wait, and which are decoded off the drawing path (the reasons stand where it is called).
+export function imageHints($) {
+  const auto = new Set();
+  if (!ruleOff('eagerAutoSlides')) for (const a of ['data-pv-swiper', 'data-pv-scr', 'data-pv-gal']) $(`[${a}]`).each((_, e) => { try { const c = JSON.parse($(e).attr(a) || '{}'); if (+c.autoplay > 0 || +c.auto > 0 || c.flow) auto.add(e); } catch {} });
+  const slideDecode = otherPlatform() && !ruleOff('slideDecode');
+  const selfPlaying = (el) => { for (let a = el.parent; a; a = a.parent) if (auto.has(a)) return true; return false; };
+  $('img').each((_, el) => { if ($(el).closest('[data-pv-tick]').length || (auto.size && selfPlaying(el))) $(el).removeAttr('loading'); else if (!$(el).attr('loading') && ($(el).attr('width') || $(el).attr('height'))) $(el).attr('loading', 'lazy');
+    // A slide's picture is drawn together with the slide: decoded on the side, it left its place grey for a moment as
+    // the slide came in, where the live row never does (Yellowbox's photo row, Shopify working set 2026-12-29).
+    // Other platforms. PRESERVE_OFF=slideDecode
+    if (slideDecode && ($(el).closest('[data-pv-gal]').length || selfPlaying(el))) $(el).removeAttr('decoding'); else $(el).attr('decoding', 'async'); });
+}
 // Gallery arrows as they looked when the page opened (capture.mjs recordGalleriesInPage notes it in data-pv-arrow0
 // when our presses left them switched off). Classes our pipeline added are kept. PRESERVE_OFF=arrowsRestLook
 export function arrowsAtOpen($) {
@@ -3555,10 +3567,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // small slideshows side by side, a picture every two seconds, showed one picture of four in the phone copy's
       // photo and read as standing still (Tote Label's Instagram tiles, 2026-12-22). The live page loads them all
       // too. Rows a visitor moves by hand keep waiting pictures. Rule eagerAutoSlides.
-      const auto = new Set();
-      if (!ruleOff('eagerAutoSlides')) for (const a of ['data-pv-swiper', 'data-pv-scr', 'data-pv-gal']) $(`[${a}]`).each((_, e) => { try { const c = JSON.parse($(e).attr(a) || '{}'); if (+c.autoplay > 0 || +c.auto > 0 || c.flow) auto.add(e); } catch {} });
-      const selfPlaying = (el) => { for (let a = el.parent; a; a = a.parent) if (auto.has(a)) return true; return false; };
-      $('img').each((_, el) => { if ($(el).closest('[data-pv-tick]').length || (auto.size && selfPlaying(el))) $(el).removeAttr('loading'); else if (!$(el).attr('loading') && ($(el).attr('width') || $(el).attr('height'))) $(el).attr('loading', 'lazy'); $(el).attr('decoding', 'async'); });
+      imageHints($);
     }
     {
       // Put entrance animations back to their start state; MOTION_SCRIPT plays them.
