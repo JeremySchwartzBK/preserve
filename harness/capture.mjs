@@ -1167,7 +1167,7 @@ export async function loadPlaceholders(page) {
 // one (gallery blocks), otherwise measured here by watching the gallery before touching it. Swiper sliders have their
 // own player (SLIDER_SCRIPT), and carousels from a site's own code are not Squarespace's, so both are left out. The gallery is put back on its first slide before the page is saved.
 export async function recordGalleries(page, opts = {}) {
-  await page.evaluate(([a, b, c, d]) => { window.__pvDotsByPlace = d; window.__pvPlainPicks = a; window.__pvMarkOrder = b; window.__pvStatedPace = c; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked'), otherPlatform() && !ruleOff('statedPace'), otherPlatform() && !ruleOff('dotsByPlace')]).catch(() => {});
+  await page.evaluate(([a, b, c, d, e]) => { window.__pvPickFrame = e; window.__pvDotsByPlace = d; window.__pvPlainPicks = a; window.__pvMarkOrder = b; window.__pvStatedPace = c; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked'), otherPlatform() && !ruleOff('statedPace'), otherPlatform() && !ruleOff('dotsByPlace'), otherPlatform() && !ruleOff('pickersInFrame')]).catch(() => {});
   const out = await recordGalleriesInPage(page, opts);
   // A row found by its own code's moves (SELF_ROWS_ARM) glides from step to step by a script tween: what was noted on
   // the way are frames of that tween, not stages of the site's, and played back as stages the copy's row jumped. Each
@@ -2114,12 +2114,16 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       let pickAt = null;
       {
         const rows = new Map();
+        // (A part that holds every other changing part is the slideshow's own frame, not a slide: Blaze Slider writes
+        // "start" and "end" on it, and DLG's eleven phone dots, inside it like everything else, did nothing in the copy;
+        // Shopify working set, 2026-12-29. Other platforms. PRESERVE_OFF=pickersInFrame)
+        const slides = window.__pvPickFrame ? moving.filter((i) => moving.length < 3 || !moving.every((j) => j === i || els[i].contains(els[j]))) : moving;
         for (const e of block.querySelectorAll('button,[role="button"],[role="tab"]')) {
           // Never one that could leave the page or send something: a link to elsewhere, a form's button.
           // (A button inside a slide is not a picker. One that is itself among the parts that change is: a dot that
           // wears "active" for its slide. Primitive's seven hero dots were passed over as "moving parts" and did
           // nothing in the copy, Shopify working set 2026-12-23. Not Squarespace until a site check.)
-          if (nexts.includes(e) || prevs.includes(e) || !shown(e) || moving.some((i) => (!foundCtl || els[i] !== e) && els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
+          if (nexts.includes(e) || prevs.includes(e) || !shown(e) || slides.some((i) => (!foundCtl || els[i] !== e) && els[i].contains(e)) || e.closest('form') || (e.closest('a[href]') && !/^#/.test(e.closest('a[href]').getAttribute('href')))) continue;
           // (Nor its pause button, which sits in the dots' row on Betterment's hero, so the row was one longer than the
           // slides and no dot was kept; custom-built sites, round 5, 2026-12-23. PRESERVE_OFF=pickerSkipPause)
           if (skipPause && /\b(pause|play|stop|resume)\b/i.test(`${e.getAttribute('aria-label') || ''} ${e.getAttribute('title') || ''}`) && !/\d/.test(e.getAttribute('aria-label') || '')) continue;

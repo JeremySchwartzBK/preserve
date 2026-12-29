@@ -28,7 +28,8 @@ customElements.define('app-box', class extends HTMLElement { connectedCallback()
     await p.close(); fs.rmSync(out, { recursive: true, force: true }); return marked;
   };
   assert.deepEqual(await run(), ['inpage'], 'the marker over the card is left as the empty element it is; the component in the page is photographed');
-  assert.deepEqual(await run('stillNotMarker'), ['marker', 'inpage'], 'the old behaviour photographs the marker too');
+  // (stillNotBare leaves an empty element without a shadow root alone as well, so both are off here.)
+  assert.deepEqual(await run('stillNotMarker,stillNotBare'), ['marker', 'inpage'], 'the old behaviour photographs the marker too');
   delete process.env.PRESERVE_OFF;
   console.log('capture unseen marker: ok');
 } finally { await browser.close(); }

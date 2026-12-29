@@ -34,7 +34,8 @@ try {
   assert.ok(r.first > 0, 'found on a later slide and turned: ' + JSON.stringify(r));
   assert.deepEqual(r.pick, [0, 1, 2, 3], 'the first dot now names the first step');
   assert.ok(first.cls.some((c) => /hs on/.test(c)) && /hs on/.test(first.cls.find((c) => /^hs/.test(c))), 'the first step shows the first slide: ' + JSON.stringify(first));
-  const [r2] = await rec('galleryFirstSlide');
+  // (The slide's own mark says the same since timerMarked, so both are off here.)
+  const [r2] = await rec('galleryFirstSlide,timerMarked');
   assert.equal(r2.first, undefined, 'PRESERVE_OFF=galleryFirstSlide leaves it as found');
   const [r3] = await rec('pickerSkipPause');
   assert.equal(r3.pick, undefined, 'without leaving the pause button out, no dot is kept');
