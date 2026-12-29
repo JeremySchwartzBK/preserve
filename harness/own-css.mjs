@@ -601,7 +601,7 @@ async function layoutCss(base, stage, layout, report) {
     // element whose attributes changed (itself, an ancestor, or a preceding sibling of either).
     // A level's rules stand over those of the menu it opens inside, whichever of their marks is the longer.
     const levelSel = (deep) => (E, ch) => `.u${E}`.repeat(3 * deep) + stateSel0(E, ch);
-    let actLog = null;
+    let actLog = null, levLog = null;
     function addState(name, d, changed, prefix = '', stateSel = stateSel0) {
       let n = 0, orphan = 0;
       for (const i in d) {
@@ -632,7 +632,7 @@ async function layoutCss(base, stage, layout, report) {
         }
         if (!sel) { orphan++; (report.orphanSamples ||= []).length < 6 && report.orphanSamples.push(`${name}: ${i} ${d[i][''] ? ser(d[i]['']).slice(0, 120) : Object.keys(d[i]).join(',')}`); continue; }
         unique.add(+i);
-        for (const ps in d[i]) { if (actLog && actLog.n !== null && mark !== null) actLog.push({ at: stateRules.length, act: actLog.n, i, ps, mark, text: ser(d[i][ps]) }); stateRules.push(`${prefix}${sel}${ps}{${ser(d[i][ps])}}`); n++; }
+        for (const ps in d[i]) { if (actLog && actLog.n !== null && mark !== null) actLog.push({ at: stateRules.length, act: actLog.n, i, ps, mark, text: ser(d[i][ps]) }); if (levLog?.lv && mark !== null) levLog.push({ at: stateRules.length, ...levLog.lv, i, ps, mark, text: ser(d[i][ps]) }); stateRules.push(`${prefix}${sel}${ps}{${ser(d[i][ps])}}`); n++; }
       }
       report.states[name] = { changed: Object.keys(changed).length, rules: n, orphans: orphan };
     }
@@ -837,6 +837,8 @@ async function layoutCss(base, stage, layout, report) {
     if (nActs) {
       let rules = 0, shown = 0, actCdp = null; const actCh = {};
       if (otherPlatform() && !ruleOff('actsOwnMark')) actLog = [];
+      if (otherPlatform() && !ruleOff('levelsOwnMark')) levLog = [];
+      const levCh = {};
       const levelDecls = {}; // what each opened state sets, and its parts with no mark but one an inner level takes
       for (let i = 0; i < nActs; i++) {
         // A level inside an opened menu (menu-levels.mjs) is drawn with what it opens inside open, and told from that.
@@ -1003,11 +1005,11 @@ async function layoutCss(base, stage, layout, report) {
         }
         if (levelDecls[i]) levelDecls[i].dd = JSON.parse(JSON.stringify(dd));
         if (Object.keys(ch).length) {
-          const r0 = stateRules.length; if (actLog) actLog.n = over.length ? null : i; addState(`act-${i}`, dd, asked, '', over.length ? levelSel(over.length) : stateSel0);
+          const r0 = stateRules.length; if (actLog) actLog.n = over.length ? null : i; if (levLog) levLog.lv = over.length ? { act: i, over: over.join(), deep: over.length } : null; addState(`act-${i}`, dd, asked, '', over.length ? levelSel(over.length) : stateSel0);
           // A state our stylesheet can't draw is left out of the Preserve (the click or hover then does nothing, as
           // without the recorder) rather than shown half drawn.
-          if (report.states[`act-${i}`].orphans) { stateRules.length = r0; dropActs.add(i); if (actLog) while (actLog.length && actLog[actLog.length - 1].at >= r0) actLog.pop(); }
-          else { if (!over.length) actCh[i] = asked; rules += report.states[`act-${i}`].rules; shown++; }
+          if (report.states[`act-${i}`].orphans) { stateRules.length = r0; dropActs.add(i); for (const l of [actLog, levLog]) if (l) while (l.length && l[l.length - 1].at >= r0) l.pop(); }
+          else { if (!over.length) actCh[i] = asked; else levCh[i] = { ch: asked, over: over.join() }; rules += report.states[`act-${i}`].rules; shown++; }
           delete report.states[`act-${i}`];
         }
         await page.evaluate((i) => window.__pvAct(i, 0), i); await revert(ch);
@@ -1018,10 +1020,10 @@ async function layoutCss(base, stage, layout, report) {
       // bar's place was keyed on that and the menu opened 30 px off (Shopify, 2026-12-27). Where another state sets the
       // same mark and the part looks different in it, the rule is keyed on a mark further up that the other does not
       // set, if there is one. Other platforms. PRESERVE_OFF=actsOwnMark
-      if (actLog) {
-        const names = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
-        const covers = (o, m) => !!o && Object.entries(m).every(([a, [ov, nv]]) => { if (!o[a]) return false; if (a !== 'class') return o[a][1] === nv;
+      const names = (v) => new Set((v || '').split(/\s+/).filter(Boolean));
+      const covers = (o, m) => !!o && Object.entries(m).every(([a, [ov, nv]]) => { if (!o[a]) return false; if (a !== 'class') return o[a][1] === nv;
           const was = names(ov), now = names(nv), there = names(o[a][1]); return [...now].every((x) => was.has(x) || there.has(x)) && [...was].every((x) => now.has(x) || !there.has(x)); });
+      if (actLog) {
         const look = new Map(actLog.map((e) => [`${e.act}|${e.i}|${e.ps}`, e.text])), all = Object.keys(actCh); let n = 0;
         for (const e of actLog) {
           const mine = actCh[e.act], rivals = all.filter((j) => +j !== e.act && covers(actCh[j][e.mark], mine[e.mark]) && look.get(`${j}|${e.i}|${e.ps}`) !== e.text); if (!rivals.length) continue;
@@ -1034,6 +1036,24 @@ async function layoutCss(base, stage, layout, report) {
           if (sel) { stateRules[e.at] = `${sel}${e.ps}{${e.text}}`; n++; }
         }
         if (n) report.actsOwnMark = n; actLog = null;
+      }
+      // The same between the rows of one menu. Kidznbaby's list says that one of its rows is open ("ul-toggle") and the
+      // row says that it is the one ("mtoggle"): "the other rows are hidden", keyed on the list alone, hid the open one
+      // too, and every row opened an empty level (Shopify working set, 2026-12-29). The rule then also asks for a mark
+      // the other rows do not set, wherever it stands. PRESERVE_OFF=levelsOwnMark
+      if (levLog) {
+        const look = new Map(levLog.map((e) => [`${e.act}|${e.i}|${e.ps}`, e.text])), all = Object.keys(levCh); let n = 0; levLog.lv = null;
+        for (const e of levLog) {
+          const mine = levCh[e.act]?.ch; if (!mine?.[e.mark]) continue;
+          const rivals = all.filter((j) => +j !== e.act && levCh[j].over === e.over && covers(levCh[j].ch[e.mark], mine[e.mark]) && look.get(`${j}|${e.i}|${e.ps}`) !== e.text); if (!rivals.length) continue;
+          const t = T.get(+e.i); let best = null;
+          for (const x in mine) { const tx = T.get(+x); if (!tx || rivals.some((j) => covers(levCh[j].ch[x], mine[x]))) continue;
+            const ups = new Set(tx.up), k = t.up.findIndex((a) => ups.has(a)); if (k >= 0 && (!best || k < best.k)) best = { k, x: +x }; }
+          if (!best) continue;
+          const a = t.up[best.k], own = levelSel(e.deep)(best.x, mine[best.x]), tail = a === +e.i ? '' : ` .u${e.i}`;
+          stateRules[e.at] = `${a === best.x ? own : `.u${a}:has(${own})`}${tail}${e.ps}{${e.text}}`; unique.add(a); unique.add(best.x); n++;
+        }
+        if (n) report.levelsOwnMark = n; levLog = null;
       }
       report.states.acts = { states: nActs, shown, rules, dropped: dropActs.size };
     }

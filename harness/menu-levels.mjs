@@ -285,9 +285,12 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
           if (await press(q.row) && wentBack(await showing(), at0, more)) u = { again: true };
           else {
             if (!same(await showing(), at1)) { await shut(); menu = await open(); if (!menu || !(await reach()) || !(await press(q.row))) { found.push({ ...q, i, ch: r.ch, u: {} }); break; } await keep(); }
-            const [says, back] = await page.evaluate((more) => { const L = window.__pvLv, l = more.map((k) => [k, L.els.get(k)]).filter(([, e]) => e.localName !== 'a' || !e.getAttribute('href') || /^#/.test(e.getAttribute('href')));
+            // (A link to this very page counts: Kidznbaby's way back is <a href="./" class="toggle-back">. Taken for one more level
+            // instead, it left every row without a way back; Shopify working set, 2026-12-29. PRESERVE_OFF=levelsBackLink)
+            const [says, back] = await page.evaluate(([more, off]) => { const L = window.__pvLv, here = (e) => { try { const u = new URL(e.getAttribute('href'), location.href); return !off && u.origin + u.pathname === location.origin + location.pathname; } catch { return false; } };
+              const l = more.map((k) => [k, L.els.get(k)]).filter(([, e]) => e.localName !== 'a' || !e.getAttribute('href') || /^#/.test(e.getAttribute('href')) || here(e));
               const says = l.filter(([, e]) => /back|return|previous|prev\b|‹|←|zurück|retour|tilbage|terug|indietro|volver|voltar|戻|返回|뒤로|назад/i.test([e.innerText, e.getAttribute('aria-label'), e.getAttribute('class')].join(' ')));
-              return [says.map((x) => x[0]), [...says, ...l.filter((x) => !says.includes(x)).sort((x, y) => x[1].getBoundingClientRect().top - y[1].getBoundingClientRect().top)].slice(0, 3).map((x) => x[0])]; }, more);
+              return [says.map((x) => x[0]), [...says, ...l.filter((x) => !says.includes(x)).sort((x, y) => x[1].getBoundingClientRect().top - y[1].getBoundingClientRect().top)].slice(0, 3).map((x) => x[0])]; }, [more, ruleOff('levelsBackLink')]);
             for (const b of back) if (await press(b)) { { let at2 = await showing(); if (!wentBack(at2, at0, more) && !same(at2, at1)) { await sleep(1000); at2 = await showing(); } if (wentBack(at2, at0, more)) { u = { by: [b] }; break; } if (!same(at2, at1)) break; } }
             if (!u && says.length) u = { by: says.slice(0, 1) }; // it says it leads back
           }

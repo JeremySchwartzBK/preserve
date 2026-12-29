@@ -556,6 +556,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
   if (ruleOff('pickersOpen')) await page.evaluate(() => { window.__pvNoPickers = 1; }).catch(() => {});
+  if (ruleOff('pressSealedNot')) await page.evaluate(() => { window.__pvPressSealed = 1; }).catch(() => {});
   const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds, noAddr, thin, menuLinks, menusAll, rows, ownMenu]) => {
     const L = window.__pvL; if (!L) return [];
     // (A real button can be drawn thinner than a finger, its tap area widened by the theme's styles: Mackage's phone menu
@@ -593,6 +594,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       // Every platform but Squarespace: the limit is applied after the list is sorted (below), not while collecting. A
       // page with dozens of wish-list buttons filled the list before the header's own menu button was looked at, and
       // Goondiwindi Cotton's phone menu was never tried (Shopify measuring batch e, 2026-12-10).
+      // (Nor a part inside a sealed widget, which no press of ours finds again by its number: a strip of fourteen videos
+      // with its own buttons filled the list on Guests on Earth's page, the header's menu button was never looked at, and
+      // 29 of the 36 tries found nothing there; Shopify working set, 2026-12-29. PRESERVE_OFF=pressSealedNot)
+      if (shop && !window.__pvPressSealed && e.getRootNode() !== document) return;
       if (seen[k].has(e) || list.length >= (shop ? maxCand * 8 : maxCand + (why === 'own-menu' ? 2 : 0)) || !e.isConnected || e === document.body || e === document.documentElement) return;
       // (A script-only link is pressed wherever it sits and however it is drawn: one stretched, see-through, over a
       // whole card of a row that slides is the card's press, not a control of the row.)

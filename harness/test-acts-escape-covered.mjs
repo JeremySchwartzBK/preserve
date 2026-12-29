@@ -68,6 +68,15 @@ try {
     const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(300); await recordInteractions(p, 'desktop'); await c.close(); return n;
   };
   assert.equal(await cart(), 0, 'nothing goes into the cart'); assert.ok(await cart('cartStays') > 0, 'switched off, it did');
+  // A sealed widget with hundreds of buttons of its own, ahead of the menu button in the page: they are not tried, the
+  // menu button is (Guests on Earth's strip of videos).
+  const SEALED = `<!doctype html><html><body style="margin:0"><video-strip id="w"></video-strip><button id="m" style="margin:20px;padding:20px">Menu</button><div id="p" style="display:none;height:300px;background:#cde"><a href="/a">Shop all</a></div><div style="height:900px"></div>
+<script>var r=document.getElementById('w').attachShadow({mode:'open'});for(var i=0;i<300;i++){var b=document.createElement('button');b.className='k'+i;b.textContent='v'+i;b.style.cssText='width:40px;height:20px';b.addEventListener('click',function(){});r.append(b)}
+document.getElementById('m').addEventListener('click',function(){var p=document.getElementById('p');p.style.display=p.style.display==='none'?'block':'none'});
+//# sourceURL=https://theme.example/x.js
+</script></body></html>`;
+  assert.equal((await left('', SEALED))[0], true, 'the menu button is tried');
+  assert.equal((await left('pressSealedNot', SEALED))[0], false, 'switched off, the widget takes every place');
   delete process.env.PRESERVE_OFF;
   console.log('acts escape covered: ok');
 } finally { await browser.close(); }

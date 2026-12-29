@@ -123,6 +123,30 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
     const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://late.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://late.test/');
     const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; if (process.env.PV_SAY) console.log(off, JSON.stringify(out)); assert.equal(out.kept, kept, off + JSON.stringify(out)); await p.context().close();
   }
+  // A list that says one of its rows is open, a row that says it is the one, and a way back that is a link to this very
+  // page (Kidznbaby): the copy hid the open row with the others, and no row had a way back.
+  for (const off of ['', 'levelsOwnMark', 'levelsBackLink']) {
+    const row = (n, a, b) => `<li><a href="/${n}">${n}</a><a class="t toggle" href="./">+</a><ul><li><a class="t toggle toggle-back back" href="./">Return</a></li><li><a href="/${a}">${a}</a></li><li><a href="/${b}">${b}</a></li></ul></li>`;
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}ul{list-style:none;margin:0;padding:0}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}#top>li{position:relative}#top>li>.toggle{position:absolute;right:0;top:0;width:50px}li>ul{display:none}#top.one>li:not(.me){display:none}#top.one>li.me>a{display:none}#top.one>li.me>ul{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><ul id="top">${row('Prams', 'Round', 'Square')}${row('Seats', 'Front', 'Rear')}${row('Cots', 'Oak', 'Pine')}<li><a href="/n">News</a></li></ul></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');const top_=document.querySelector('#top');top_.querySelectorAll('.t').forEach((a)=>a.onclick=(e)=>{e.preventDefault();const li=a.closest('#top>li');top_.classList.toggle('one',!a.matches('.back'));li.classList.toggle('me',!a.matches('.back'))})</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://own.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://own.test/');
+    const out = await recordMenuLevels(p); assert.equal(out.kept, 3, off + JSON.stringify(out));
+    const back = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1).filter((d) => d.u.by).length); assert.equal(back, off === 'levelsBackLink' ? 0 : 3, off + ' ways back');
+    if (off !== 'levelsBackLink') {
+      await p.evaluate(() => document.querySelectorAll('script:not([type])').forEach((s) => s.remove()));
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')); fs.mkdirSync(path.join(dir, 'a')); const html = (await p.content()).replace('</body>', `${ACT_SCRIPT}</body>`); for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `${l}.html`), html);
+      const r = await ownCss(dir); for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
+      const q = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await q.goto('file://' + path.join(dir, 'mobile.html'));
+      const seen = () => q.evaluate(() => [...document.querySelectorAll('#box a')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 4 && document.elementFromPoint(r.left + 9, r.top + 9) === e; }).map((e) => e.innerText).join(' '));
+      const tap = async (t) => { await q.locator('button,a', { hasText: t }).filter({ visible: true }).first().tap(); await q.waitForTimeout(150); return seen(); };
+      assert.equal(await tap('='), 'Prams + Seats + Cots + News'); await q.touchscreen.tap(370, 60 + 44 + 20); await q.waitForTimeout(150);
+      if (off) assert.notEqual(await seen(), 'Return Front Rear', 'with the rule off the open row is hidden'); else { assert.equal(await seen(), 'Return Front Rear', 'the pressed row shows what it holds'); assert.equal(await tap('Return'), 'Prams + Seats + Cots + News', 'and leads back'); await q.touchscreen.tap(370, 60 + 88 + 20); await q.waitForTimeout(150); assert.equal(await seen(), 'Return Oak Pine'); }
+    }
+    delete process.env.PRESERVE_OFF; await p.context().close();
+  }
   // A menu whose list the site made once and brings out again at each press (Primitive Skate): the page keeps that very
   // list, hidden by our recording of the first press, and it is looked at without our hiding.
   for (const off of ['', 'levelsUnhide']) {
