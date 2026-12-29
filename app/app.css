@@ -273,6 +273,10 @@ ul.sub.points{padding-left:1.2em;margin:4px 0 0}ul.sub.points li{margin:4px 0}
 .ptabs button.on{background:#fff;color:var(--ink);font-weight:600;padding-bottom:8px}
 .ptabs button.out{text-decoration:line-through;text-decoration-color:var(--sub)}
 .ptabs button.out small{text-decoration:none;display:inline-block;margin-left:4px;font-size:.72rem}
+.ptabs button.wait{cursor:default;font-style:italic}
+.ptabs button.wait small{font-size:.72rem;margin-left:4px}
+.ptabs button.addpg{background:transparent;border-style:dashed;color:var(--ink)}
+.picker .pg.taken{color:var(--sub)}
 .ptabs .count{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:var(--attn);color:#fff;font-size:.7rem;font-weight:700;line-height:18px;text-align:center;margin-left:4px}
 .ptabs:not([hidden]) + .frame.desktop{height:calc(100vh - 256px)}
 .ptabs:not([hidden]) + .frame.mobile{height:min(844px,calc(100vh - 256px))}

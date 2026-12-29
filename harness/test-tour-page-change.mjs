@@ -52,6 +52,7 @@ for (const [name, opts] of [['desktop', { viewport: { width: 1280, height: 800 }
     assert.equal(await p.getByRole('button', { name: 'Start tour' }).count(), 1, 'desktop: just Start tour');
     await p.keyboard.press('ArrowRight');
     await p.waitForSelector('.pt-card.pt-stop');
+    await p.waitForFunction(() => window.__seen.at(-1) !== 'pill', null, { timeout: 2000 }).catch(() => {}); // the frame watcher records on the next frame
     assert.match((await states(p)).at(-1), /card:One/, 'desktop: the right arrow on the Tour tab opens the first stop');
     await p.keyboard.press('ArrowRight'); await p.waitForTimeout(400);
   } else {

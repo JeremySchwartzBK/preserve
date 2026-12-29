@@ -725,7 +725,7 @@ async function main() {
     verdictOf.log = logKey;
     if (!made.length) {
       await sql(`delete from copy_page where copy_id = ${lit(j.copy_id)} and waiting;
-        update copy_job set state = 'failed', step = null, finished_at = now(), version = null, verdict = ${lit(JSON.stringify(verdictOf))}::jsonb, error = ${lit('We couldn’t add those pages.')}, internal_error = ${lit(JSON.stringify(dropped).slice(0, 1000))} where id = ${lit(j.id)};`);
+        update copy_job set state = 'failed', step = null, finished_at = now(), version = null, pages_left_out = ${lit('{' + dropped.map((d) => d.path).join(',') + '}')}::text[], verdict = ${lit(JSON.stringify(verdictOf))}::jsonb, error = ${lit('We couldn’t add those pages.')}, internal_error = ${lit(JSON.stringify(dropped).slice(0, 1000))} where id = ${lit(j.id)};`);
       log('pages job: none made', j.copy_id);
       return;
     }
@@ -754,7 +754,7 @@ async function main() {
     const unit = (n) => Math.min(1, Math.max(0, +n || 0));
     await sql(`insert into copy_version (copy_id, version, job_id, verdict, findings, notes, file_count, bytes, pages, pipeline_version, storage_format, fonts)
         values (${lit(j.copy_id)}, ${next}, ${lit(j.id)}, ${lit(result)}, ${lit(JSON.stringify(findings))}::jsonb, ${lit(JSON.stringify(notes))}::jsonb, ${up.files}, ${up.bytes}, ${lit(JSON.stringify(pages))}::jsonb, ${lit(PIPELINE)}, 2, ${lit(JSON.stringify(fonts))}::jsonb);
-      update copy_job set state = 'ready', step = null, finished_at = now(), version = ${next}, verdict = ${lit(JSON.stringify(verdictOf))}::jsonb where id = ${lit(j.id)};
+      update copy_job set state = 'ready', step = null, finished_at = now(), version = ${next}, pages_left_out = ${lit('{' + dropped.map((d) => d.path).join(',') + '}')}::text[], verdict = ${lit(JSON.stringify(verdictOf))}::jsonb where id = ${lit(j.id)};
       update copy set updated_at = now() where id = ${lit(j.copy_id)};
       ${made.map((pg) => `update copy_page set waiting = false, title = coalesce(title, ${lit(titleOf(pg.dir))}) where copy_id = ${lit(j.copy_id)} and page_id = ${lit(pg.page_id)};`).join('\n')}
       ${dropped.map((pg) => `delete from copy_page where copy_id = ${lit(j.copy_id)} and page_id = ${lit(pg.page_id)} and waiting;`).join('\n')}
