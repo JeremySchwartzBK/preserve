@@ -548,7 +548,16 @@ export async function movesByItself(browser, url, profileName, keys, { ms = 3000
 // the provider may or may not play in our browser, so whether it moves says nothing about the copy. Left out of the
 // parts watched for moving by themselves, as galleries are (Minnie Bird's franchise film, 2026-12-21).
 const FILM_SEL = '[data-pv-embed], [data-pv-bgvideo], iframe[src*="player.vimeo.com/video/"], iframe[src*="youtube.com/embed/"], iframe[src*="youtube-nocookie.com/embed/"]';
-export async function probeMotion(browser, url, profileName, { isCopy = false, focus = [] } = {}) {
+// The screens of the page a confirming look needs, from the places a first look found something: each place's row
+// with the one above and below it (an entrance counts in the next cell over), turned into screens of MOTION_ROWS rows.
+// Places are "cell:<row>:<col>" or "in:<row>:<col>".
+export function screensOf(keys, rows = MOTION_ROWS) {
+  const out = new Set();
+  for (const k of keys) { const m = /:(\d+):\d+$/.exec(String(k)); if (!m) continue; const r = +m[1]; for (const q of [r - 1, r, r + 1]) if (q >= 0) out.add(Math.floor(q / rows)); }
+  return [...out].sort((x, y) => x - y);
+}
+
+export async function probeMotion(browser, url, profileName, { isCopy = false, focus = [], screens = null } = {}) {
   // The copy's page rules forbid it from fetching (connect-src 'none'); set aside so the animated-picture step below can
   // read the copy's own pictures.
   const ctx = await browser.newContext({ ...PROFILES[profileName].context, ignoreHTTPSErrors: true, bypassCSP: isCopy });
@@ -856,7 +865,16 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) { e.style.visibility = e.dataset.pvHid === '-' ? '' : e.dataset.pvHid; delete e.dataset.pvHid; } });
     };
     const entrances = {}; let ahead = new Map();
+    const only = Array.isArray(screens) ? new Set(screens) : null;
     for (let i = 0; i < MOTION_SCREENS && i * vh < h; i++) {
+      // A confirming look goes over only the screens it was asked about, each with the two before it so that a part's
+      // first look is taken as it was on the full look: a tall part's entrance starts as its top comes in, a screen or
+      // more above the row its middle is counted in (Joby's phone: with one screen before, its lost entrance at 10,800
+      // px went unseen on the live page too). The first screen always.
+      // A screen passed over is still scrolled through, at a visitor's pace but without the looks and waits: jumped over,
+      // what loads or starts as it is scrolled past had not yet come on the screens that were looked at, and Joby's
+      // phone parts there read as blank on the live page too, which dropped two real findings (2026-12-29).
+      if (only && i && !only.has(i) && !only.has(i + 1) && !only.has(i + 2)) { const from = await page.evaluate(() => scrollY); for (let k = 1; k <= 4; k++) { await page.mouse.wheel(0, Math.round((i * vh - from) / 4)); await sleep(70); } await sleep(250); continue; }
       // Long enough for entrance animations to finish: only motion that keeps going counts.
       // Scrolled the way a visitor does, with the wheel, a quarter of a screen at a time: some sites bring parts in only
       // on wheel scrolling, and jumping straight there showed them (BetterPet Pro's text by the wavy line, 2026-12-12).

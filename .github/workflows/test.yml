@@ -112,6 +112,9 @@ jobs:
       - name: Refinements never repeat a fix
         working-directory: harness
         run: node test-fixes.mjs
+      - name: The motion check confirms only the screens it found something on
+        working-directory: harness
+        run: node test-check-screens-of.mjs
       - name: Widgets saved as real content
         working-directory: harness
         run: node test-frames.mjs
