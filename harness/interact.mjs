@@ -610,6 +610,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
   if (ruleOff('pickersOpen')) await page.evaluate(() => { window.__pvNoPickers = 1; }).catch(() => {});
   if (ruleOff('pressSealedNot')) await page.evaluate(() => { window.__pvPressSealed = 1; }).catch(() => {});
+  if (SHOP && !ruleOff('popovers')) await page.evaluate(() => { window.__pvPopPress = 1; }).catch(() => {});
   const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds, noAddr, thin, menuLinks, menusAll, rows, ownMenu, noFoldSet]) => {
     const L = window.__pvL; if (!L) return [];
     // (A real button can be drawn thinner than a finger, its tap area widened by the theme's styles: Mackage's phone menu
@@ -736,6 +737,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // passed the check (Shopify, 2026-12-27). Eight at most, one of each kind. Other platforms. PRESERVE_OFF=addresslessLinks
     if (L.deleg.c && noAddr) { const got = new Set(); for (const e of document.querySelectorAll('a:not([href])')) { if (got.size >= 8) break; const r = e.getBoundingClientRect(), c = getComputedStyle(e); if (r.width < 8 || r.height < 8 || r.right <= 0 || r.left >= innerWidth || c.visibility === 'hidden' || c.cursor !== 'pointer') continue; const k = (e.textContent || '').trim().slice(0, 40) + '|' + e.className + '|' + Object.values(e.dataset).join(); if (got.has(k)) continue; const was = list.length; add(e, 'c', 'page-listener'); if (list.length > was) got.add(k); } }
     if (shop) for (const [e, r] of L.reg) if (r.c && e !== document.body && e !== document.documentElement && holder(e)) for (const x of e.querySelectorAll('button:not([type=submit]),[role=button],[aria-expanded],[aria-controls],summary')) add(x, 'c', 'page-listener');
+    // And a button that opens its panel by naming it, with no script on it at all (popovertarget; see popovers below).
+    if (shop && window.__pvPopPress) for (const e of document.querySelectorAll('button[popovertarget],button[commandfor]')) add(e, 'c', 'listener');
     // And headings with a closed part right under them, where the box around them or the page listens for presses: a
     // footer's columns folded shut on a phone, each heading holding a link for a browser without script. The footer was
     // pressed once in its middle and its headings did nothing in the copy (Studio Swaai, Shopify, 2026-12-27). A few of
@@ -1319,6 +1322,18 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     const note = (d) => { d.__pvModal = d.__pvModal || {}; setTimeout(() => { try { if (!d.matches(':modal')) return; const c = getComputedStyle(d, '::backdrop'); const o = +c.opacity; if (c.display !== 'none') d.__pvModal = { b: c.backgroundColor, ...(o < 1 ? { o } : {}), ...(c.backdropFilter && c.backdropFilter !== 'none' ? { f: c.backdropFilter } : {}) }; } catch {} }, 600); };
     const show = HTMLDialogElement.prototype.showModal; HTMLDialogElement.prototype.showModal = function () { const r = show.apply(this, arguments); note(this); return r; };
     document.addEventListener('toggle', (e) => { const d = e.target; try { if (d && d.tagName === 'DIALOG' && d.matches(':modal') && !d.__pvModal) note(d); } catch {} }, true);
+  }).catch(() => {});
+  // A panel the site opens with the browser's own popover is shown by the browser too, with no class, style or attribute
+  // on it that changes: the press was kept with nothing of the panel in it, and the phone menu, the cart and the
+  // language list of a whole theme opened nothing in the copy (Kerimé Ataker, Dos Foxes, 2026-12-30). While the browser
+  // has one open it carries a mark ("preserve-pop"), which the recorder sees come and go like any other, and the dimmer
+  // behind it is noted for the stand-in ("data-pv-pop"). Other platforms. PRESERVE_OFF=popovers
+  if (SHOP && !ruleOff('popovers')) await page.evaluate(() => {
+    if (window.__pvPopOn || !HTMLElement.prototype.showPopover) return; window.__pvPopOn = 1;
+    const mark = (d) => { try { if (d.matches(':popover-open')) { if (!d.hasAttribute('preserve-pop')) d.setAttribute('preserve-pop', ''); } else if (d.hasAttribute('preserve-pop')) d.removeAttribute('preserve-pop'); } catch {} };
+    const dim = (d) => setTimeout(() => { try { if (!d.matches(':popover-open')) return; const c = getComputedStyle(d, '::backdrop'), o = +c.opacity, clear = /^(transparent|rgba\(0, 0, 0, 0\))$/.test(c.backgroundColor) && (!c.backdropFilter || c.backdropFilter === 'none'); d.__pvPop = c.display === 'none' || clear ? {} : { b: c.backgroundColor, ...(o < 1 ? { o } : {}), ...(c.backdropFilter && c.backdropFilter !== 'none' ? { f: c.backdropFilter } : {}) }; if (d.getAttribute('popover') === 'manual') d.__pvPop.m = 1; } catch {} }, 600);
+    const on = (e) => { const d = e.target; if (!d || !d.hasAttribute || !d.hasAttribute('popover') || d.closest('[data-preserve-promo]')) return; queueMicrotask(() => mark(d)); if (e.newState === 'open') dim(d); };
+    for (const n of ['beforetoggle', 'toggle']) document.addEventListener(n, on, true);
   }).catch(() => {});
   const ownWindow = async (i) => {
     if (!ownWin || ownTries >= 8) return false;
@@ -2140,6 +2155,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return null;
         const ch = window.__pvLast.ch.map(([e, d]) => [id(e), d]);
         for (const [e, d] of window.__pvLast.ch) if (e.tagName === 'DIALOG' && e.__pvModal && d.open && d.open[1] != null) e.setAttribute('data-pv-modal', JSON.stringify(e.__pvModal));
+        for (const [e, d] of window.__pvLast.ch) if (d['preserve-pop'] && d['preserve-pop'][1] != null) e.setAttribute('data-pv-pop', JSON.stringify(e.__pvPop || {}));
         // The icon a press traded inside its control (see stop): the one showing now, while closed, is hidden while open.
         for (const [tag, p] of window.__pvLast.swap || []) if (p.isConnected) for (const x of p.children) if (x.tagName === tag && !window.__pvLast.fresh.includes(x)) { const s0 = x.getAttribute('style'); ch.push([id(x), { style: [s0, (s0 ? s0.replace(/;?\s*$/, '; ') : '') + 'display: none !important'] }]); }
         const tags = Object.fromEntries(window.__pvLast.ch.map(([e]) => [e.getAttribute('data-pv-at'), e.tagName.toLowerCase()]));

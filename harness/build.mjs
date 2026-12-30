@@ -2226,6 +2226,19 @@ function shutBy(e){D.forEach(function(d,i){if(on[i]&&d.ch)for(var id in d.ch)if(
 var s=document.createElement('style');s.textContent=css;document.head.appendChild(s);
 document.addEventListener('close',function(ev){if(ev.target&&ev.target.tagName==='DIALOG'&&!ev.target.open)shutBy(ev.target)},true);
 document.addEventListener('click',function(ev){var e=ev.target;if(!e||e.tagName!=='DIALOG'||!e.hasAttribute('data-pv-modal')||!e.open)return;var r=e.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)shutBy(e)},true)})();
+// A panel the live page opens with the browser's own popover (interact.mjs popovers): opened the same way, over the page.
+// It is ours to shut (its own "auto" would shut it as the finger lifts, and the tap would open it again): on Escape, on a
+// press beside it, and when a close button of the page's own shuts it.
+function pop(e,v){try{if(v){if(!e.matches(':popover-open'))e.showPopover()}else if(e.matches(':popover-open'))e.hidePopover()}catch(x){}}
+function popState(e){var r=-1;D.forEach(function(d,i){if(r<0&&on[i]&&d.ch)for(var id in d.ch)if(d.ch[id].a&&d.ch[id].a['preserve-pop']&&d.ch[id].a['preserve-pop'][1]!=null&&at(id)===e)r=i});return r}
+(function(){var M=document.querySelectorAll('[data-pv-pop]');if(!M.length)return;var css='';[].forEach.call(M,function(e){var b={};try{b=JSON.parse(e.getAttribute('data-pv-pop'))||{}}catch(x){}e.__pvPopM=b.m;e.setAttribute('popover','manual');
+if(b.b)css+='[data-pv-at="'+e.getAttribute('data-pv-at')+'"]::backdrop{background:'+b.b+';opacity:'+(b.o==null?1:b.o)+';backdrop-filter:'+(b.f||'none')+'}'});
+var s=document.createElement('style');s.textContent=css;document.head.appendChild(s);
+D.forEach(function(d){for(var id in d.ch)if(d.ch[id].a&&d.ch[id].a['preserve-pop'])(d.t||[]).forEach(function(t){var e=at(t);if(e)['popovertarget','commandfor'].forEach(function(n){e.removeAttribute(n)})})});
+document.addEventListener('toggle',function(ev){var e=ev.target,i;if(e&&e.hasAttribute&&e.hasAttribute('data-pv-pop')&&ev.newState==='closed'&&(i=popState(e))>=0&&!e.matches(':popover-open'))set(i,0,1)},true);
+function shut(e){var i=popState(e);if(i>=0)set(i,0,1)}
+document.addEventListener('keydown',function(ev){if(ev.key==='Escape')[].forEach.call(M,function(e){if(!e.__pvPopM)shut(e)})},true);
+document.addEventListener('click',function(ev){var P=ev.composedPath?ev.composedPath():[ev.target];if([].some.call(M,function(e){return P.indexOf(e)>=0&&popState(e)>=0}))return;[].forEach.call(M,function(e){if(e.__pvPopM)return;var i=popState(e);if(i<0||(D[i].t||[]).some(function(t){return P.indexOf(at(t))>=0}))return;shut(e)})},true)})();
 var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function camel(k){return k.indexOf('--')===0?k:k.replace(/^-/,'').replace(/-([a-z])/g,function(_,c){return c.toUpperCase()})}
 // A style change the live page made frame by frame (interact.mjs movement) plays through the same frames.
@@ -2246,7 +2259,7 @@ else if(m){m.a.forEach(function(x){e.classList.remove(x)});m.r.forEach(function(
 if(c.s)for(var k in c.s){var w=c.s[k][v?1:0],fb=v&&c.f&&c.f[k]&&at(c.f[k]);if(fb){var fy=fb.getBoundingClientRect();if(fy.height)w=Math.round(fy.bottom*100)/100+'px'}if(w==null)e.style.removeProperty(k);else{var im=/!\\s*important\\s*$/i.test(w);e.style.setProperty(k,w.replace(/!\\s*important\\s*$/i,'').trim(),im?'important':'')}}
 if(c.w){var q=c.w[v?1:0];if(q!=null&&e.textContent!==q&&!e.childElementCount)e.textContent=q}
 if(c.m&&first)glide(e,c.m[v?1:0]);
-if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(n==='open'&&e.showModal&&e.hasAttribute('data-pv-modal')){modal(e,y!=null);continue}if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}
+if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(n==='open'&&e.showModal&&e.hasAttribute('data-pv-modal')){modal(e,y!=null);continue}if(n==='preserve-pop'){pop(e,y!=null);continue}if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}
 if(c.x)try{e.scrollTo({left:c.xf?c.xf[v?1:0]*(e.scrollWidth-e.clientWidth):c.x[v?2:0],top:c.x[v?3:1],behavior:first&&!calm&&!window.__pvStill?'smooth':'instant'})}catch(x){}}
 // A film the press started live in the window it opened (data-pv-fplay, interact.mjs) starts once that window
 // shows, from its beginning, and stops when the window closes.
