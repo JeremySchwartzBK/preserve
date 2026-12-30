@@ -34,6 +34,13 @@ try {
   // A copy that keeps no code of the site's shows the saved text as it is.
   $ = cheerio.load(saved.replace(/<script>[\s\S]*?<\/script>/g, ''));
   assert.equal(countedNumbers($), 0); assert.equal($('.count').first().text(), '8.000'); assert.equal($('[data-pv-num0],[data-pv-num]').length, 0);
+  // A number none of the kept scripts names stands at its saved text from the start (Ivankyo's tree counter, 2026-12-30);
+  // the ones they do name are still counted. PRESERVE_OFF=numbersNamed
+  for (const off of ['', 'numbersNamed']) {
+    process.env.PRESERVE_PLATFORM = 'shopify'; if (off) process.env.PRESERVE_OFF = off;
+    $ = cheerio.load(saved.replace(/<script>document\.querySelector\('\.year'\)[^<]*<\/script>/, '')); countedNumbers($); delete process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_OFF;
+    assert.deepEqual([$('.year').text(), $('.count').first().text()], [off ? '2024' : '2026', '8000'], off);
+  }
   console.log('counted numbers: ok');
 } finally { await b.close(); }
 process.exit(0);

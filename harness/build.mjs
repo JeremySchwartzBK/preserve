@@ -2781,10 +2781,17 @@ export function countedNumbers($) {
   $('[data-pv-scr-n]').removeAttr('data-pv-num0');
   const marked = $('[data-pv-num0]'); if (!marked.length) return 0;
   const runs = $('script').toArray().some((el) => !/^preserve-/.test($(el).attr('id') || '') && /^(|module|text\/javascript|application\/javascript)$/.test(($(el).attr('type') || '').trim().toLowerCase()));
+  // Set back only for code that can write it: where every script kept is a small one written in the page itself, and none
+  // of them names the number's box or what holds it, nothing will count it. Ivankyo's "8,654 trees funded", which an
+  // add-on fetches, read "0" in the copy until it had been in view four seconds, beside five kept scripts about the menu
+  // and the back-to-top button (Shopify held-back stores, 2026-12-30). Other platforms. PRESERVE_OFF=numbersNamed
+  const kept = $('script').toArray().filter((el) => !/^preserve-/.test($(el).attr('id') || ''));
+  const code = otherPlatform() && !ruleOff('numbersNamed') && !kept.some((el) => $(el).attr('src')) ? kept.map((el) => $(el).text()).filter((t) => /textContent|innerText|innerHTML|nodeValue|\.(text|html)\(/.test(t)).join('\n') : null;
+  const named = (e) => { if (code == null) return true; let x = e; for (let k = 0; k < 3 && x.length && !x.is('body'); k++, x = x.parent()) { const a = x[0].attribs || {}; if ([a.id, ...(a.class || '').split(/\s+/), ...(k ? [] : Object.keys(a).filter((q) => /^data-(?!pv-)/.test(q)))].some((w) => w && w.length > 2 && code.includes(w))) return true; } return false; };
   const dg = (t) => t.replace(/\D/g, ''); let n = 0;
   marked.each((_, el) => {
     const e = $(el), t0 = e.attr('data-pv-num0'), end = e.text().trim(); e.removeAttr('data-pv-num0');
-    if (!runs) return;
+    if (!runs || !named(e)) return;
     // Written into the innermost box where the number sits in a chain of single boxes, so those keep their looks.
     let at = e; while (at.children().length === 1 && at.text().trim() === at.children().first().text().trim()) at = at.children().first();
     if (at.children().length) return;
