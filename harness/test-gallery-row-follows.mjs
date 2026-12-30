@@ -63,6 +63,12 @@ try {
     near(await see(), [[1, 0], [2, third], [3, 2 * third]], 'the arrow goes on from there');
     await drag(w / 2, -30); await p.mouse.up(); await p.waitForTimeout(700);
     near(await see(), [[1, 0], [2, third], [3, 2 * third]], 'a small pull springs back');
+    // A quick drag over a slide and a quarter carries on to the second one, as such rows do live; let go at rest it goes back to one.
+    for (const [still, want] of [[0, 'Coffee 3'], [250, 'Coffee 2']]) {
+      const x = w / 2 + 300; await p.mouse.move(x, 150); await p.mouse.down(); for (let k = 1; k <= 8; k++) { await p.mouse.move(x - 1.25 * third * k / 8, 150); await p.waitForTimeout(8); } await p.waitForTimeout(still); await p.mouse.up(); await p.waitForTimeout(700);
+      assert.equal(await p.evaluate(() => document.querySelector('.is-selected h3').textContent), want, `${w} px, let go after ${still} ms`);
+      for (let k = want === 'Coffee 3' ? 2 : 1; k; k--) { await p.mouse.click(w / 2, 150); await p.click('.f-prev'); await p.waitForTimeout(700); }
+    }
     await p.close();
   }
   console.log('ok test-gallery-row-follows');

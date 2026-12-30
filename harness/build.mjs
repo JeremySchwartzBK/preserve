@@ -1034,20 +1034,23 @@ for(i=0;i<n;i++){var d=X[i][0]-X[(i+1)%n][0];go1.push(C?((d%C)+C)%C:d);if(C&&C-g
 md=go1.slice(0,cfg.fin||!C?n-1:n).filter(function(x){return x>1}).sort(function(x,y){return x-y});md=md.length?md[md.length>>1]:0;if(!C&&n>1)go1[n-1]=md;
 fm={W:W,at:was,ks:ks,X:now,w:ks.map(function(c){return c.offsetWidth}),C:C,go:go1,st:md};return md>1}
 function fput(dx){fx=dx;fw.style.transition='none';fw.style.translate=dx+'px 0';if(fm.C)fm.ks.forEach(function(c,j){var x=fm.X[j]+dx+fm.w[j],k=x<=0.5?Math.ceil((0.5-x)/fm.C):x>fm.C+0.5?-Math.ceil((x-fm.C-0.5)/fm.C):0,v=k?k*fm.C+'px 0':'';if(c.style.translate!==v){c.style.transition='none';c.style.translate=v}})}
+// (A row that can go several cards at once is also carried on by the speed it is let go at, as such rows are: a quick
+// drag over one card and a bit went two cards on Dos Foxes' live page and one in the copy; 2026-12-30. fv: px a millisecond.)
 function fgo(dx){var D=dx<0?1:-1,far=Math.abs(dx),t=0,b=cur,many=cfg.fol.land*fm.W/(cfg.fol.w||fm.W)>1.5*fm.st,k=0;
+if(many&&fv*dx>0&&far>40&&!window.__pvNoFling)far+=Math.min(0.45*fm.st,60*Math.abs(fv));
 if(far>40)while(k<n-1&&!(cfg.fin&&(D>0?b>=n-1:b<=0))){var q=fm.go[D>0?b:(b-1+n)%n];if(q>1&&t>0&&!(many&&far-t>q/2))break;if(!(q>=0)||q>fm.W*3)q=fm.st;t+=q;b=(b+D+n)%n;k++}
 var from=dx,to=-D*t,t0=0;fe=function(){cancelAnimationFrame(fr);fe=null;fw.style.translate='';fm.ks.forEach(function(c){c.style.translate=''});cur=b;draw(cur,false);pk(cur)};if(b!==cur)pk(b);if(reduce){fe();return}
 fr=requestAnimationFrame(function tick(z){t0=t0||z;var p=Math.min(1,(z-t0)/450),v=1-Math.pow(1-p,3);fput(from+(to-from)*v);if(p<1)fr=requestAnimationFrame(tick);else fe()})}
-var fon=false;
-g.addEventListener('pointerdown',function(e){if(e.button)return;if(fe)fe();fon=false;sx=e.clientX;sy=e.clientY;moved=false},true);
+var fon=false,fv=0,ft=[];
+g.addEventListener('pointerdown',function(e){if(e.button)return;if(fe)fe();fon=false;sx=e.clientX;sy=e.clientY;moved=false;ft=[];fv=0},true);
 g.addEventListener('pointermove',function(e){if(sx===null)return;var dx=e.clientX-sx;if(Math.abs(dx)>8)moved=true;if(!fw)return;
 if(!fon){if(Math.abs(dx)<=8||Math.abs(dx)<Math.abs(e.clientY-sy))return;if(!fmap()){fw=null;return}fon=true;try{g.setPointerCapture(e.pointerId)}catch(x){}}
-if(cfg.fin&&(dx<0?cur>=n-1:cur<=0))dx/=3;fput(dx)},true);
+if(cfg.fin&&(dx<0?cur>=n-1:cur<=0))dx/=3;ft.push([e.timeStamp,e.clientX]);if(ft.length>5)ft.shift();fput(dx)},true);
 // The click a drag ends with is swallowed (above), but a drag that ends over another element than it began on
 // brings no click at all, and the next real one was swallowed in its place: the first press of an arrow after a
 // drag did nothing (Lachenaie's reviews carousel, "next does nothing" in the check; Shopify round 3).
 g.addEventListener('pointerup',function(e){if(sx===null)return;var dx=e.clientX-sx,dy=e.clientY-sy;sx=null;setTimeout(function(){moved=false},30);
-if(fon){fon=false;fgo(fx);restart();return}
+if(fon){fon=false;var a=ft[0],z=ft[ft.length-1];fv=a&&z[0]>a[0]&&e.timeStamp-z[0]<60?(z[1]-a[1])/(z[0]-a[0]):0;ft=[];fgo(fx);restart();return}
 if(cfg.swipe!==0&&Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){slide(dx<0?1:-1);restart()}},true);
 g.addEventListener('pointercancel',function(){sx=null;if(fon){fon=false;fgo(0)}},true);
 g.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
