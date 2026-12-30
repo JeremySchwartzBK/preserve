@@ -170,13 +170,50 @@ export async function launch() {
   // every script on the page for a browser whose navigator.platform says x86_64 Linux, to look fast to speed tests:
   // Craft a Brew's page reached us with 103 scripts turned into text/lazyload, never run, and its phone menu did
   // nothing live or in the copy (Flash Speed app, measuring round e, 2026-12-10). The user agent is left as it is.
-  if (otherPlatform()) {
+  const inits = [...(otherPlatform() ? [VISITOR_PLATFORM_INIT] : []), ...(ruleOff('delayKept') ? [] : [DELAY_KEPT_INIT])];
+  if (inits.length) {
     const make = browser.newContext.bind(browser);
-    browser.newContext = async (o) => { const ctx = await make(o); await ctx.addInitScript(VISITOR_PLATFORM_INIT).catch(() => {}); return ctx; };
+    browser.newContext = async (o) => { const ctx = await make(o); for (const t of inits) await ctx.addInitScript(t).catch(() => {}); return ctx; };
     browser.newPage = async (o) => { const ctx = await browser.newContext(o); return ctx.newPage(); };
   }
   return browser;
 }
+// Chrome writes a rule out without its "0s" when a wait follows it: "transition: opacity 0s .5s" (stay as you are for
+// half a second, then go) reads back as "opacity 0.5s" (fade for half a second). Every step of ours that carries styles
+// over as Chrome writes them turned a wait into a fade: an older Squarespace template's slideshow, whose last photo
+// stays put under the arriving one, faded both and dipped to the background between photos (2026-12-30). The same words
+// are how menus and drop-downs are commonly kept in view until they have faded. Rules and style attributes are read
+// back with both times here, in every browser we open. __pvStyleText(e) gives an element's own style the same way, or
+// null where Chrome's words are right. PRESERVE_OFF=delayKept
+export const DELAY_KEPT_INIT = `(() => { try {
+  if (window.__pvStyleText) return;
+  const R = Object.getOwnPropertyDescriptor(CSSRule.prototype, 'cssText'), D = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'cssText');
+  if (!R || !R.get || !D || !D.get) return;
+  const list = (t) => { const o = []; let d = 0, x = ''; for (const c of t || '') { if (c === '(') d++; if (c === ')') d--; if (c === ',' && !d) { o.push(x.trim()); x = ''; } else x += c; } if (x.trim()) o.push(x.trim()); return o; };
+  const right = (st) => {
+    const du = list(st.transitionDuration), de = list(st.transitionDelay), pr = list(st.transitionProperty), ti = list(st.transitionTimingFunction), be = list(st.transitionBehavior);
+    if (!du.length || !de.length || !pr.length) return null;
+    const at = (l, i) => l[i % l.length] || ''; let bad = false;
+    const out = pr.map((p, i) => { const a = at(du, i), b = at(de, i); if (!parseFloat(a) && parseFloat(b)) bad = true; return [p, a, ti.length ? at(ti, i) : '', b, /allow/.test(be.length ? at(be, i) : '') ? 'allow-discrete' : ''].filter(Boolean).join(' '); });
+    return bad ? out.join(', ') : null;
+  };
+  const SH = /((?:^|[;{\\s])(?:-webkit-)?transition:\\s*)[^;}]*?(\\s*!important)?(?=\\s*(?:;|\\}|$))/;
+  const fix = (t, st) => { if (!SH.test(t)) return t; const w = right(st); return w ? t.replace(SH, (m, a, b) => a + w + (b || '')) : t; };
+  const text = (r) => {
+    let t = R.get.call(r); if (!t.includes('transition')) return t;
+    if (r.style) t = fix(t, r.style);
+    if (r.cssRules) for (const c of r.cssRules) { const a = R.get.call(c); if (!a.includes('transition')) continue; const b = text(c); if (a !== b) t = t.split(a).join(b); }
+    return t;
+  };
+  Object.defineProperty(CSSRule.prototype, 'cssText', { ...R, get() { return text(this); } });
+  Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', { ...D, get() { const t = D.get.call(this); return t.includes('transition') ? fix(t, this) : t; } });
+  window.__pvStyleText = (e) => {
+    const was = e.getAttribute('style') || ''; if (!was.includes('transition')) return null;
+    const p = document.createElement('i'); p.setAttribute('style', was);
+    if (p.style.transitionDuration === e.style.transitionDuration && p.style.transitionDelay === e.style.transitionDelay) return null;
+    const now = fix(was, e.style); return now === was ? null : now;
+  };
+} catch {} })();`;
 export const VISITOR_PLATFORM_INIT = `(() => { try { const p = /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Linux armv81' : 'MacIntel'; Object.defineProperty(Navigator.prototype, 'platform', { get: () => p, configurable: true }); } catch (e) {} })();`;
 
 export async function applyThrottle(page, profile) {

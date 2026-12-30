@@ -838,6 +838,8 @@ export function snapshotDom() {
     } catch {}
     return t;
   };
+  // (A wait a script wrote on a part's own style, which Chrome writes out as a fade: lib.mjs DELAY_KEPT_INIT.)
+  if (window.__pvStyleText) for (const e of document.querySelectorAll('[style*="transition"]')) { const t = window.__pvStyleText(e); if (t) e.setAttribute('style', t); }
   for (const st of document.querySelectorAll('style')) {
     try {
       const rules = [...st.sheet.cssRules].map(ruleText).join('\n');

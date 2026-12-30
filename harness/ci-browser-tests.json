@@ -479,6 +479,7 @@
   {"name": "The check finds a header the live page holds at the top and the copy lets scroll away", "file": "test-behavior-top-bar.mjs", "secs": 600},
   {"name": "The scroll record is made with the pointer on nothing", "file": "test-scroll-linked-pointer-off.mjs", "secs": 10},
   {"name": "A rule added by script keeps a shorthand that uses named values", "file": "test-capture-added-rule-shorthand.mjs", "secs": 6},
+  {"name": "A wait before a change is not read back as a fade", "file": "test-delay-kept.mjs", "secs": 10},
   {"name": "An endless ticker of two wide halves never shows a blank stretch", "file": "test-strip-wide-halves.mjs", "secs": 10},
   {"name": "An animation with a value per background layer keeps the page's keyframes", "file": "test-own-motion-layers.mjs", "secs": 30},
   {"name": "Motions are still read on a page that hides every empty box", "file": "test-own-motion-empty-hidden.mjs", "secs": 30},
