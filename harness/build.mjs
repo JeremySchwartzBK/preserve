@@ -598,10 +598,15 @@ dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())retu
 // drag at this width: LeTAO's row of two followed the mouse and sprang back (Shopify working set, 2026-12-28).
 function fits(){return !!cfg.wo&&!loop&&!window.__pvNoSwFits&&(auto?capA()<=1:n<=spv)}
 var dn=null,moved=false;if(!cfg.noTouch&&!V)sw.style.touchAction='pan-y';
-sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||fits()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
+sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||fits()||e.button!==0||e.target.closest('.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;var bt=e.target.closest('button');if(bt&&(window.__pvNoButtonDrag||bt===wr||!wr.contains(bt)||bt.closest('[data-pv-swiper-next],[data-pv-swiper-prev]')))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId,t:Date.now()};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
 if(!still){var W=cw(),sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)'}},{passive:false});
-function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?spg:-spg));restart()}else draw(true)}
+// A drag may begin on a button inside a slide (Koiyu's "Add to cart": live the row goes along from there too), and one
+// longer than a slide passes as many as it was long, as Swiper counts them: past the middle of a slide it goes on to the
+// next, and a flick of under 300 ms always does. Rows of several slides stopped one along (Koiyu, Shopify held-back
+// stores, 2026-12-30). window.__pvNoButtonDrag and window.__pvNoFarDrag switch them off.
+function far(d,ms,neg){if(window.__pvNoFarDrag||auto||!(spv>1))return 1;var st=(cw()-gap*(spv-1))/spv+gap;if(!(st>0))return 1;d/=st*spg;var k=Math.floor(d);k=Math.max(1,k+(ms<300||d-k>=0.5?1:0));return loop?k:Math.max(1,Math.min(k,Math.ceil((neg?cur:n-spv-cur)/spg)))}
+function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x,dn0=dn.t;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?1:-1)*spg*far(Math.abs(dx),Date.now()-dn0,dx>0));restart()}else draw(true)}
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
 sw.addEventListener('click',function(e){if(moved&&!e.target.closest('.swiper-button-next,.swiper-button-prev,.swiper-pagination,[data-pv-swiper-next],[data-pv-swiper-prev]')){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
 sw.addEventListener('dragstart',function(e){e.preventDefault()});
@@ -936,7 +941,7 @@ timer=setTimeout(function tick(){if(!document.hidden&&!window.__pvGalHeld)go(cur
 // twice per slide on Maiden Home) are one slide: an arrow or a swipe goes on to the next one that differs, and going
 // back lands on that slide's first step.
 var kin=steps.map(function(st){return JSON.stringify(st).replace(/--[\\w-]+:[^;"]*;?/g,'')});
-function slide(d){clearTimeout(sub);var i=cur;if(cfg.fin&&(d>0?cur>=n-1:cur<=0))return;if(d>0){do{i=(i+1)%n}while(!major(i)&&i!==cur)}else{while(!major(i)&&i)i--;do{i=(i-1+n)%n}while(!major(i)&&i!==cur)}
+function slide(d){if(fe)fe();clearTimeout(sub);var i=cur;if(cfg.fin&&(d>0?cur>=n-1:cur<=0))return;if(d>0){do{i=(i+1)%n}while(!major(i)&&i!==cur)}else{while(!major(i)&&i)i--;do{i=(i-1+n)%n}while(!major(i)&&i!==cur)}
 if(kin[i]===kin[cur]&&i!==cur){var k=0;while(kin[i]===kin[cur]&&k++<n)i=(i+(d>0?1:n-1))%n;if(kin[i]===kin[cur])i=(cur+(d>0?1:n-1))%n}
 if(d<0){var k2=0;while(kin[(i-1+n)%n]===kin[i]&&(i-1+n)%n!==cur&&k2++<n)i=(i-1+n)%n}
 go(i,d);(function more(){var j=(cur+1)%n;if(!major(j)&&j){sub=setTimeout(function(){go(j,d);more()},Math.min(wait(j),900))}})()}
@@ -955,14 +960,37 @@ pe.forEach(function(e,k){if(e&&P[k]>=0)e.addEventListener('click',function(ev){i
 // sideways drag of more than 40 pixels plays one step, like the arrow on that side. A drag doesn't count as a click.
 // Not where the capture swiped the live one and nothing changed (cfg.swipe 0: colorize's summary carousel).
 var sx=null,sy=0,moved=false;
-g.addEventListener('pointerdown',function(e){if(e.button)return;sx=e.clientX;sy=e.clientY;moved=false},true);
-g.addEventListener('pointermove',function(e){if(sx!==null&&Math.abs(e.clientX-sx)>8)moved=true},true);
+// Where the live row went along with the pointer (cfg.fol, capture.mjs rowFollows: which part carries the slides, and how
+// far it came to rest after a drag of so many pixels), the copy's does too, and glides on to a slide once let go. Rows
+// whose every slide is placed by hand inside one moving part (Flickity, Slick) only jumped when let go (Dos Foxes'
+// coffees; Shopify held-back stores, 2026-12-30). Where the row goes round, a slide that has left on one side comes in
+// on the other: the round's length is read from the steps themselves. window.__pvNoRowFollow switches it off.
+var fw=!J&&cfg.fol&&!window.__pvNoRowFollow?els[cfg.fol.e]:null,fm=null,fr=0,fe=null,fx=0;
+function fmap(){var pr=fw.parentElement.getBoundingClientRect(),W=pr.width;if(fm&&fm.W===W&&fm.at===cur)return fm.st>1;
+var ks=[].filter.call(fw.children,function(c){return !c.hasAttribute('data-pv-ghost')&&c.offsetWidth>0}),was=cur,X=[],i;
+function look(){void fw.offsetWidth;(fw.getAnimations?fw.getAnimations({subtree:true}):[]).forEach(function(q){if(q.transitionProperty)try{q.finish()}catch(x){}});var o=fw.parentElement.getBoundingClientRect().left;return ks.map(function(c){return c.getBoundingClientRect().left-o})}
+for(i=0;i<n;i++){put(i);X.push(look())}put(was);var now=look(),C=0,go1=[],md;
+for(i=0;i<n;i++){var hi=-1e9,lo=1e9;X[i].forEach(function(x,j){var d=X[(i+1)%n][j]-x;if(d>hi)hi=d;if(d<lo)lo=d});if(hi-lo>50)C=Math.max(C,hi-lo)}
+for(i=0;i<n;i++){var d=X[i][0]-X[(i+1)%n][0];go1.push(C?((d%C)+C)%C:d);if(C&&C-go1[i]<2)go1[i]=0}
+md=go1.slice(0,cfg.fin||!C?n-1:n).filter(function(x){return x>1}).sort(function(x,y){return x-y});md=md.length?md[md.length>>1]:0;if(!C&&n>1)go1[n-1]=md;
+fm={W:W,at:was,ks:ks,X:now,w:ks.map(function(c){return c.offsetWidth}),C:C,go:go1,st:md};return md>1}
+function fput(dx){fx=dx;fw.style.transition='none';fw.style.translate=dx+'px 0';if(fm.C)fm.ks.forEach(function(c,j){var x=fm.X[j]+dx+fm.w[j],k=x<=0.5?Math.ceil((0.5-x)/fm.C):x>fm.C+0.5?-Math.ceil((x-fm.C-0.5)/fm.C):0,v=k?k*fm.C+'px 0':'';if(c.style.translate!==v){c.style.transition='none';c.style.translate=v}})}
+function fgo(dx){var D=dx<0?1:-1,far=Math.abs(dx),t=0,b=cur,many=cfg.fol.land*fm.W/(cfg.fol.w||fm.W)>1.5*fm.st,k=0;
+if(far>40)while(k<n-1&&!(cfg.fin&&(D>0?b>=n-1:b<=0))){var q=fm.go[D>0?b:(b-1+n)%n];if(q>1&&t>0&&!(many&&far-t>q/2))break;if(!(q>=0)||q>fm.W*3)q=fm.st;t+=q;b=(b+D+n)%n;k++}
+var from=dx,to=-D*t,t0=0;fe=function(){cancelAnimationFrame(fr);fe=null;fw.style.translate='';fm.ks.forEach(function(c){c.style.translate=''});cur=b;draw(cur,false);pk(cur)};if(b!==cur)pk(b);if(reduce){fe();return}
+fr=requestAnimationFrame(function tick(z){t0=t0||z;var p=Math.min(1,(z-t0)/450),v=1-Math.pow(1-p,3);fput(from+(to-from)*v);if(p<1)fr=requestAnimationFrame(tick);else fe()})}
+var fon=false;
+g.addEventListener('pointerdown',function(e){if(e.button)return;if(fe)fe();fon=false;sx=e.clientX;sy=e.clientY;moved=false},true);
+g.addEventListener('pointermove',function(e){if(sx===null)return;var dx=e.clientX-sx;if(Math.abs(dx)>8)moved=true;if(!fw)return;
+if(!fon){if(Math.abs(dx)<=8||Math.abs(dx)<Math.abs(e.clientY-sy))return;if(!fmap()){fw=null;return}fon=true;try{g.setPointerCapture(e.pointerId)}catch(x){}}
+if(cfg.fin&&(dx<0?cur>=n-1:cur<=0))dx/=3;fput(dx)},true);
 // The click a drag ends with is swallowed (above), but a drag that ends over another element than it began on
 // brings no click at all, and the next real one was swallowed in its place: the first press of an arrow after a
 // drag did nothing (Lachenaie's reviews carousel, "next does nothing" in the check; Shopify round 3).
 g.addEventListener('pointerup',function(e){if(sx===null)return;var dx=e.clientX-sx,dy=e.clientY-sy;sx=null;setTimeout(function(){moved=false},30);
+if(fon){fon=false;fgo(fx);restart();return}
 if(cfg.swipe!==0&&Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){slide(dx<0?1:-1);restart()}},true);
-g.addEventListener('pointercancel',function(){sx=null},true);
+g.addEventListener('pointercancel',function(){sx=null;if(fon){fon=false;fgo(0)}},true);
 g.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y';

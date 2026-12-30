@@ -1237,9 +1237,16 @@ async function swipeTests(page, out) {
         // Flickity "recent work", 2026-11-28) only moves on once dragged past half a slide, and a 120 px swipe left it in
         // place, so the copy was told it ignores swipes and the check then found the live one dragged and the copy not.
         const reach = Math.max(120, box.w * 0.6), xs = (dir) => x0 - dir * reach / 2;
+        // Whether the row goes along with the pointer while it is dragged, and where it comes to rest: the slides' places
+        // a third of the way through the swipe, at its end and once settled (build.mjs GALLERY_SCRIPT cfg.fol: rows of
+        // slides placed inside one moving part only jumped once let go; Dos Foxes, Shopify held-back stores, 2026-12-30).
+        // Told from two places in the drag, not from the start: a slider the recording put back by hand first jumps to
+        // the slide it still thinks it is on. Other platforms. PRESERVE_OFF=rowFollows
+        const follows = otherPlatform() && !ruleOff('rowFollows'), rows = [];
+        const cells = () => page.evaluate(() => [...window.__pvG.querySelectorAll('[data-pv-gi]')].filter((e) => e.closest('[data-pv-gal]') === window.__pvG && e.children.length > 1 && /(^|;)\s*(transform|left)\s*:/.test(e.getAttribute('style') || '')).map((e) => [+e.getAttribute('data-pv-gi'), [...e.children].map((c) => { const r = c.getBoundingClientRect(); return r.width ? r.left : null; })])).catch(() => []);
         const swipe = async (dir) => {
           if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: xs(dir), y: y0 }] }); else { await page.mouse.move(xs(dir), y0); await page.mouse.down(); }
-          for (let k = 1; k <= 6; k++) { const x = xs(dir) + dir * reach * k / 6; if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 }] }); else await page.mouse.move(x, y0); await sleep(30); }
+          for (let k = 1; k <= 6; k++) { const x = xs(dir) + dir * reach * k / 6; if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 }] }); else await page.mouse.move(x, y0); await sleep(30); if (follows && dir < 0 && (k === 2 || k === 6)) { await sleep(60); rows.push(await cells()); } }
           const mid = await sig();
           if (touch) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); else await page.mouse.up();
           await sleep(1100);
@@ -1251,9 +1258,20 @@ async function swipeTests(page, out) {
         // ended exactly where the recording began and looked like nothing had happened.
         const s0 = await sig(), mid = await swipe(-1);
         r.swipe = mid !== s0 || (await sig()) !== s0;
+        let fol = null;
+        if (r.swipe && follows && rows.length === 2) {
+          rows.push(await cells()); const want = -reach * 4 / 6;
+          for (const [gi, a] of rows[0]) {
+            const b = rows[1].find((q) => q[0] === gi)?.[1], c = rows[2].find((q) => q[0] === gi)?.[1]; if (!b || !c || b.length !== a.length || c.length !== a.length) continue;
+            const ok = a.map((x, i) => (x !== null && b[i] !== null && Math.abs(b[i] - x - want) < Math.abs(want) * 0.35 ? i : -1)).filter((i) => i >= 0);
+            if (ok.length < 2 || ok.length < a.filter((x) => x !== null).length / 2) continue;
+            const rest = ok.map((i) => c[i] - b[i]).sort((x, y) => x - y)[ok.length >> 1];
+            fol = r.follows = { e: gi, land: Math.max(0, Math.round(reach - rest)), w: Math.round(box.w) }; break;
+          }
+        }
         if (r.swipe) { await swipe(1); if ((await sig()) !== s0) await page.evaluate((id) => window.__pvHome && window.__pvHome[id] && window.__pvHome[id](), r.id); }
         if (cdp) await cdp.detach().catch(() => {});
-        await page.evaluate((sw) => { const g = window.__pvG, c = JSON.parse(g.getAttribute('data-pv-gal')); c.swipe = sw ? 1 : 0; g.setAttribute('data-pv-gal', JSON.stringify(c)); }, r.swipe);
+        await page.evaluate(([sw, fol]) => { const g = window.__pvG, c = JSON.parse(g.getAttribute('data-pv-gal')); c.swipe = sw ? 1 : 0; if (fol) c.fol = fol; g.setAttribute('data-pv-gal', JSON.stringify(c)); }, [r.swipe, fol]);
       }
       await page.evaluate(() => removeEventListener('click', window.__pvEat, true));
     } catch (e) { r.swipeError = String(e.message).split('\n')[0]; await page.mouse.up().catch(() => {}); }
