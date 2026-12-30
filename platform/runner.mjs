@@ -180,6 +180,8 @@ async function main() {
   // Unique per runner even when several containers share a hostname and process number: a lease belongs to one runner.
   const WORKER = `${os.hostname()}:${process.pid}:${Math.random().toString(36).slice(2, 6)}`;
   const SLOTS = Math.max(1, +process.env.RUNNER_SLOTS || 1);
+  // Pages made side by side in a pages job (runPagesJob); 1 = one after another.
+  const PAGES_TOGETHER = Math.max(1, +process.env.RUNNER_PAGES_TOGETHER || 2);
   const LEASE = 120;  // seconds; renewed every 30
   const running = new Map();  // job id -> { child }
   let stopping = false;
@@ -283,6 +285,10 @@ async function main() {
     // captured again by a refinement (schema-inner-pages.sql), so it is gone from the next version.
     const pagesFile = path.join(work, `${j.copy_id}.inner-pages.json`);
     fs.rmSync(pagesFile, { force: true });
+    // Homepage first (schema-pages-later.sql): on a Preserve's first job its chosen pages wait, review opens on the
+    // homepage, and a pages job makes them right after (queued below with the version).
+    if (j.attempt === 1) await sql(`update copy_page set waiting = true where copy_id = ${lit(j.copy_id)} and path <> '' and left_out_at is null and not waiting
+      and home_first(copy_id) and not exists (select 1 from copy_version v where v.copy_id = copy_page.copy_id)`).catch((e) => log('homepage first: not set', j.copy_id, e.message));
     const inner = await sql(`select page_id, path, source_url from copy_page where copy_id = ${lit(j.copy_id)} and path <> '' and left_out_at is null and not waiting order by sort, created_at`);
     if (inner.length) fs.writeFileSync(pagesFile, JSON.stringify(inner.map((p) => ({ path: p.path, url: p.source_url }))));
     const jobFile = path.join(work, j.copy_id, 'job.json');
@@ -415,6 +421,9 @@ async function main() {
         values (${lit(j.copy_id)}, ${next}, ${lit(j.id)}, ${lit(v.result)}, ${lit(JSON.stringify(findings))}::jsonb, ${lit(JSON.stringify(notes))}::jsonb, ${up.files}, ${up.bytes}, ${lit(JSON.stringify(pages))}::jsonb, ${lit(PIPELINE)}, 2, ${lit(JSON.stringify(fonts))}::jsonb);
       update copy_job set state = ${lit(state)}, step = null, finished_at = now(), version = ${next}, verdict = ${lit(JSON.stringify(v))}::jsonb where id = ${lit(j.id)};
       update copy set status = 'review', title = coalesce(title, ${lit(title)}), updated_at = now() where id = ${lit(j.copy_id)};
+      insert into copy_job (copy_id, attempt, url, kind) select ${lit(j.copy_id)}, 0, ${lit(j.url)}, 'pages'
+        where exists (select 1 from copy_page where copy_id = ${lit(j.copy_id)} and waiting)
+          and not exists (select 1 from copy_job where copy_id = ${lit(j.copy_id)} and kind = 'pages' and state in ('queued', 'working'));
       ${done.map((pg) => `update copy_page set title = coalesce(title, ${lit(pg.path === '' ? title : titleOf(pg.dir))}) where copy_id = ${lit(j.copy_id)} and page_id = ${lit(pg.page_id)};`).join('\n')}
       update copy_pin set resolved_at = now() where copy_id = ${lit(j.copy_id)} and kind = 'finding' and resolved_at is null;
       ${findingPins.map((p, i) => `insert into copy_pin (copy_id, page_id, kind, block_id, x, y, layout, body, meta, version, sort)
@@ -683,41 +692,55 @@ async function main() {
       } catch (e) { log('lease renewal failed', j.copy_id, e.message); }
     }, 30e3);
     const made = [], dropped = [], steps = [], t0 = Date.now();
-    let code = 0;
-    try {
-      for (const pg of todo) {
-        const id = `${j.copy_id}-${pg.page_id}`, jobFile = path.join(work, id, 'job.json');
-        let lastStep = null;
-        const watch = setInterval(async () => {
-          try {
-            const st = JSON.parse(fs.readFileSync(jobFile, 'utf8')).step;
-            if (st && st !== lastStep) { lastStep = st; await sql(`update copy_job set step = ${lit(STEP[st] || st)} where id = ${lit(j.id)}`); }
-          } catch {}
-        }, 3000);
-        const refused = await refuseAddress(pg.source_url);
-        code = refused ? 1 : await new Promise((res) => {
-          const p = spawn('node', ['make-copy.mjs', pg.source_url, '--id', id, '--work', work, '--out', out], { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...jobEnv(), PRESERVE_VIEW_BASE: `${VIEW_BASE}/c/${j.copy_id}/${pg.path}` } });
-          ctl.child = p;
-          const jl = fs.createWriteStream(jobLogFile(work, j), { flags: 'a' });
-          jl.write(`--- page ${pg.path} ${pg.source_url} ---\n`);
-          p.stdout.on('data', (d) => { process.stdout.write(d); jl.write(d); }); p.stderr.on('data', (d) => { process.stderr.write(d); jl.write(d); });
-          p.on('exit', (c) => jl.end(() => res(c)));
-        });
-        clearInterval(watch);
-        if (ctl.lost || stopping) throw Object.assign(new Error(ctl.lost ? 'lease lost to another runner' : 'runner stopping'), { quiet: true });
-        let pj = null; try { pj = JSON.parse(fs.readFileSync(jobFile, 'utf8')); } catch {}
-        steps.push(...(pj?.steps || []).map((s) => ({ ...s, page: pg.path })));
-        const dir = path.join(out, id);
-        if (refused || !pj || pj.state === 'failed' || !fs.existsSync(path.join(dir, 'desktop.html'))) {
-          const r0 = pj?.verdict?.reasons?.[0] || { code: refused ? 'page-unreachable' : 'job-error', detail: refused || `make-copy exited ${code}` };
-          // A failure on our side gets the whole job one more try, as a new copy does (runJob).
-          if (!FAILED[r0.code] && j.tries < 2) throw new Error(`page ${pg.path} failed on our side: ${r0.code}: ${String(r0.detail || '').slice(0, 300)}`);
-          dropped.push({ page_id: pg.page_id, path: pg.path, why: `${r0.code}: ${String(r0.detail || '').slice(0, 300)}` });
-          log('page left out', j.copy_id, pg.path, r0.code);
-          continue;
-        }
-        made.push({ page_id: pg.page_id, path: pg.path, source_url: pg.source_url, dir, work: path.join(work, id), job: pj });
+    let code = 0, failure = null;
+    // Up to PAGES_TOGETHER pages are made side by side (2026-12-30: one after another, a homepage-first Preserve's five
+    // other pages took over two hours). Each page is its own make-copy run; the first failure on our side stops the rest
+    // and the whole job is tried again.
+    ctl.children = new Set();
+    const makePage = async (pg) => {
+      const id = `${j.copy_id}-${pg.page_id}`, jobFile = path.join(work, id, 'job.json');
+      let lastStep = null;
+      const watch = setInterval(async () => {
+        try {
+          const st = JSON.parse(fs.readFileSync(jobFile, 'utf8')).step;
+          if (st && st !== lastStep) { lastStep = st; await sql(`update copy_job set step = ${lit(STEP[st] || st)} where id = ${lit(j.id)}`); }
+        } catch {}
+      }, 3000);
+      const refused = await refuseAddress(pg.source_url);
+      const c = refused ? 1 : await new Promise((res) => {
+        const p = spawn('node', ['make-copy.mjs', pg.source_url, '--id', id, '--work', work, '--out', out], { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...jobEnv(), PRESERVE_VIEW_BASE: `${VIEW_BASE}/c/${j.copy_id}/${pg.path}` } });
+        ctl.child = p; ctl.children.add(p);
+        const jl = fs.createWriteStream(jobLogFile(work, j), { flags: 'a' });
+        const tag = (d) => String(d).replace(/^(?=.)/gm, `[${pg.path}] `);
+        jl.write(`--- page ${pg.path} ${pg.source_url} ---\n`);
+        p.stdout.on('data', (d) => { process.stdout.write(d); jl.write(tag(d)); }); p.stderr.on('data', (d) => { process.stderr.write(d); jl.write(tag(d)); });
+        p.on('exit', (x) => { ctl.children.delete(p); jl.end(() => res(x)); });
+      });
+      clearInterval(watch);
+      code = c;
+      if (ctl.lost || stopping || failure) return;
+      let pj = null; try { pj = JSON.parse(fs.readFileSync(jobFile, 'utf8')); } catch {}
+      steps.push(...(pj?.steps || []).map((x) => ({ ...x, page: pg.path })));
+      const dir = path.join(out, id);
+      if (refused || !pj || pj.state === 'failed' || !fs.existsSync(path.join(dir, 'desktop.html'))) {
+        const r0 = pj?.verdict?.reasons?.[0] || { code: refused ? 'page-unreachable' : 'job-error', detail: refused || `make-copy exited ${c}` };
+        // A failure on our side gets the whole job one more try, as a new copy does (runJob).
+        if (!FAILED[r0.code] && j.tries < 2) { failure = new Error(`page ${pg.path} failed on our side: ${r0.code}: ${String(r0.detail || '').slice(0, 300)}`); stopChild(ctl); return; }
+        dropped.push({ page_id: pg.page_id, path: pg.path, why: `${r0.code}: ${String(r0.detail || '').slice(0, 300)}` });
+        log('page left out', j.copy_id, pg.path, r0.code);
+        return;
       }
+      made.push({ page_id: pg.page_id, path: pg.path, source_url: pg.source_url, dir, work: path.join(work, id), job: pj });
+    };
+    try {
+      const queue = [...todo];
+      await Promise.all(Array.from({ length: Math.min(PAGES_TOGETHER, todo.length) }, async () => {
+        while (queue.length && !failure && !ctl.lost && !stopping) await makePage(queue.shift());
+      }));
+      if (ctl.lost || stopping) throw Object.assign(new Error(ctl.lost ? 'lease lost to another runner' : 'runner stopping'), { quiet: true });
+      if (failure) throw failure;
+      const at = (m) => todo.findIndex((pg) => pg.page_id === m.page_id);
+      made.sort((a, b) => at(a) - at(b));
     } finally { clearInterval(beat); }
 
     const verdictOf = { result: made.length ? 'pass' : 'fail', added: made.map((m) => ({ path: m.path, result: m.job.verdict?.result ?? null })), dropped, steps, minutes: +((Date.now() - t0) / 60e3).toFixed(1) };
@@ -775,7 +798,7 @@ async function main() {
   }
 
   function stopChild(ctl) {
-    try { process.kill(-ctl.child.pid, 'SIGKILL'); } catch {}
+    for (const c of new Set([ctl.child, ...(ctl.children || [])])) { try { if (c) process.kill(-c.pid, 'SIGKILL'); } catch {} }
   }
 
   // One slot: claim a job, run it, repeat. A job that fails on our side (storage, database, a crash) goes back in the

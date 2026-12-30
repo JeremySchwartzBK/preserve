@@ -47,7 +47,7 @@ assert.deepEqual((await tabs()).map((t) => t.replace(/ \d+(\*?)/, '$1')), ['Home
 // Accept waits for them.
 await page.locator('#tabs button').filter({ hasText: /Team/ }).click(); await sleep(500);
 assert.ok(await page.locator('#acc').isDisabled(), 'Accept waits while pages are being made');
-assert.ok(await page.getByText('You can accept once your new pages are ready.').count(), 'and says why');
+assert.ok(await page.getByText('You can accept once your other pages are ready.').count(), 'and says why');
 await sleep(2000);
 assert.deepEqual((await tabs()).map((t) => t.replace(/ \d+(\*?)/, '$1')), ['Home*', 'About', 'Work', 'Page'], 'ready: ordinary tabs');
 await page.locator('#ptabs button', { hasText: 'About' }).click(); await sleep(800);
