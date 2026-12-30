@@ -3265,18 +3265,23 @@ export async function scrollReveals(page) {
   // of words does, can stand at the same look twice and read as an entrance that ended. PRESERVE_OFF=revealLoopsLeft)
   const again = otherPlatform() && !ruleOff('revealLoopsLeft');
   if (again) { await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) e.__pvRvMid = e.__pvRvLook; }); await sleep(2500); await look(); await page.evaluate(() => { for (const e of document.querySelectorAll('[data-preserve-rv]')) if (e.__pvRvMid !== e.__pvRvLook) e.__pvRvLook = 'moved'; }); }
-  const n = await page.evaluate(({ own, first, footZero, drawnToo, turns }) => {
+  const n = await page.evaluate(({ own, first, footZero, drawnToo, turns, dots }) => {
     // A slide of a Swiper slideshow that plays by itself grows, shrinks or moves as its turn comes and goes, by the
     // class names our slider script puts on in the copy too: that is no entrance. Sharge's quotes stand at 0.9 of
     // their size and the one in the middle at 1.1; six were saved as growing in as the section came into view, up to
     // 3.4 seconds late, and stayed large ever after, five and more at once where the live page shows one (Shopify
     // working set, 2026-12-29). One that fades in soon after the section is reached is an entrance still. Other
     // platforms. PRESERVE_OFF=revealNotTurn
+    // Nor is a slideshow's dot that grows as its slide comes up: Koiyu's, 10 px wide and 50 while lit, were saved as
+    // growing in with the section and stood at 10 px ever after (2026-12-30). (The line that fills inside the lit dot
+    // fades in too: that is the line's, not the dot's.) PRESERVE_OFF=revealNotDot
+    const shown = (e, itself) => e.__pvRv.a.some((a) => !(itself && a.pe) && (a.k || []).some((k) => 'opacity' in k || 'clipPath' in k || 'visibility' in k));
     const turn = (e) => {
+      if (dots && e.matches('.swiper-pagination-bullet,.flickity-page-dots *,.slick-dots *,.splide__pagination__page,.glide__bullet') && !shown(e, true)) return true;
       if (!turns || !e.parentElement || !e.parentElement.classList.contains('swiper-wrapper')) return false;
       const box = e.closest('.swiper-initialized, .swiper-container-initialized'); if (!box) return false;
       const sw = box.swiper, ap = sw && sw.params && sw.params.autoplay; if (!(box.__pvSwSelf > 0 || (sw && sw.autoplay && sw.autoplay.running) || (ap && ap.enabled !== false))) return false;
-      return e.__pvRv.st >= 1000 || !e.__pvRv.a.some((a) => (a.k || []).some((k) => 'opacity' in k || 'clipPath' in k || 'visibility' in k));
+      return e.__pvRv.st >= 1000 || !shown(e);
     };
     const els = [...document.querySelectorAll('[data-preserve-rv]')], keep = els.filter((e) => e.__pvRv && e.__pvRvLook === e.__pvRvEnd && !turn(e));
     // Where on the screen the start point is, the same for every one alike (same classes, same animation): each one
@@ -3329,7 +3334,7 @@ export async function scrollReveals(page) {
     }
     for (const e of els) { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); delete e.__pvRv; delete e.__pvRvLook; delete e.__pvRvEnd; delete e.__pvGone; }
     return keep.length + spent;
-  }, { own: c.own, first: c.first, footZero: otherPlatform() && !ruleOff('revealFootZero'), drawnToo: otherPlatform() && !ruleOff('stripDrawn'), turns: otherPlatform() && !ruleOff('revealNotTurn') });
+  }, { own: c.own, first: c.first, footZero: otherPlatform() && !ruleOff('revealFootZero'), drawnToo: otherPlatform() && !ruleOff('stripDrawn'), turns: otherPlatform() && !ruleOff('revealNotTurn'), dots: otherPlatform() && !ruleOff('revealNotDot') });
   await page.evaluate((y) => scrollTo(0, y), y0);
   return n;
 }
@@ -3833,6 +3838,8 @@ export function noteRest() {
     if (!/prev|next|slide|arrow/i.test(b.getAttribute('aria-label') + ' ' + (typeof b.className === 'string' ? b.className : ''))) continue;
     b.__pvArrow0 = [getComputedStyle(b).display !== 'none', b.style.getPropertyValue('display')];
   }
+  // And how a slideshow's own pause button reads (putPlayButtons).
+  for (const b of document.querySelectorAll('button[aria-label],[role="button"][aria-label]')) if (/autoplay|(pause|play|stop|start)[\s_-]*(the\s*)?(slide|carousel)/i.test(b.getAttribute('aria-label') + ' ' + (b.getAttribute('class') || ''))) b.__pvPlay0 = [b.getAttribute('aria-label'), b.getAttribute('class')];
   const m = (window.__pvRest = new Map()), shown = (window.__pvRestShown = new Set());
   // (And the empty boxes in the site's top bar that take no room on arrival: putSpacers.)
   window.__pvSpacers = window.__pvNoSpacers ? [] : [...document.querySelectorAll('header *, [id*="header" i] *, [class*="header" i] *')].filter((e) => !e.firstElementChild && !/^(img|video|svg|iframe|canvas|input|br|hr|style|script|source|path)$/i.test(e.tagName) && !e.textContent.trim() && /^(0(px)?)?$/.test(e.style.height) && e.parentElement.getClientRects().length && e.getBoundingClientRect().height < 1);
@@ -3943,6 +3950,26 @@ export function putSpacers() {
     if (ws && 'height' in ws) { delete ws.height; if (Object.keys(ws).some((k) => k !== '~')) e.setAttribute('data-pv-ws', JSON.stringify(ws)); else e.removeAttribute('data-pv-ws'); n++; }
     if (/^[\d.]+px$/.test(e.style.height) && parseFloat(e.style.height) > 0) { e.style.height = '0px'; n++; }
   }
+  return n;
+}
+// A slideshow's own pause button, as it read on arrival: our recording stops the slideshow, and the button was saved as
+// "play" in a copy that plays, each press turning it the wrong way round (Finishedge, on Shopify's own free theme;
+// 2026-12-30). Where its press is recorded too, the recording is turned round with it. Runs in the page, at the end.
+// -> how many. Other platforms. PRESERVE_OFF=playButtons
+export function putPlayButtons() {
+  let n = 0, acts = null; const store = document.getElementById('preserve-acts-data');
+  try { acts = JSON.parse(store.textContent); } catch {}
+  for (const b of document.querySelectorAll('button[aria-label],[role="button"][aria-label]')) {
+    const was = b.__pvPlay0; if (!was || b.getAttribute('aria-label') === was[0]) continue;
+    const id = b.getAttribute('data-pv-at'), d = id && (acts || []).find((d) => d.k === 'c' && d.t.includes(id) && (d.u || {}).again && !(d.add || []).length && d.ch[id]?.a?.['aria-label']?.[1] === was[0] && Object.values(d.ch).every((c) => Object.keys(c).every((k) => k === 'a' || k === 'c')));
+    if (d) for (const [k, c] of Object.entries(d.ch)) {
+      const e = document.querySelector(`[data-pv-at="${k}"]`);
+      if (c.c) { if (e) { e.classList.add(...c.c[0]); e.classList.remove(...c.c[1]); } c.c.reverse(); }
+      for (const a in c.a || {}) { const v = c.a[a][1]; if (e) { if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); } c.a[a].reverse(); }
+    } else { b.setAttribute('aria-label', was[0]); if (was[1] !== null) b.setAttribute('class', was[1]); }
+    n++;
+  }
+  if (n && acts) store.textContent = JSON.stringify(acts);
   return n;
 }
 export function putRest() {
@@ -8894,6 +8921,7 @@ export async function capture(url, outDir, opts = {}) {
     if (!ruleOff('galleryMarkCopies')) { const mc = await page.evaluate(dropMarkCopies).catch(() => 0); if (mc) (info.galleryMarkCopies ||= {})[prof] = mc; }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
     await page.evaluate(putSpacers).catch(() => 0);
+    if (otherPlatform() && !ruleOff('playButtons')) { const pb = await page.evaluate(putPlayButtons).catch(() => 0); if (pb) (info.playButtons ||= {})[prof] = pb; }
     if (otherPlatform() && !ruleOff('currentAtSave')) { const pc = await page.evaluate(putCurrent).catch(() => 0); if (pc) (info.currentAtSave ||= {})[prof] = pc; }
     if (!ruleOff('galleryArrowsRest')) { if (ruleOff('galleryArrowsStart')) await page.evaluate(() => { window.__pvNoArrow0 = 1; }).catch(() => {}); const ar = await page.evaluate(putArrowsRest).catch(() => 0); if (ar) (info.galleryArrowsRest ||= {})[prof] = ar; }
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }

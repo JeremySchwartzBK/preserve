@@ -341,10 +341,12 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
             if (!same(await showing(), at1)) { await shut(); menu = await open(); if (!menu || !(await reach()) || !(await press(q.row))) { found.push({ ...q, i, ch: r.ch, u: {} }); break; } await keep(); }
             // (A link to this very page counts: Kidznbaby's way back is <a href="./" class="toggle-back">. Taken for one more level
             // instead, it left every row without a way back; Shopify working set, 2026-12-29. PRESERVE_OFF=levelsBackLink)
-            const [says, back] = await page.evaluate(([more, off]) => { const L = window.__pvLv, here = (e) => { try { const u = new URL(e.getAttribute('href'), location.href); return !off && u.origin + u.pathname === location.origin + location.pathname; } catch { return false; } };
-              const l = more.map((k) => [k, L.els.get(k)]).filter(([, e]) => e.localName !== 'a' || !e.getAttribute('href') || /^#/.test(e.getAttribute('href')) || here(e));
+            // (And one that says "Back" and nothing else, wherever its address leads: the "Back" of Homebred's third level carries
+            // the address of the row that opened it, which the site's script never follows; 2026-12-30. PRESERVE_OFF=levelsBackWord)
+            const [says, back] = await page.evaluate(([more, off, word]) => { const L = window.__pvLv, here = (e) => { try { const u = new URL(e.getAttribute('href'), location.href); return !off && u.origin + u.pathname === location.origin + location.pathname; } catch { return false; } };
+              const l = more.map((k) => [k, L.els.get(k)]).filter(([, e]) => e.localName !== 'a' || !e.getAttribute('href') || /^#/.test(e.getAttribute('href')) || here(e) || (word && /^[\s‹<←]*(go )?(back|return|zurück|retour|tilbage|terug|indietro|volver|atrás|voltar|戻る|返回|뒤로|назад)[\s›>]*$/i.test(e.innerText || '')));
               const says = l.filter(([, e]) => /back|return|previous|prev\b|‹|←|zurück|retour|tilbage|terug|indietro|volver|voltar|戻|返回|뒤로|назад/i.test([e.innerText, e.getAttribute('aria-label'), e.getAttribute('class')].join(' ')));
-              return [says.map((x) => x[0]), [...says, ...l.filter((x) => !says.includes(x)).sort((x, y) => x[1].getBoundingClientRect().top - y[1].getBoundingClientRect().top)].slice(0, 3).map((x) => x[0])]; }, [more, ruleOff('levelsBackLink')]);
+              return [says.map((x) => x[0]), [...says, ...l.filter((x) => !says.includes(x)).sort((x, y) => x[1].getBoundingClientRect().top - y[1].getBoundingClientRect().top)].slice(0, 3).map((x) => x[0])]; }, [more, ruleOff('levelsBackLink'), !ruleOff('levelsBackWord')]);
             // Tabs: a row that takes the lit look from the row beside it, and that one takes it back. Penny's brand tabs stood
             // open one over the other in the copy, and the first could not be gone back to (Shopify working set, 2026-12-29).
             // PRESERVE_OFF=levelsTabs
@@ -358,7 +360,8 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
               else if (lost !== null) await press(q.row);
             }
             if (!u) for (const b of back) if (await press(b)) { { let at2 = await showing(); if (!wentBack(at2, at0, more) && !same(at2, at1)) { await sleep(1000); at2 = await showing(); } if (wentBack(at2, at0, more)) { u = { by: [b] }; break; } if (!same(at2, at1)) break; } }
-            if (!u && says.length) u = { by: says.slice(0, 1) }; // it says it leads back
+            // (One with an address of its own only where it was seen to lead back, above.)
+            if (!u) { const k = await page.evaluate((l) => l.find((k) => { const h = window.__pvLv.els.get(k)?.getAttribute('href'); try { return !h || /^#/.test(h) || new URL(h, location.href).pathname === location.pathname; } catch { return true; } }) ?? null, says); if (k !== null) u = { by: [k] }; } // it says it leads back
           }
           let one = null; if (pairs) for (const f of found) if (f.i === i && f.path.join() === q.path.join() && does(f) === does({ ch: r.ch, u: u || {} }) && await inOne(f.row, q.row)) { one = f; break; }
           // A row that only holds another one opening the very same thing, and has no way back of its own (its middle moved as

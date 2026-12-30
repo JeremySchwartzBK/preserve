@@ -4,7 +4,7 @@
 // a back-to-top button. A real back-to-top button keeps that mark. Usage: node test-rest-classes.mjs
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { noteRest, putRest, scrollShown } from './capture.mjs';
+import { noteRest, putRest, putPlayButtons, scrollShown } from './capture.mjs';
 
 const page = `<!doctype html><html><head><style>body{margin:0;height:4000px;font:16px sans-serif}
 nav{position:fixed;top:18px;left:40%;padding:8px 14px;background:#222;color:#fff;transition:opacity .2s}nav.gone{opacity:0;visibility:hidden}
@@ -31,5 +31,16 @@ try {
   assert.equal(st.vis, 'visible', 'and shows');
   assert.ok(!st.navMark, 'the menu is not taken for a part that only shows further down');
   assert.ok(st.topMark, 'the back-to-top button still is');
+  // A slideshow's own pause button our recording pressed: it reads as on arrival, and its recorded press is turned round
+  // with it (Finishedge, 2026-12-30). One whose press was not recorded is put back too; one that still reads the same is left.
+  await p.setContent(`<!doctype html><html><body><button class="slideshow__autoplay" aria-label="Pause slideshow" data-pv-at="7"></button><div aria-live="off" data-pv-at="8"></div>
+<button class="slideshow__autoplay b" aria-label="Pause slideshow"></button><button class="slideshow__autoplay c" aria-label="Play slideshow"></button>
+<script type="application/x-preserve-acts" id="preserve-acts-data">[{"k":"c","t":["7"],"ch":{"7":{"c":[[],["is--paused"]],"a":{"aria-label":["Play slideshow","Pause slideshow"]}},"8":{"a":{"aria-live":["polite","off"]}}},"add":[],"u":{"again":true}}]</script></body></html>`);
+  await p.evaluate(noteRest);
+  await p.evaluate(() => { for (const b of document.querySelectorAll('button:not(.c)')) { b.classList.add('is--paused'); b.setAttribute('aria-label', 'Play slideshow'); } document.querySelector('[aria-live]').setAttribute('aria-live', 'polite'); });
+  assert.equal(await p.evaluate(putPlayButtons), 2);
+  assert.deepEqual(await p.evaluate(() => [[...document.querySelectorAll('button')].map((b) => b.className + ':' + b.getAttribute('aria-label')), document.querySelector('[aria-live]').getAttribute('aria-live'), JSON.parse(document.getElementById('preserve-acts-data').textContent)[0].ch]), [
+    ['slideshow__autoplay:Pause slideshow', 'slideshow__autoplay b:Pause slideshow', 'slideshow__autoplay c:Play slideshow'], 'off',
+    { 7: { c: [['is--paused'], []], a: { 'aria-label': ['Pause slideshow', 'Play slideshow'] } }, 8: { a: { 'aria-live': ['off', 'polite'] } } }], 'the press now pauses');
   console.log('floating parts as on arrival: ok');
 } finally { await b.close(); }

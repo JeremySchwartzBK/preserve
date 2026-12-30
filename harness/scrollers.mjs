@@ -11,6 +11,7 @@
 //              data-pv-scr-by   on an arrow   "<id>:n:<items>" (so many of its items) or "<id>:f:<part of its width>"
 //              data-pv-scr-st   on an arrow   how the site shows it with the row at its start, on its way and at
 //                                             its end, where those differ: {"s":{"visibility":"hidden"},"a":{...},"e":{...}}
+//              data-pv-scr-n    on a number that tells the item the row stands on ("1 / 3")
 //              data-pv-scr-items on the element whose children are the items, when that is not the box itself
 //   build    SCROLLER_SCRIPT plays it back with the browser's own smooth scrolling.
 //   check    probeScrollArrows(page): the same finding on the live page and on the copy, for behavior.mjs.
@@ -371,7 +372,11 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
     // the item left has lost and the item reached has gained is the row's "here" name. Not on Squarespace until a
     // site check.
     const marked = [...new Set([...arrows.map((f) => f.box), ...drags, ...autos.keys()])];
-    const curs = !cur ? [] : await page.evaluate(async ([ids, attrs]) => {
+    // And the number beside the row that says where it stands ("1 / 3" between the two arrows, the way Shopify's own
+    // free themes write it): one that read the item's place before the move and the next one's after it. The copy's
+    // stayed as it was saved, or was taken for a figure that counts up once (Finishedge's hero went 1 to 2 and stood
+    // still while its slides went round; Puntaloca, Milu; set 3, 2026-12-30).
+    const curs = !cur ? [] : await page.evaluate(async ([ids, attrs, nums]) => {
       const wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = [];
       const put = (e, x) => { const sb = e.style.scrollBehavior, sn = e.style.scrollSnapType; e.style.scrollBehavior = 'auto'; e.style.scrollSnapType = 'none'; e.scrollLeft = x; e.style.scrollBehavior = sb; e.style.scrollSnapType = sn; };
       for (const i of ids) {
@@ -382,16 +387,19 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
         const cls = () => K.map((c) => new Set(String(c.getAttribute('class') || '').split(/\s+/).filter(Boolean)));
         const AT = (c) => { const o = {}; for (const a of c.attributes) { if (a.name === 'class' || a.name === 'style' || a.name === 'id' || /^data-(pv|preserve)-/.test(a.name) || a.value.length > 24) continue; o[a.name] = a.value; } return o; }, flips = (a0, a1, b0, b1) => { const t = []; for (const n of new Set([...Object.keys(a0), ...Object.keys(a1)])) { const on = a0[n] ?? null, off = a1[n] ?? null; if (on !== off && (b0[n] ?? null) === off && (b1[n] ?? null) === on) t.push([n, on, off]); } return t.length <= 4 ? t : []; };
         const A0 = K.map(AT);
+        const said = (x) => { const m = x.textContent.match(/^\s*(\d{1,2})(\s*(\/|of|–|-)\s*\d{1,2})?\s*$/i); return m ? +m[1] : -1; };
+        const near = []; if (nums) for (let a = e.parentElement, d = 0; a && a !== document.body && d < 4 && !near.length; a = a.parentElement, d++) for (const x of a.querySelectorAll('*')) if (!x.childElementCount && !e.contains(x) && !x.closest('button,a,svg,script,style') && said(x) === at() + 1) near.push(x);
         const home = e.scrollLeft, i0 = at(), C0 = cls(), j = i0 + 1 < K.length ? i0 + 1 : i0 - 1;
         put(e, home + K[j].getBoundingClientRect().left - K[i0].getBoundingClientRect().left); await wait(700);
-        const i1 = at(), C1 = cls(), A1 = K.map(AT);
+        const i1 = at(), C1 = cls(), A1 = K.map(AT), tells = i1 === i0 ? [] : near.filter((x) => x.isConnected && said(x) === i1 + 1);
+        for (const x of tells) x.setAttribute('data-pv-scr-nq', i);
         put(e, home); await wait(450);
         if (i1 === i0) continue;
         const t = [...C0[i0]].filter((c) => !C1[i0].has(c) && C1[i1].has(c) && !C0[i1].has(c)), ta = attrs ? flips(A0[i0], A1[i0], A0[i1], A1[i1]) : [];
         if ((t.length && t.length <= 4) || ta.length) out.push([i, t.length <= 4 ? t : [], ta]);
       }
       return out;
-    }, [marked, cur === 2]).catch(() => []);
+    }, [marked, cur === 2, !ruleOff('rowNumber')]).catch(() => []);
     const marks = sidesByName(arrows.map((f) => ({ ...f, by: pressSize(f) })));
     res.list = await page.evaluate(([marks, drags, autos, curs]) => {
       const out = []; let id = 0;
@@ -404,6 +412,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
         e.setAttribute('data-pv-scr', JSON.stringify(cfg));
         let p = e; for (let d = 0; d < 3 && p.children.length === 1; d++) p = p.children[0];
         if (p !== e) p.setAttribute('data-pv-scr-items', id);
+        for (const x of document.querySelectorAll(`[data-pv-scr-nq="${i}"]`)) { x.setAttribute('data-pv-scr-n', id); x.removeAttribute('data-pv-scr-nq'); }
         for (const m of mine) { const b = document.querySelector(`[data-pv-scb="${m.button}"]`); if (!b) continue; b.setAttribute('data-pv-scr-by', id + ':' + m.by); if (m.st) b.setAttribute('data-pv-scr-st', JSON.stringify(m.st)); }
         out.push({ ...cfg, kind: e.tagName.toLowerCase() + '.' + (e.getAttribute('class') || '').trim().split(/\s+/)[0], arrows: mine.map((m) => m.by) });
         id++;
@@ -412,7 +421,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
     }, [marks, [...drags], [...autos], curs]).catch(() => []);
   } finally {
     if (backHome) { await parkPointer(page, 0, 0); await rowsHome(page, autoIds); }
-    await page.evaluate((y) => { for (const e of document.querySelectorAll('[data-pv-scq],[data-pv-scb]')) { e.removeAttribute('data-pv-scq'); e.removeAttribute('data-pv-scb'); } scrollTo(0, y); }, y0).catch(() => {});
+    await page.evaluate((y) => { for (const e of document.querySelectorAll('[data-pv-scq],[data-pv-scb]')) { e.removeAttribute('data-pv-scq'); e.removeAttribute('data-pv-scb'); } for (const e of document.querySelectorAll('[data-pv-scr-nq]')) e.removeAttribute('data-pv-scr-nq'); scrollTo(0, y); }, y0).catch(() => {});
   }
   return res;
 }
@@ -450,8 +459,9 @@ var sts=btns.map(function(b){try{return JSON.parse(b.getAttribute('data-pv-scr-s
 function ends(){var x=tgt!==null?tgt:s.scrollLeft,m=max(),w=m<=1||x<=1?'s':x>=m-1?'e':'a';btns.forEach(function(b,i){var o=sts[i]&&sts[i][w];if(!o)return;
 for(var k in o){if(k==='disabled')b.disabled=!!o[k];else if(k==='aria-disabled'){if(o[k])b.setAttribute(k,o[k]);else b.removeAttribute(k)}else b.style.setProperty(k,o[k],'important')}})}
 btns.forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();e.stopImmediatePropagation();go(byOf(b));ends();auto()},true)});
-function here(){if(!c.cur&&!c.curA)return;var k=[].filter.call(holder.children,function(e){return e.getBoundingClientRect().width>8});if(k.length<2)return;var l=s.getBoundingClientRect().left,b=0,bd=Infinity;
-k.forEach(function(e,i){var d=Math.abs(e.getBoundingClientRect().left-l);if(d<bd){bd=d;b=i}});k.forEach(function(e,i){(c.cur||[]).forEach(function(n){if(e.classList.contains(n)!==(i===b))e.classList.toggle(n,i===b)});(c.curA||[]).forEach(function(a){var v=i===b?a[1]:a[2];if(v===null){if(e.hasAttribute(a[0]))e.removeAttribute(a[0])}else if(e.getAttribute(a[0])!==v)e.setAttribute(a[0],v)})})}
+var says=document.querySelectorAll('[data-pv-scr-n="'+c.id+'"]');
+function here(){if(!c.cur&&!c.curA&&!says.length)return;var k=[].filter.call(holder.children,function(e){return e.getBoundingClientRect().width>8});if(k.length<2)return;var l=s.getBoundingClientRect().left,b=0,bd=Infinity;
+k.forEach(function(e,i){var d=Math.abs(e.getBoundingClientRect().left-l);if(d<bd){bd=d;b=i}});[].forEach.call(says,function(e){var t=e.textContent,u=t.replace(/[0-9]+/,function(m){var v=String(b+1);while(v.length<m.length&&m.charAt(0)==='0')v='0'+v;return v});if(u!==t)e.textContent=u});k.forEach(function(e,i){(c.cur||[]).forEach(function(n){if(e.classList.contains(n)!==(i===b))e.classList.toggle(n,i===b)});(c.curA||[]).forEach(function(a){var v=i===b?a[1]:a[2];if(v===null){if(e.hasAttribute(a[0]))e.removeAttribute(a[0])}else if(e.getAttribute(a[0])!==v)e.setAttribute(a[0],v)})})}
 var st;s.addEventListener('scroll',function(){here();clearTimeout(st);st=setTimeout(ends,80)},{passive:true});
 addEventListener('load',ends);addEventListener('resize',ends);ends();here();
 var timer=null,over=false;function auto(){clearTimeout(timer);if(!c.auto||reduce||window.__pvStill||over)return;

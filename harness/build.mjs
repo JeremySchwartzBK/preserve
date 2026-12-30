@@ -2453,7 +2453,9 @@ function shuts(d,t){var b=null,byName=false;for(var e=t;e&&e.nodeType===1;e=e.pa
 // 2026-12-23): small, inside what the press changed. window.__pvNoShutBox before the script leaves these out.
 // (Or in one word: Rawls' X is a span "closeMenu" in a div "closeicon", around a drawn "icon-close"; a finger on the lines
 // shut the menu and one just beside them did not, 2026-12-30. window.__pvNoShutOneWord leaves these out.)
-if(!b&&!window.__pvNoShutBox)for(var e2=t,k=0;e2&&e2.nodeType===1&&k<4;e2=e2.parentNode,k++){var cn=String(e2.className&&e2.className.baseVal!=null?e2.className.baseVal:e2.className||'');if(/(^|[\\s_-])(close|dismiss)([\\s_-]|$)/i.test(cn)||(!window.__pvNoShutOneWord&&/(^|[\\s_-])(close|dismiss)(menu|nav|drawer|modal|popup|panel|icon|btn|button|x)([\\s_-]|$)/i.test(cn))){var q=e2.getBoundingClientRect();if(q.width&&q.width<=160&&q.height<=160){b=e2;byName=true;break}}}
+// (Or by its label or a mark alone: Homebred's X is <transition-root aria-label="close" data-off-canvas--close> around a drawn
+// cross, and its phone menu could not be shut, 2026-12-30. window.__pvNoShutMark leaves these out.)
+if(!b&&!window.__pvNoShutBox)for(var e2=t,k=0;e2&&e2.nodeType===1&&k<4;e2=e2.parentNode,k++){var cn=String(e2.className&&e2.className.baseVal!=null?e2.className.baseVal:e2.className||'');if(/(^|[\\s_-])(close|dismiss)([\\s_-]|$)/i.test(cn)||(!window.__pvNoShutOneWord&&/(^|[\\s_-])(close|dismiss)(menu|nav|drawer|modal|popup|panel|icon|btn|button|x)([\\s_-]|$)/i.test(cn))||(!window.__pvNoShutMark&&(/^\\s*close\\s*$/i.test((e2.getAttribute&&e2.getAttribute('aria-label'))||'')||[].some.call(e2.attributes||[],function(a){return /^data-(.*[-_])?close$/.test(a.name)})))){var q=e2.getBoundingClientRect();if(q.width&&q.width<=160&&q.height<=160){b=e2;byName=true;break}}}
 // (A small box that takes the press itself and holds one control, which says it closes: Contour & Kin's <drawer-close-button>
 // around a button "Close menu" too small to be hit; its phone menu could not be shut, 2026-12-29.)
 if(!b&&!window.__pvNoShutWords)for(var e3=t,j=0;e3&&e3.nodeType===1&&j<3&&!b;e3=e3.parentNode,j++){var q3=e3.getBoundingClientRect();if(q3.width>90||q3.height>90)break;var c3=e3.querySelectorAll('button,a,[role="button"]');if(c3.length===1&&!(e3.textContent||'').replace(c3[0].textContent||'','').trim())b=c3[0]}
@@ -2712,6 +2714,7 @@ if(f>=1){at.nodeValue=end;return}mine=text(F.v+(E.v-F.v)*pace(f));at.nodeValue=m
 io.observe(el)})})()</script>`;
 // -> how many numbers the copy will count. Not one the site's own kept code counts again itself (countedNumbers).
 export function countUps($) {
+  $('[data-pv-scr-n]').removeAttr('data-pv-count');
   let n = 0;
   $('[data-pv-count]').each((_, el) => { const e = $(el); if (e.is('[data-pv-num]') || e.find('[data-pv-num]').length || e.closest('[data-pv-num]').length) { e.removeAttr('data-pv-count'); return; } n++; });
   if (n) $('body').append(COUNT_SCRIPT);
@@ -2720,6 +2723,8 @@ export function countUps($) {
 // -> how many numbers were set back to the page as sent. A figure the capture saw at nought where the page was sent
 // with a value had not counted yet: it gets no saved text to fall back on.
 export function countedNumbers($) {
+  // (Not the number that tells where a sliding row stands: the row's own player writes it, scrollers.mjs.)
+  $('[data-pv-scr-n]').removeAttr('data-pv-num0');
   const marked = $('[data-pv-num0]'); if (!marked.length) return 0;
   const runs = $('script').toArray().some((el) => !/^preserve-/.test($(el).attr('id') || '') && /^(|module|text\/javascript|application\/javascript)$/.test(($(el).attr('type') || '').trim().toLowerCase()));
   const dg = (t) => t.replace(/\D/g, ''); let n = 0;

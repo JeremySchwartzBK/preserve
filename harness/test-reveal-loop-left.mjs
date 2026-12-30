@@ -17,10 +17,10 @@ if(x.target===c&&!c.__on){c.__on=1;var s=performance.now();(function g(){var k=M
 new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting&&!c.__on){c.__on=1;var s=performance.now();(function g(){var k=Math.min(1,(performance.now()-s)/600);c.style.opacity=String(k);if(k<1)requestAnimationFrame(g)})()}})},{threshold:0}).observe(c);</script>`;
 // A Swiper slideshow that plays by itself: the slide whose turn comes grows. That is no entrance (Sharge's quotes
 // stayed large, several at once; 2026-12-29); one that fades in as the section is reached still is.
-const slider = `<!doctype html><style>body{margin:0}.gap{height:1600px}.swiper-wrapper{display:flex}.swiper-slide{width:100px;height:200px;margin:20px;background:#36c;transform:scale(.9);transition:transform .3s}.swiper-slide-active{transform:scale(1.1)}#fade{opacity:0;transform:none;transition:opacity .4s}#fade.in{opacity:1}</style>
-<div class="gap"></div><div class="swiper swiper-initialized"><div class="swiper-wrapper"><div class="swiper-slide swiper-slide-active"></div><div class="swiper-slide" id="turn"></div><div class="swiper-slide" id="fade"></div></div></div><div class="gap"></div>
+const slider = `<!doctype html><style>body{margin:0}.gap{height:1600px}.swiper-wrapper{display:flex}.swiper-slide{width:100px;height:200px;margin:20px;background:#36c;transform:scale(.9);transition:transform .3s}.swiper-slide-active{transform:scale(1.1)}#fade{opacity:0;transform:none;transition:opacity .4s}#fade.in{opacity:1}#dot{display:block;width:10px;height:10px;background:#c33;transition:width .3s}#dot::after{content:"";display:block;height:10px;width:0;background:#000;opacity:0;transition:opacity .3s,width 1s}#dot.on{width:50px}#dot.on::after{opacity:1;width:100%}</style>
+<div class="gap"></div><div class="swiper swiper-initialized"><span class="swiper-pagination-bullet" id="dot"></span><div class="swiper-wrapper"><div class="swiper-slide swiper-slide-active"></div><div class="swiper-slide" id="turn"></div><div class="swiper-slide" id="fade"></div></div></div><div class="gap"></div>
 <script>var b=document.querySelector('.swiper'),go=0;b.swiper={autoplay:{running:true},params:{autoplay:{enabled:true,delay:3000}}};
-new IntersectionObserver(function(es){es.forEach(function(x){if(!x.isIntersecting||go)return;go=1;document.getElementById('fade').className+=' in';setTimeout(function(){b.querySelector('.swiper-slide-active').classList.remove('swiper-slide-active');document.getElementById('turn').classList.add('swiper-slide-active')},150)})}).observe(b);</script>`;
+new IntersectionObserver(function(es){es.forEach(function(x){if(!x.isIntersecting||go)return;go=1;document.getElementById('fade').className+=' in';setTimeout(function(){b.querySelector('.swiper-slide-active').classList.remove('swiper-slide-active');document.getElementById('turn').classList.add('swiper-slide-active');document.getElementById('dot').classList.add('on')},150)})}).observe(b);</script>`;
 const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url === '/slider' ? slider : live); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
 const browser = await launch();
@@ -42,9 +42,10 @@ try {
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const page = await browser.newPage({ viewport: { width: 400, height: 800 } });
     await page.goto(`http://127.0.0.1:${srv.address().port}/slider`, { waitUntil: 'load' }); await sleep(300); await scrollReveals(page);
-    const r = await page.evaluate(() => ['turn', 'fade'].map((i) => document.getElementById(i).hasAttribute('data-pv-reveal'))); await page.close(); return r;
+    const r = await page.evaluate(() => ['turn', 'fade', 'dot'].map((i) => document.getElementById(i).hasAttribute('data-pv-reveal'))); await page.close(); return r;
   };
-  assert.deepEqual(await slides(), [false, true], 'a slide growing at its turn is no entrance, one fading in is');
-  assert.deepEqual(await slides('revealNotTurn'), [true, true], 'the rule off: both are');
+  assert.deepEqual(await slides(), [false, true, false], 'a slide growing at its turn is no entrance, nor is its dot, one fading in is');
+  assert.deepEqual(await slides('revealNotTurn'), [true, true, false], 'the rule off: both are');
+  assert.deepEqual(await slides('revealNotDot'), [false, true, true], 'without the rule for dots (Koiyu, 2026-12-30) the dot is one');
   console.log('reveal loop left: ok');
 } finally { await browser.close(); srv.close(); }

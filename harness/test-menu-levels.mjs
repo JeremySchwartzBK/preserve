@@ -150,7 +150,7 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
   }
   // A list that says one of its rows is open, a row that says it is the one, and a way back that is a link to this very
   // page (Kidznbaby): the copy hid the open row with the others, and no row had a way back.
-  for (const off of ['', 'levelsOwnMark', 'levelsBackLink']) {
+  for (const off of ['', 'levelsOwnMark', 'levelsBackLink,levelsBackWord']) {
     const row = (n, a, b) => `<li><a href="/${n}">${n}</a><a class="t toggle" href="./">+</a><ul><li><a class="t toggle toggle-back back" href="./">Return</a></li><li><a href="/${a}">${a}</a></li><li><a href="/${b}">${b}</a></li></ul></li>`;
     const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}ul{list-style:none;margin:0;padding:0}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}#top>li{position:relative}#top>li>.toggle{position:absolute;right:0;top:0;width:50px}li>ul{display:none}#top.one>li:not(.me){display:none}#top.one>li.me>a{display:none}#top.one>li.me>ul{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
 <div id="box" data-pv-at="2"><ul id="top">${row('Prams', 'Round', 'Square')}${row('Seats', 'Front', 'Rear')}${row('Cots', 'Oak', 'Pine')}<li><a href="/n">News</a></li></ul></div><main style="height:2000px"><a href="/x">Read</a></main>
@@ -159,8 +159,8 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://own.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://own.test/');
     const out = await recordMenuLevels(p); assert.equal(out.kept, 3, off + JSON.stringify(out));
-    const back = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1).filter((d) => d.u.by).length); assert.equal(back, off === 'levelsBackLink' ? 0 : 3, off + ' ways back');
-    if (off !== 'levelsBackLink') {
+    const back = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1).filter((d) => d.u.by).length); assert.equal(back, /BackLink/.test(off) ? 0 : 3, off + ' ways back');
+    if (!/BackLink/.test(off)) {
       await p.evaluate(() => document.querySelectorAll('script:not([type])').forEach((s) => s.remove()));
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')); fs.mkdirSync(path.join(dir, 'a')); const html = (await p.content()).replace('</body>', `${ACT_SCRIPT}</body>`); for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `${l}.html`), html);
       const r = await ownCss(dir); for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
@@ -171,6 +171,19 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
       if (off) assert.notEqual(await seen(), 'Return Front Rear', 'with the rule off the open row is hidden'); else { assert.equal(await seen(), 'Return Front Rear', 'the pressed row shows what it holds'); assert.equal(await tap('Return'), 'Prams + Seats + Cots + News', 'and leads back'); await q.touchscreen.tap(370, 60 + 88 + 20); await q.waitForTimeout(150); assert.equal(await seen(), 'Return Oak Pine'); }
     }
     delete process.env.PRESERVE_OFF; await p.context().close();
+  }
+  // A "Back" that carries the address of the row that opened the level, which the site's script never follows (Homebred).
+  for (const off of ['', 'levelsBackWord']) {
+    const row = (n, a, b) => `<li><a class="t" href="/${n}" aria-haspopup="true">${n}</a><ul><li><a class="t up" href="/${n}">Back</a></li><li><a href="/${a}">${a}</a></li><li><a href="/${b}">${b}</a></li><li><a href="/${b}2">${b}2</a></li></ul></li>`;
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}ul{list-style:none;margin:0;padding:0}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}li>ul{display:none}#top.one>li:not(.me){display:none}#top.one>li.me>a{display:none}#top.one>li.me>ul{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><ul id="top">${row('Prams', 'Round', 'Square')}${row('Seats', 'Front', 'Rear')}<li><a href="/n">News</a></li><li><a href="/c">Contact</a></li></ul></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');const top_=document.querySelector('#top');top_.querySelectorAll('.t').forEach((a)=>a.onclick=(e)=>{e.preventDefault();const li=a.closest('#top>li'),up=a.matches('.up');top_.classList.toggle('one',!up);li.classList.toggle('me',!up)})</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://word.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://word.test/');
+    const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; assert.equal(out.kept, 2, off + JSON.stringify(out));
+    assert.equal(await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1).filter((d) => document.querySelector(`[data-pv-at="${d.u.by}"]`)?.innerText === 'Back').length), off ? 0 : 2, off + ' ways back at an address of their own');
+    await p.context().close();
   }
   // Tabs over a menu's lists, with a heading that says which one is out (Penny Skateboards): one takes the other's place,
   // the first can be gone back to, and the heading starts on the first one's words.
