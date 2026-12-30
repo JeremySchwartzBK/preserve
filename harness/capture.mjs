@@ -4994,7 +4994,7 @@ export async function headerScroll(page) {
   const read = () => page.evaluate(([attrs, same, sty, hgt]) => { const h = (window.__pvHdrDrawn || ((a, b) => (a && b && b.contains(a) ? b : a || b))(document.getElementById('header'), document.querySelector('header') || window.__pvHdrRoot || null)); if (!h) return null; const look = (e) => [...(sty ? ['background-color', 'backdrop-filter', 'color', 'box-shadow', 'border-color', 'border-bottom-color'].map((q) => [q, e.style.getPropertyValue(q)]).filter(([, v]) => v && v.length <= 80 && !/["\\\]]/.test(v)).map(([q, v]) => `~${q}=${v}`) : []), ...(hgt && e.style.getPropertyValue('height').length <= 24 ? ['~height=' + e.style.getPropertyValue('height')] : []), ...(e.getAttribute('class') || '').split(/\s+/).filter(Boolean), ...(attrs ? [...e.attributes].filter((a) => /^data-/.test(a.name) && !/^data-(pv|preserve)/.test(a.name) && a.value.length <= 40 && !/["\\\]]/.test(a.value)).map((a) => `@${a.name}=${a.value}`) : [])]; const outs = window.__pvHdrOuts || [], all = [h, ...h.querySelectorAll('*'), ...outs];
     if (!same) return all.map(look);
     if (!window.__pvHsId) { window.__pvHsId = new WeakMap(); window.__pvHsN = all.length; all.forEach((e, i) => window.__pvHsId.set(e, i)); }
-    const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = outs.includes(e) ? look(e).filter((c) => c[0] === '@' || c.startsWith('~height=')) : look(e); } return out; }, [attrs, same, sty, hgt]);
+    const out = new Array(window.__pvHsN).fill(null); for (const e of all) { const k = window.__pvHsId.get(e); if (k !== undefined) out[k] = e === document.documentElement ? look(e).filter((c) => c[0] !== '@' && c[0] !== '~') : outs.includes(e) ? look(e).filter((c) => c[0] === '@' || c.startsWith('~height=')) : look(e); } return out; }, [attrs, same, sty, hgt]);
   await page.evaluate(() => { delete window.__pvHsId; delete window.__pvHdrRoot; delete window.__pvHdrDrawn; delete window.__pvHdrOuts; }).catch(() => {});
   // A site with no <header> and nothing called "header": the box the window holds at its top that carries the site's
   // ways about (a link home, a menu) is its header all the same. Primitive Skate's is a plain box, "site-header",
@@ -5036,6 +5036,11 @@ export async function headerScroll(page) {
     for (let p = h.parentElement; p && p !== document.body && outs.length < 4; p = p.parentElement) { const q = p.getBoundingClientRect(); if (Math.abs(q.height - r.height) > 2 || Math.abs(q.width - r.width) > 2) break; outs.push(p); }
     window.__pvHdrOuts = outs;
   }).catch(() => {});
+  // And the page's root, for its class names: Fiesta Factory's theme writes "sticky-header-active nav-bar-hidden" on <html>
+  // as the page leaves the top, which folds the bar of menus away, and nothing watched it (the scroll spy looks inside
+  // the body only), so the copy's header kept its full height (Shopify held-back stores, 2026-12-30). Other platforms.
+  // PRESERVE_OFF=headerRootClass
+  if (same && !ruleOff('headerRootClass')) await page.evaluate(() => { window.__pvHdrOuts = [...(window.__pvHdrOuts || []), document.documentElement]; }).catch(() => {});
   // (With heights noted, a look is read once it has stopped changing: such a fold is drawn out over a moment, and
   // a height read half way, "34.7px", is no state of the header.)
   // (Where each step really came to is kept for the note below: a page that does not move when asked shows nothing.)

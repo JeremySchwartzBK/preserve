@@ -188,6 +188,10 @@ export async function applyThrottle(page, profile) {
   return cdp;
 }
 
+// A bar of announcements by its name, but not one with a menu of links in it, nor a part inside such a one (below).
+// (A <nav> alone says little: Hikeep's yellow sale bar is one, with social icons beside its message.)
+const MENU_IN = ':has([data-navigation] a[href], [class*="navigation__link"] a[href], [class*="bar__links"] a[href])';
+const noMenu = (sel) => ((process.env.PRESERVE_OFF || '').split(',').includes('barWithMenu') ? sel : `${sel}:not(${MENU_IN}):not([id*="announcement"]${MENU_IN} *)`);
 // Elements Squarespace uses for marketing overlays (announcement bar, promo popup, cookie banner).
 export const OVERLAY_SELECTORS = [
   // The bar's drop zone, but not one that is the site's header: older templates (Squarespace 7.0, e.g. Marquee on Modern
@@ -269,10 +273,13 @@ export const OVERLAY_SELECTORS = [
   '#inkindmodal',
   // Prototype Shopify adapter (PRESERVE_PLATFORM=shopify): theme announcement bars and email-signup / chat apps.
   ...(process.env.PRESERVE_PLATFORM === 'shopify' ? [
-    '.shopify-section--announcement-bar', '.shopify-section-group-header-group[id*="announcement"]', 'announcement-bar', '.announcement-bar-section', '[id*="announcement-bar"]',
+    // (Not a bar that also holds the site's own ways about: Fiesta Factory's "announcement bar" is the thin row at the very
+    // top with The Fiesta Story, Outlet Stores and three more beside its message, and the copy lost all five; Shopify
+    // held-back stores, 2026-12-30. Such a bar is part of the header and stays whole. PRESERVE_OFF=barWithMenu)
+    ...['.shopify-section--announcement-bar', '.shopify-section-group-header-group[id*="announcement"]', 'announcement-bar', '.announcement-bar-section', '[id*="announcement-bar"]'].map(noMenu),
     // Any section named for announcements that is not one of the page template's own (the header group's or a fixed
     // one: Fjallraven Australia's #shopify-section-announcement, Spence's "...__announcement" in group-header).
-    '.shopify-section[id*="announcement"]:not([id^="shopify-section-template--"])',
+    noMenu('.shopify-section[id*="announcement"]:not([id^="shopify-section-template--"])'),
     // (Klaviyo's forms were named here whole, which also took away the sign-up form a store places in its page, most
     // often in the footer: Vino Disco's footer was saved with the heading "subscribe to our newsletter" and nothing
     // under it, and since the same list hides them in the live pictures no check saw it, Shopify round 5, 2026-12-26.
@@ -1275,11 +1282,14 @@ export const BOT_WALL_MESSAGE = 'the site showed our browser a bot check instead
 // Webflow's own slider (.w-slider) has arrows that are boxes with a button's role, named by side (w-slider-arrow-right,
 // "next slide"): none of the names above fit, so its sliders were recorded as having no way to move (Volatus, Kintsugi
 // Health, Linker; Webflow round 1, 2026-12-10).
+// And a plain box that takes the keyboard and is named as the row's "next" part ("carousel--next"): Homebred's five product
+// rows have no other arrows, were recorded by dragging them, and their arrows did nothing in the copy (Shopify held-back
+// stores, 2026-12-30). Not a slide marked as the next one.
 // What is found this way is only ever a candidate: the capture and the check go by what happens when it is pressed.
 // Every platform but Squarespace for now (PRESERVE_PLATFORM), until a Squarespace site check shows the wider names change nothing there.
 const SHOP = otherPlatform();
-const SHOP_NEXT = ', button[class*="next" i]:not([class*="next-section" i]), [role="button"][class*="next" i], button[name="next"], button[class*="forward" i], button[aria-label*="forward" i], [role="button"][aria-label*="next" i], .w-slider-arrow-right';
-const SHOP_PREV = ', button[class*="prev" i], [role="button"][class*="prev" i], button[name="previous"], button[name="prev"], button[class*="--back" i], button[aria-label*="back" i], [role="button"][aria-label*="prev" i], .w-slider-arrow-left';
+const SHOP_NEXT = ', button[class*="next" i]:not([class*="next-section" i]), [role="button"][class*="next" i], button[name="next"], button[class*="forward" i], button[aria-label*="forward" i], [role="button"][aria-label*="next" i], .w-slider-arrow-right, :is(div, span)[tabindex][class*="--next" i]:not([class*="slide--next" i], [class*="item--next" i], [class*="block--next" i])';
+const SHOP_PREV = ', button[class*="prev" i], [role="button"][class*="prev" i], button[name="previous"], button[name="prev"], button[class*="--back" i], button[aria-label*="back" i], [role="button"][aria-label*="prev" i], .w-slider-arrow-left, :is(div, span)[tabindex][class*="--prev" i]:not([class*="slide--prev" i], [class*="item--prev" i], [class*="block--prev" i])';
 const SHOP_GAL = ', .splide, .glide, .keen-slider, .embla, .owl-carousel, :not(html, body)[class*="slideshow" i], :not(html, body)[class*="carousel" i], :not(html, body, input)[class*="slider" i]';
 export const GALLERY_SEL = '.sqs-gallery-container, .gallery-slideshow, .gallery-reel, .gallery-fullscreen-slideshow, .gallery-strips, .user-items-list-carousel, .user-items-list-banner-slideshow, .user-items-list-simple, .summary-carousel, .sqs-gallery-block-slideshow, .sqs-gallery-block-carousel, .swiper, .ps-gallery, :not(html, body)[class*="slideshow" i], :not(html, body)[class*="carousel" i]' + (SHOP ? ', .flickity-enabled, .slick-slider.slick-initialized, .splide, .glide, .keen-slider, :not(html, body, input)[class*="slider" i]' : '');
 export const NEXT_SEL = '.gallery-slideshow-control-btn[data-next], button[data-next], a[data-next], [role="button"][data-next], .user-items-list-carousel__arrow-button--right, .gallery-reel-control-btn[data-next], .sqs-gallery-controls .next, .ps-gallery-controls .next, .summary-carousel-pager-next, .swiper-button-next, button[aria-label*="next" i]' + (SHOP ? SHOP_NEXT : '');
