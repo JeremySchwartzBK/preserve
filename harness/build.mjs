@@ -590,7 +590,9 @@ function lastA(){var c=capA();for(var i=0;i<n;i++)if(sl[i].offsetLeft-sl[0].offs
 // (Shopify held-back stores, 2026-12-30). window.__pvNoSwCen: from the left edge, as before.
 var cen=!!cfg.cen&&!still&&!V&&!window.__pvNoSwCen;
 function lastI(){return cen?n-1:auto?lastA():Math.max(0,n-spv)}
-function off(sw1){if(cen){var c0=sl[Math.max(0,Math.min(Math.round(cur),n-1))];return auto?c0.offsetLeft-sl[0].offsetLeft-(cw()-c0.offsetWidth)/2:Math.min(cur,n-1)*(sw1+gap)-(cw()-sw1)/2}return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,n-spv)*(sw1+gap)}
+// (A row with fewer cards than fit stays at its start: Little Amps' two products, in a row for four, stood against its
+// right end; Shopify held-back stores, 2026-12-30. window.__pvNoSwFew: as before.)
+function off(sw1){if(cen){var c0=sl[Math.max(0,Math.min(Math.round(cur),n-1))];return auto?c0.offsetLeft-sl[0].offsetLeft-(cw()-c0.offsetWidth)/2:Math.min(cur,n-1)*(sw1+gap)-(cw()-sw1)/2}return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,window.__pvNoSwFew?n-spv:Math.max(0,n-spv))*(sw1+gap)}
 function bpNow(){var b=cfg.bp;if(!b||still)return;var w=b.box?sw.clientWidth:window.innerWidth,v=b.base[0],g=b.base[1];
 var gr=b.base[2];b.at.forEach(function(x){if(w>=x[0]){if(x[1]!=='-')v=x[1];if(x[2]!=='-')g=x[2];if(x[3]!=null&&x[3]!=='-')gr=x[3]}});if(gr!=null&&!window.__pvNoSwGroup)spg=Math.max(1,+gr||1);
 if(typeof v==='number'){spv=v;auto=false}else auto=true;
