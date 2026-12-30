@@ -1,4 +1,5 @@
 [
+  {"name": "In an embed the Tour note is at least 80% of its normal size, grown once, and stays inside the frame", "file": "test-tour-embed-readable.mjs", "secs": 15},
   {"name": "The lightbox opens a Preserve over a portfolio page (computer and phone); the embed card copies its line and downloads the top of the Preserve", "file": "test-lightbox-share.mjs", "secs": 25},
   {"name": "The final Tour stop says See the Team, See the Tools or Back to home", "file": "test-tour-see-team.mjs", "secs": 20},
   {"name": "A Tour the visitor closed stays closed on the next page, even when it starts open", "file": "test-tour-stay-shut.mjs", "secs": 15},

@@ -28,7 +28,10 @@ const view = `https://view.preserve.studio/c/${id}/`;
 </div>
 <script>
   document.querySelectorAll<HTMLElement>('.demo').forEach((box) => {
-    let frame: HTMLIFrameElement | null = null, layout = '';
+    let frame: HTMLIFrameElement | null = null, layout = '', scale = 1;
+    // The Preserve needs the scale to keep its Tour readable. A message sent before the frame loads is lost, so send it
+    // again once it has loaded (Jeremy, 2026-12-30: Tour text was tiny on this demo).
+    const post = () => { try { frame?.contentWindow?.postMessage({ type: 'preserve-scale', scale }, '*'); } catch {} };
     const fit = () => {
       const want = innerWidth < 760 ? 'mobile' : 'desktop', v = want === 'desktop' ? 1440 : 390;
       box.closest('.browser')?.classList.toggle('phone', want === 'mobile');
@@ -38,6 +41,7 @@ const view = `https://view.preserve.studio/c/${id}/`;
         frame.title = `Live snapshot of ${box.dataset.name}`;
         frame.referrerPolicy = 'no-referrer';
         frame.src = box.dataset.view + want;
+        frame.addEventListener('load', post);
         box.appendChild(frame);
         layout = want;
       }
@@ -46,7 +50,7 @@ const view = `https://view.preserve.studio/c/${id}/`;
       frame.style.height = Math.ceil(h / s) + 'px';
       frame.style.left = Math.max(0, (w - v * s) / 2) + 'px';
       frame.style.transform = `scale(${s})`;
-      try { frame.contentWindow?.postMessage({ type: 'preserve-scale', scale: s }, '*'); } catch {}
+      scale = s; post();
     };
     const io = new IntersectionObserver((seen) => {
       if (!seen.some((x) => x.isIntersecting)) return;

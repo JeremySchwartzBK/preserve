@@ -384,7 +384,9 @@
     if (openIdx >= 0 && card.classList.contains('pt-stop')) {
       var kd = scaleK(); card.classList.add('pt-dock');
       card.style.left = ''; card.style.top = ''; card.style.bottom = (DOCK_GAP * kd) + 'px';
-      card.style.transform = kd !== 1 ? 'scale(' + kd + ')' : '';
+      // In an embed the viewer's frame-scale style already grows the card back (scale: --preserve-k); growing it here
+      // too made it twice the size (found 2026-12-29). It grows from its bottom corner, so it stays on screen.
+      card.style.transform = ''; card.style.transformOrigin = kd !== 1 ? '0 100%' : '';
       return;
     }
     card.classList.remove('pt-dock'); card.style.bottom = '';
