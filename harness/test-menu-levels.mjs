@@ -376,5 +376,16 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
     if (off) assert.notEqual(open, '111rgb(40, 40, 40)', off); else { assert.equal(open, '111rgb(40, 40, 40)'); assert.equal(await tap(4), '110rgb(40, 40, 40)'); }
     await q.context().close();
   }
+  // A menu that is the browser's own popover changes no name and no mark as it opens: the player marks it, so that the
+  // stylesheet holds its open look (Dos Foxes' phone menu opened and drew nothing, 2026-12-30).
+  {
+    const recs = [{ k: 'c', t: ['1'], ch: { 2: { a: { 'preserve-pop': [null, ''] } } }, add: [], u: { again: true } }];
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button{display:block;height:44px}#side{margin:60px 0 0;border:0;opacity:0;display:none;width:300px;height:500px;background:#ddf}#side:popover-open{display:block;opacity:1}</style></head><body><button data-pv-at="1">=</button><aside id="side" popover="auto" data-pv-at="2" data-pv-pop="{}"><a href="/t">Tops</a></aside><main style="height:2000px">Shop</main><script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(recs)}</script>${ACT_SCRIPT}</body></html>`;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')); fs.mkdirSync(path.join(dir, 'a')); for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `${l}.html`), src);
+    const r = await ownCss(dir); for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
+    const q = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await q.goto('file://' + path.join(dir, 'mobile.html'));
+    const tap = async () => { await q.locator('[data-pv-at="1"]').tap(); await q.waitForTimeout(150); return q.evaluate(() => { const e = document.querySelector('aside'), c = getComputedStyle(e); return [c.display, c.opacity, e.getBoundingClientRect().width].join(); }); };
+    assert.equal(await tap(), 'block,1,308'); assert.ok((await tap()).startsWith('none')); await q.context().close();
+  }
   console.log('ok');
 } finally { await b.close(); }

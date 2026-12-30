@@ -1117,12 +1117,18 @@ export function markPromos() {
   // PRESERVE_OFF=promoHides (window.__pvNoPromoHides)
   if (!SQS && !window.__pvNoPromoHides) {
     const HID = '[data-focus-on-hidden],[data-aria-hidden="true"]', hid = document.querySelectorAll(HID), shut = document.body.style.pointerEvents === 'none';
-    const layer = (hid.length || shut) && [...document.querySelectorAll('[data-preserve-promo]')].some((e) => !e.closest(HID) && /^(IFRAME|DIALOG)$|-/.test(e.tagName) || !e.closest(HID) && (e.shadowRoot || e.querySelector('iframe,[role="dialog"],[aria-modal="true"]') || e.matches('[role="dialog"],[aria-modal="true"]')));
+    // (And the browser's own word for it, "inert", on each part beside the window: Almada Label's cookie window left the
+    // header, the main part and the footer so, nothing on the phone page could be pressed while it was recorded, and
+    // nothing in the copy; held-back stores, 2026-12-30. Told by the page's main part, which is never so at rest.
+    // PRESERVE_OFF=promoInert, window.__pvNoPromoInert)
+    const main = document.querySelector('main,[role="main"]'), off = !window.__pvNoPromoInert && main && main.closest('[inert]') ? [...document.querySelectorAll('[inert]')].filter((e) => !e.parentElement.closest('[inert]') && !e.closest('[data-preserve-promo]') && e.checkVisibility()) : [];
+    const layer = (hid.length || shut || off.length) && [...document.querySelectorAll('[data-preserve-promo]')].some((e) => !e.closest(HID) && /^(IFRAME|DIALOG)$|-/.test(e.tagName) || !e.closest(HID) && (e.shadowRoot || e.querySelector('iframe,[role="dialog"],[aria-modal="true"]') || e.matches('[role="dialog"],[aria-modal="true"]')));
     const own = layer && [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')].some((e) => { if (e.closest('[data-preserve-promo]') || e.closest(HID) || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false; const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 40 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; });
     if (layer && !own) {
       // (What stood hidden before keeps that: only a part that is drawn beside or below the window is given back to readers.)
       for (const e of hid) { e.removeAttribute('data-focus-on-hidden'); e.removeAttribute('data-aria-hidden'); const r = e.getBoundingClientRect(); if (/^(STYLE|SCRIPT|LINK|TEMPLATE)$/.test(e.tagName) || (r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))) e.removeAttribute('aria-hidden'); }
       if (shut) document.body.style.removeProperty('pointer-events');
+      for (const e of off) { e.removeAttribute('inert'); const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth) e.removeAttribute('aria-hidden'); }
     }
   }
   if (window.__pvPromoIds) for (const e of document.querySelectorAll('[data-preserve-promo][id]')) if (e.id) window.__pvPromoIds.add(e.id);
