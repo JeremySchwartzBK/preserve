@@ -64,6 +64,25 @@ try {
     await c2.close();
   }
   delete process.env.PRESERVE_OFF;
+  // The same arrow on a page whose phone menu, pressed before it, is left standing open: the arrow does nothing while
+  // the menu is open, so it is pressed before the menu (2026-12-30).
+  const MENU = SITE.replace('</body>', '<div id="panel" hidden style="position:fixed;inset:0;background:#345;z-index:9">All pages</div></body>')
+    .replace('>Site</div>', '><button id="menu" style="width:60px;height:40px">Pages</button></div>').replace('</body>', '<script src="https://static1.squarespace.com/site.js"></script></body>').replace('class="arrow"', 'class="arrow scroll-indicator"');
+  const OPENS = `document.getElementById('menu').addEventListener('click', function () { document.getElementById('panel').hidden = false; window.open1 = 1; });`;
+  const GOES = `document.addEventListener('DOMContentLoaded', function () { document.getElementById('down').addEventListener('click', function () { if (!window.open1) window.scrollTo({ top: 600, behavior: 'smooth' }); }); });`;
+  for (const off of ['', 'scrollArrowFirst']) {
+    process.env.PRESERVE_OFF = off;
+    const c3 = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c3.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: MENU }));
+    await c3.route('https://theme.test/site.js', (r) => r.fulfill({ contentType: 'text/javascript', body: OPENS }));
+    await c3.route('https://static1.squarespace.com/site.js', (r) => r.fulfill({ contentType: 'text/javascript', body: GOES }));
+    await c3.addInitScript(LISTEN_INIT);
+    const p3 = await c3.newPage(); await p3.goto('https://site.test/'); await sleep(600);
+    const r3 = await recordInteractions(p3, 'desktop'), m = await p3.evaluate(() => [document.getElementById('down').getAttribute('data-pv-goto'), window.open1]);
+    assert.equal(m[1], 1, 'the menu was pressed in this run'); assert.equal(!!m[0], !off, `${off || 'the arrow beside a menu left open'}: ${m} ${JSON.stringify(r3.skipped)}`);
+    await c3.close();
+  }
+  delete process.env.PRESERVE_OFF;
   // A header that hides while the page goes down was hiding as a tab far down the page was tried: its "bar-hidden" is
   // the scroll's doing, not the tab's (SoccerMaxx, Shopify, 2026-12-28; interact.mjs barNamesAside).
   const BAR = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5;transition:transform .2s}#h.bar-hidden{transform:translateY(-100%)}
