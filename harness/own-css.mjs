@@ -1096,6 +1096,14 @@ async function layoutCss(base, stage, layout, report) {
             if (own(a)) { sel = stateSel0(a, mine[a]) + tail; unique.add(a); }
             else { const s = t.sib[k].find(own); if (s !== undefined) { sel = stateSel0(s, mine[s]) + ` ~ .u${a}` + tail; unique.add(s); unique.add(a); } }
           }
+          // (Or one that stands anywhere else on the page: Almada's shade gets the same class from its menu and its cart, and a
+          // rule of the site's, "no shade while the menu is open", asks for the menu, which comes later in the page. Drawn for
+          // the cart, the shade lay over the open menu and took every press; Shopify, 2026-12-30. PRESERVE_OFF=actsMarkElsewhere)
+          if (!sel && !ruleOff('actsMarkElsewhere')) {
+            let best = null;
+            for (const x in mine) { const tx = T.get(+x); if (!tx || !own(x)) continue; const ups = new Set(tx.up), k = t.up.findIndex((a) => ups.has(a)); if (k >= 0 && (!best || k < best.k)) best = { k, x: +x }; }
+            if (best) { const a = t.up[best.k]; sel = `.u${a}:has(${stateSel0(best.x, mine[best.x])})${a === +e.i ? '' : ` .u${e.i}`}`; unique.add(a); unique.add(best.x); }
+          }
           if (sel) { stateRules[e.at] = `${sel}${e.ps}{${e.text}}`; n++; }
         }
         if (n) report.actsOwnMark = n; actLog = null;

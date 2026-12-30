@@ -31,7 +31,7 @@ ${dead ? '' : "document.querySelectorAll('.next').forEach(function(b){b.onclick=
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'controls-'));
 const linked = row().replace('<section data-section-id="s2">', '<section data-section-id="s3"><div style="width:900px;height:200px;margin:0 auto"><a id="more" href="/services" style="display:inline-flex">Learn More<span class="text-link-arrow-wrap" style="display:inline-block;width:24px;height:24px;transition:transform .3s"></span></a><a id="card" href="/article" style="display:block;position:relative;width:300px;height:120px;background:#ddd"><img class="last-article-arrow" alt="" style="position:absolute;right:10px;top:10px;width:40px;height:40px;background:#333" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></a></div></section><section data-section-id="s2">').replace('</script>', ";document.getElementById('more').addEventListener('click',function(){this.lastChild.style.transform='translateX(40px)';this.parentNode.style.background='#fc0'});</script>");
-const pages = { linked, live: row(), dead: row({ dead: true }), nodots: row({ dots: false }), thin: row({ stroke: 1 }), strips: row({ strips: true }) };
+const pages = { linked, live: row(), dead: row({ dead: true }), nodots: row({ dots: false }), thin: row({ stroke: 1 }), strips: row({ strips: true }), night: row().replace('background:#3c3', 'flex-basis:1800px;background-image:linear-gradient(#000,#000)').replace('-900*i', '-[0,900,2700][i]').replace('background:#c33', 'background:repeating-linear-gradient(20deg,#c33 0 30px,#fc6 60px)').replace('background:#33c', 'background:repeating-linear-gradient(20deg,#33c 0 30px,#6cf 60px)').replace('transform .6s ease', 'transform 1.2s linear') };
 for (const [k, html] of Object.entries(pages)) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
@@ -52,6 +52,10 @@ try {
   const strips = compareControls(live, await probeControls(b, `${base}/strips/desktop`, 'desktop', { isCopy: true }), 'desktop');
   ok('a row whose slides shrink to strips while moving is caught', strips['control-moves-differently'].length > 0);
   // The comparison alone, on made-up readings: a live row that itself shows bare background mid-move.
+  // A slide whose picture is black to its edges glides through: no gap (Burnside, 2026-12-30). A row that shrinks still is one.
+  { process.env.PRESERVE_PLATFORM = 'shopify'; const most = async (name) => Math.max(...Object.values((await probeControls(b, `${base}/${name}/desktop`, 'desktop', { isCopy: true })).controls).map((c) => c.gap ?? 0));
+    ok('a black picture gliding through is no gap', await most('night') < 0.12); ok('slides that shrink to strips still are', await most('strips') >= 0.12);
+    process.env.PRESERVE_OFF = 'gapOwnGround'; ok('that rule off: read as one', await most('night') >= 0.12); delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM; }
   { const mk = (gap) => ({ controls: { 'f|p|next|0': { kind: 'next', label: 'Next', at: { blockId: 'p' }, style: {}, idle: 0, reacted: 0.5, gap } }, counts: {} });
     ok('40% against 28% live is the instant of the photo, not a fault', !compareControls(mk(0.28), mk(0.4), 'desktop')['control-moves-differently'].length);
     ok('60% against 28% live is still caught', compareControls(mk(0.28), mk(0.6), 'desktop')['control-moves-differently'].length > 0);

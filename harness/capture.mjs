@@ -3574,9 +3574,9 @@ export async function markIntros(page) {
     const look = () => es.map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join('|');
     for (let was = look(), same = 0, i = 0; i < 40 && same < 3; i++) { await new Promise((r) => setTimeout(r, 100)); const now = look(); same = now === was ? same + 1 : 0; was = now; }
   }).catch(() => {});
-  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove, sameOut, layoutKept, wordsToo, instantOut]) => {
+  return page.evaluate(([tiedToo, strips, afterLoader, splitOk, jsMove, sameOut, layoutKept, wordsToo, instantOut, midMove]) => {
     const R = window.__pvIntro; if (!R) return 0; let n = 0; const made = [];
-    window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : '', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
+    window.__pvIntroDbg = [...R.by].map(([e, l]) => [e.tagName + '.' + String(e.className).slice(0, 30), l.again ? 'again' : l.againS ? 'againS' : '', e.hasAttribute('data-pv-reveal') ? 'has' : '', e.isConnected ? '' : 'gone', scrollY, l.a.length, l.a.filter((x) => x.cut).length, e.hasAttribute('data-pv-scroll') ? 'tied' : e.closest('[data-pv-scroll]') ? 'in-tied' : '', getComputedStyle(e).transform.slice(0, 80), String((l.a[0].k[l.a[0].k.length - 1] || {}).transform).slice(0, 80)]);
     for (const [e, l] of R.by) {
       // Minaa B (2026-12-12): Squarespace holds the header and each section's content unseen for up to two seconds
       // by an animation its script removes within the first moments; replayed in full, the copy opened on an empty
@@ -3613,7 +3613,16 @@ export async function markIntros(page) {
       // stood still; Shopify round 4, 2026-12-22). Not on Squarespace until a site check there.
       if (strips && e.matches(strips)) continue;
       // Gone on since to another look (a slideshow's next step, not an entrance): left alone.
-      const last = l.a[0].k[l.a[0].k.length - 1], c = getComputedStyle(e);
+      // (As it stands once whatever moves it right now has ended: a theme that plays a section's entrance again when the
+      // page is scrolled back up had Burnside's heading 36 px on its way as this was read, so its opening was taken for
+      // gone on to another look and the heading was simply there; Shopify held-back stores, 2026-12-30. The animations
+      // are set to their end for the reading and put back in the same breath, so the page notices nothing.
+      // PRESERVE_OFF=introMidMove)
+      const last = l.a[0].k[l.a[0].k.length - 1], c0 = getComputedStyle(e); let c = c0;
+      if (midMove) {
+        const on = e.getAnimations().filter((a) => a.effect && /running|paused/.test(a.playState) && isFinite(a.effect.getComputedTiming().endTime)).map((a) => [a, a.currentTime]);
+        if (on.length) { for (const [a] of on) a.currentTime = a.effect.getComputedTiming().endTime; c = {}; for (const p of ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', ...Object.keys(last)]) c[p] = c0[p]; for (const [a, t] of on) a.currentTime = t; }
+      }
       const norm = (p, v) => { v = String(v == null ? '' : v).trim(); if (p === 'transform') { if (v === 'none') return 'matrix(1, 0, 0, 1, 0, 0)'; try { return new DOMMatrix(v).toString(); } catch { return v; } } return /^-?[\d.]+(px)?$/.test(v) ? String(+parseFloat(v).toFixed(2)) : v; };
       // The scroll record's look at the top is read after the page has been scrolled through and back, and a site that
       // eases its scroll effects is then a hair off the opening's end (under a pixel on The Creator Accountant; one of
@@ -3673,7 +3682,7 @@ export async function markIntros(page) {
       if (late.length && late.length * 3 >= first.length * 2) { const by = m - 150; for (const [e, r] of made) if ((r.st || 0) >= m) { r.st -= by; e.setAttribute('data-pv-reveal', JSON.stringify(r)); } window.__pvIntroShift = by; }
     }
     return n;
-  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove'), !ruleOff('introSameDropped'), otherPlatform() && !ruleOff('openingsLayoutKept'), otherPlatform() && !ruleOff('introSlideWords'), otherPlatform() && !ruleOff('introInstantDropped')]).catch(() => 0);
+  }, [!ruleOff('introScrollTied'), otherPlatform() && !ruleOff('introNotStrips') ? '.swiper-wrapper, .slick-track, .flickity-slider, .splide__list, .glide__slides, .embla__container, .keen-slider, .owl-stage' : '', otherPlatform() && !ruleOff('introAfterLoader'), otherPlatform() && !ruleOff('introTiedSplit'), otherPlatform() && !ruleOff('introJsMove'), !ruleOff('introSameDropped'), otherPlatform() && !ruleOff('openingsLayoutKept'), otherPlatform() && !ruleOff('introSlideWords'), otherPlatform() && !ruleOff('introInstantDropped'), otherPlatform() && !ruleOff('introMidMove')]).catch(() => 0);
 }
 // A film a visitor starts: a picture with a play button over it, and the film itself put in the page only when the
 // button is pressed (a theme's "deferred media" part: the film waits in a template, or is fetched by the part). Our
@@ -7466,6 +7475,41 @@ async function variantsTour(page, prof, { beforePut = null } = {}) {
   if (bands.length) await addStyle(page, wbandCss(bands)).catch(() => {});
   return k;
 }
+// A section shown only in narrower (or wider) windows, held unseen by the site's own rules until a visitor comes to it: at
+// this width it has no box, so it was never scrolled to, and it was saved still waiting. Almada draws one collection for
+// large windows and another for small ones; at 1024 the live page faded the second in and the copy had 1,500 px of
+// nothing there (Shopify held-back stores, 2026-12-30). Each such part is visited here at a width that shows it, and
+// where the site then brings it in, it is saved in view. Not Squarespace until a site check there. Off: PRESERVE_OFF=widthWaiters
+export async function widthWaiters(page, prof) {
+  if (prof !== 'desktop') return 0;
+  const vp = page.viewportSize(); if (!vp) return 0;
+  const n = await page.evaluate(() => {
+    const out = [];
+    for (const e of document.body.querySelectorAll('*')) {
+      if (out.length >= 40) break;
+      if (e.getClientRects().length || out.some((x) => x.contains(e)) || +getComputedStyle(e).opacity > 0.05 || !(e.textContent.trim() || e.querySelector('img,video,picture'))) continue;
+      // Taken away by the page's rules for this width, not shut: no window, fold-out or tab that something opens.
+      let shut = false; for (let x = e; x && x !== document.body; x = x.parentElement) if (x.hidden || x.style.display === 'none' || x.matches('dialog,[role=dialog],[aria-hidden=true],[aria-modal],details:not([open]),[role=tabpanel],template,noscript,[data-preserve-promo]') || /^(fixed|absolute)$/.test(getComputedStyle(x).position)) { shut = true; break; }
+      if (!shut) out.push(e);
+    }
+    window.__pvWaiters = out; return out.length;
+  });
+  if (!n) return 0;
+  const y0 = await page.evaluate(() => scrollY), shown = new Set();
+  try {
+    for (const w of [1024, 1920]) {
+      if (w === vp.width || shown.size === n) continue;
+      await page.setViewportSize({ width: w, height: vp.height }); await sleep(600);
+      const here = await page.evaluate(() => window.__pvWaiters.map((e, i) => { const r = e.getBoundingClientRect(); return e.isConnected && r.width >= innerWidth * 0.3 && r.height >= 60 ? i : -1; }).filter((i) => i >= 0));
+      for (const i of here.slice(0, 12)) {
+        if (shown.has(i)) continue;
+        await page.evaluate((i) => window.__pvWaiters[i].scrollIntoView({ block: 'start', behavior: 'instant' }), i);
+        for (let k = 0; k < 10; k++) { await sleep(250); if (await page.evaluate((i) => +getComputedStyle(window.__pvWaiters[i]).opacity > 0.95 && (window.__pvWaiters[i].__pvTf = getComputedStyle(window.__pvWaiters[i]).transform, true), i)) { shown.add(i); break; } }
+      }
+    }
+  } finally { await page.setViewportSize(vp).catch(() => {}); await sleep(600); await page.evaluate((y) => scrollTo(0, y), y0).catch(() => {}); }
+  return page.evaluate((L) => { for (const i of L) { const e = window.__pvWaiters[i], c = getComputedStyle(e); e.style.setProperty('opacity', '1', 'important'); if (e.__pvTf === 'none' && c.transform !== 'none') e.style.setProperty('transform', 'none', 'important'); } delete window.__pvWaiters; return L.length; }, [...shown]);
+}
 // A part placed by its own height: the site's script writes the part's height on it as a custom property
 // ("--block-height: 104px") and a rule of the site's reads it (a block pinned to the middle of the screen sits at
 // "50% less half its height"). Our stylesheet step works the number into its rule at the capture width, so at every
@@ -8904,6 +8948,7 @@ export async function capture(url, outDir, opts = {}) {
     // it, so the copy opened two items along at every width and a drag had nowhere to go (Shopify held-back set,
     // 2026-12-27). Other platforms. PRESERVE_OFF=swiperFirstBeforeWidths
     if (otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperFirstBeforeWidths')) await page.evaluate((off) => { window.__pvNoSwMarks = off; }, ruleOff('swiperMarksAgree')).then(() => page.evaluate(swipersToFirst)).catch(() => 0);
+    if (otherPlatform() && !ruleOff('widthWaiters')) (info.widthWaiters ||= {})[prof] = await widthWaiters(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (galNoted) { const k = await page.evaluate(dropRebuiltGalleries).catch(() => 0); if (k) (info.galleriesRebuilt ||= {})[prof] = k; }
     if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks, [!ruleOff('redrawKeepsNew'), !ruleOff('marksOverCopies')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));

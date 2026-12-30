@@ -57,7 +57,7 @@ for (const off of ['', 'inlineOnlyItsOwn']) {
 // Menus inside a header that carries the open one's height, each cut to it: every menu opens to its own height; one that
 // only happens to measure the same keeps its number (Cranks and Coffee, 2026-12-28).
 const inside = [];
-for (const off of ['', 'actVarsInside']) {
+for (const off of ['', 'actVarsInside,actsMarkElsewhere']) {
   process.env.PRESERVE_OFF = off;
   const st = fs.mkdtempSync(path.join(os.tmpdir(), 'pvovi-')); fs.mkdirSync(path.join(st, 'a'));
   const act = [172, 400, 202].map((h, i) => ({ k: 'h', t: ['w' + i], ch: { hd: { a: { 'aria-expanded': ['false', 'true'] }, s: { '--sub-height': ['0px', h + 'px'] } }, ['m' + i]: { a: { 'data-active': [null, ''] } } }, add: [], u: { leave: true } }));
@@ -167,5 +167,20 @@ assert.notDeepEqual(place[1], place[0], 'the rule off: they mix, as before');
   assert.equal(off[0], -600, 'with the rule off the menu opened with its first list out of sight');
   delete process.env.PRESERVE_PLATFORM;
 }
+const b2 = await launch();
+// A shade two states mark alike, switched off for one of them by a rule that asks for a part further down the page (Almada's
+// menu and cart, 2026-12-30): shown with the cart, not over the open menu.
+for (const off of ['', 'actsMarkElsewhere']) {
+  const st = fs.mkdtempSync(path.join(os.tmpdir(), 'pvoms-')); fs.mkdirSync(path.join(st, 'a'));
+  const D = ['menu', 'cart'].map((x) => ({ k: 'c', t: ['b' + x], ch: { shade: { c: [['is-visible'], []] }, [x]: { c: [['is-open'], []] } }, add: [], u: { again: true } }));
+  const src = `<!doctype html><html><head><style>body{margin:0}.shade{display:none;position:fixed;inset:0;opacity:0;background:#000;z-index:40}.shade.is-visible{display:block;opacity:.3}.dr{display:none;position:fixed;top:60px;left:0;width:300px;height:400px;background:#fff;z-index:21}.dr.is-open{display:block}body:has(#menu.is-open) .shade{display:none}button{height:40px;width:90px}</style></head><body><div class="shade" data-pv-at="shade"></div><header><button data-pv-at="bmenu">Menu</button><button data-pv-at="bcart">Cart</button></header><main style="height:1500px">Page</main><div class="dr" id="menu" data-pv-at="menu"><a href="/a">Shop</a></div><div class="dr" id="cart" data-pv-at="cart"><a href="/b">Bag</a></div>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(D)}</script>${ACT_SCRIPT}</body></html>`;
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(st, `${l}.html`), src);
+  process.env.PRESERVE_PLATFORM = 'shopify'; if (off) process.env.PRESERVE_OFF = off; await ownCss(st); delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;
+  const q = await b2.newPage(); await q.goto('file://' + path.join(st, 'desktop.html')); await q.mouse.move(700, 500); const got = [];
+  for (const i of [0, 1]) { await q.evaluate((i) => window.__pvAct(i, 1), i); await q.waitForTimeout(100); got.push(await q.evaluate(() => getComputedStyle(document.querySelector('[data-pv-at="shade"]')).display)); await q.evaluate((i) => window.__pvAct(i, 0), i); }
+  assert.deepEqual(got, off ? ['block', 'block'] : ['none', 'block'], `the shade goes with the cart alone ${off}`); await q.close(); fs.rmSync(st, { recursive: true, force: true });
+}
+await b2.close();
 console.log('own-css act var: ok');
 process.exit(0);

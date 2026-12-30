@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
 const { launch, sleep } = await import('./lib.mjs');
-const { widthSizes } = await import('./capture.mjs');
+const { widthSizes, widthWaiters } = await import('./capture.mjs');
 
 const SITE = `<!doctype html><body style="margin:0"><h2>On Instagram</h2><div id="app"></div><p>Words under the grid</p>
 <script>function draw(){var a=document.getElementById('app'),w=Math.round(innerWidth*0.8),c=(w-8)/3;
@@ -33,5 +33,12 @@ try {
   assert.ok(a.cell.width && a.cell.height, JSON.stringify(a.cell));
   const b = await run('widthsRedrawn');
   assert.ok(!b.grid, 'without the rule nothing is learned about a redrawn part');
+  // A section for small windows only, unseen until a visitor comes to it (Almada, 2026-12-30), is saved in view; one a
+  // button opens, and one the site never brings in, stay as they are.
+  const w = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await w.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><style>body{margin:0}.s{height:800px}.wait{opacity:0}.wait.in{animation:f .4s forwards}@keyframes f{to{opacity:1}}@media(min-width:1100px){.small{display:none}}</style><div class="s">Top</div><div class="s">More</div><section id="a" class="s small wait">Small windows</section><section id="n" class="s small wait never">Never</section><dialog id="d" class="wait">Shut</dialog><script>new IntersectionObserver(function(L){L.forEach(function(x){if(x.isIntersecting&&!x.target.matches('.never'))x.target.classList.add('in')})}).observe(document.getElementById('a'))</script>` }));
+  await w.goto('https://site.test/'); await sleep(300);
+  assert.equal(await widthWaiters(w, 'desktop'), 1);
+  assert.deepEqual(await w.evaluate(() => [innerWidth, ...['a', 'n', 'd'].map((i) => getComputedStyle(document.getElementById(i)).opacity)]), [1440, '1', '0', '0']);
   console.log('width redrawn: ok');
 } finally { await browser.close(); }
