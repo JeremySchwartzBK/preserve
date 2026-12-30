@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { launch } from './lib.mjs';
+import { launch, intoView } from './lib.mjs';
 import { serve } from './gate.mjs';
 import { probeControls, compareControls } from './controls.mjs';
 
@@ -80,6 +80,14 @@ try {
   process.env.PRESERVE_OFF = 'foldedCheck';
   ok('the switch leaves it out', !Object.values((await fold('fold')).controls).some((c) => /Help pages/.test(c.label)));
   delete process.env.PRESERVE_OFF;
+  // A part that never holds still (a ticket shop's cards, 2026-12-29) is brought into the window in seconds, not after
+  // Playwright's own long wait. The long wait is set to 8 s here, so the switched-off side need not take thirty.
+  const mv = await b.newPage(); mv.setDefaultTimeout(8000);
+  await mv.setContent('<body style="margin:0;height:4000px"><style>@keyframes a{to{transform:translateX(200px)}}</style><button id="m" style="position:absolute;top:3000px;animation:a .7s linear infinite alternate">Tickets</button></body>');
+  const bring = async () => { await mv.evaluate(() => scrollTo(0, 0)); const t = Date.now(); await intoView(await mv.$('#m')); return { ms: Date.now() - t, y: await mv.evaluate(() => { const r = document.getElementById('m').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }) }; };
+  const quick = await bring(); process.env.PRESERVE_OFF = 'intoViewBrief'; const slow = await bring(); delete process.env.PRESERVE_OFF; await mv.close();
+  ok(`a part that keeps moving is in the window within seconds (${quick.ms} ms)`, quick.y && quick.ms < 6000);
+  ok(`the switch brings the long wait back (${slow.ms} ms)`, slow.ms >= 7500);
 } finally { await b.close(); srv.close(); }
 console.log(failed ? `${failed} FAILED` : 'ok');
 process.exit(failed ? 1 : 0);

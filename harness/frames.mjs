@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { sleep } from './lib.mjs';
+import { intoView, sleep } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 
 // Players and maps keep their own handling (a still frame, a picture of the map).
@@ -292,7 +292,7 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
       if (written && !(await f.evaluate(() => (document.body?.innerText || '').trim().length > 0 || document.images.length > 0).catch(() => false))) continue;
       const box0 = await el.boundingBox();
       if (!box0 || box0.width < 8 || box0.height < 8) continue;
-      await el.scrollIntoViewIfNeeded().catch(() => {});
+      await intoView(el);
       await f.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
       for (let i = 0; i < 16; i++) { if (await f.evaluate(() => (document.body?.innerText || '').trim().length > 0 || document.images.length > 0).catch(() => false)) break; await sleep(500); }
       await sleep(1000);

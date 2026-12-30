@@ -14,7 +14,7 @@
 // }
 // compareControls(live, copy, prof) -> { code: [{ at, detail }] }
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle, gotoSteady, parkPointer, otherPlatform } from './lib.mjs';
+import { intoView, PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle, gotoSteady, parkPointer, otherPlatform } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -328,7 +328,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           // the live page (43%), not in the copy (0%)", 2026-12-23). PRESERVE_OFF=buyRowsBack
           const rows = ruleOff('buyRowsBack') ? null : await h.evaluateHandle((e) => { const L = []; for (let x = e.parentElement; x && x !== document.documentElement; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 || x.scrollLeft) L.push([x, x.scrollLeft]); return L; }).catch(() => null);
           const rowsBack = async () => { if (rows) await rows.evaluate((L) => { for (const [x, v] of L) if (x.scrollLeft !== v) { const b = x.style.scrollBehavior; x.style.scrollBehavior = 'auto'; x.scrollLeft = v; x.style.scrollBehavior = b; } }).catch(() => {}); };
-          await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(300);
+          await intoView(h); await sleep(300);
           // A button that cannot be reached where it stands, on a slide of a row that has not come round or outside the
           // window after all, is not pressed: the press would land on whatever lies there, and "no note" would be said
           // of a button no visitor can press yet. Primitive Skate's product rows hold twelve "Add To Cart" buttons,
@@ -370,7 +370,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         const gk = `press|${c.group}`;
         if (presses >= MAX_PRESSES || (perPart[gk] = (perPart[gk] || 0) + 1) > 2) continue;
         const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); if (!h) continue;
-        await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(800);
+        await intoView(h); await sleep(800);
         if (!(await h.boundingBox().catch(() => null))) continue;
         const vp = page.viewportSize(), box = { x: 0, y: 0, w: vp.width, h: vp.height };
         await hold(c.frame);
@@ -397,7 +397,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (clicks >= MAX_CLICKS || (perPart[pk] = (perPart[pk] || 0) + 1) > (strip ? 2 : 1)) continue;
       let h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); const p = await c.frame.$(`[data-pv-cpart="${c.part}"]`);
       if (!h || !p) continue;
-      await p.scrollIntoViewIfNeeded().catch(() => {}); await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(800);
+      await intoView(p); await intoView(h); await sleep(800);
       // Which dot is lit is asked again now, the moment before the press: a slideshow that moves on by itself has
       // moved on since its dots were listed, minutes of other presses ago, on the live page and in the copy alike. The
       // dot chosen then as "not lit" was the lit one by now, the press rightly did nothing, and the copy was held for

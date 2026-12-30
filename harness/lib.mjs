@@ -1537,3 +1537,13 @@ export function slottedHelper() {
     }).join('');
   };
 }
+
+// Brings a part into the window without waiting long for it to hold still. Playwright's own call waits until the part
+// has stood still for two frames, thirty seconds by default, and a ticket shop's cards that never stop moving used all
+// of it before every press, two waits a button: one page's check took 49 minutes, two others ran out of their hour, and
+// a six-page copy was lost (2026-12-29). After three seconds it is scrolled there as it is.
+// PRESERVE_OFF=intoViewBrief
+export async function intoView(h, ms = 3000) {
+  if (ruleOff('intoViewBrief')) return h.scrollIntoViewIfNeeded().catch(() => {});
+  await h.scrollIntoViewIfNeeded({ timeout: ms }).catch(() => h.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })).catch(() => {}));
+}

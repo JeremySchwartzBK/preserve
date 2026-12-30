@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { slottedHelper, PROFILES, launch, sleep, nudgeSize, phoneRootClip, unholdPage, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
+import { intoView, slottedHelper, PROFILES, launch, sleep, nudgeSize, phoneRootClip, unholdPage, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES, markStreamVideos, streamsSeen, streamVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -6731,7 +6731,7 @@ export async function shadowStills(page, outDir, prof, info) {
     if (!el) continue;
     if (onTheMove && Date.now() - stillsT0 > 120000) { await el.evaluate((e) => e.removeAttribute('data-preserve-still')).catch(() => {}); info.shadowStillsLeft = (info.shadowStillsLeft || 0) + 1; continue; }
     if (onTheMove) await el.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {}));
-    else await el.scrollIntoViewIfNeeded().catch(() => {});
+    else await intoView(el);
     // The mouse rests wherever the last step left it; scrolling can bring a menu link under it, and the menu panel that
     // opens lands in the photo (see below). Parked in the corner first, on other platforms.
     if (otherPlatform()) await parkPointer(page, 0, 0);
@@ -7997,7 +7997,7 @@ async function fontSamples(page, outDir, info) {
     if (!el) continue;
     await el.evaluate((e) => e.removeAttribute('data-pv-fsample')).catch(() => {});
     if (info.fontSamples[f.family]) continue;   // an earlier candidate for this font already worked
-    await el.scrollIntoViewIfNeeded().catch(() => {}); await sleep(300);
+    await intoView(el); await sleep(300);
     // A fixed header that doesn't hold the words would otherwise land in the picture.
     await el.evaluate((w) => { for (const e of document.querySelectorAll('body *')) if (getComputedStyle(e).position === 'fixed' && !e.contains(w)) { e.dataset.preserveHid = e.style.visibility || '-'; e.style.visibility = 'hidden'; } }).catch(() => {});
     // The words' box, if a visitor sees them there: the page's topmost element at their middle is theirs (or inside them).

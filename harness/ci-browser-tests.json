@@ -46,7 +46,7 @@
   {"name": "A menu left open that no press counted as its own is hidden", "file": "test-acts-left-open-new.mjs", "secs": 25},
   {"name": "A part a site draws only for other widths (Framer breakpoints) is kept beside it and shown at its widths", "file": "test-width-variants.mjs", "secs": 20},
   {"name": "The control check presses a slideshow dot that is not lit", "file": "test-controls-dot-lit.mjs", "secs": 170},
-  {"name": "Plain pressable parts (side tabs made of divs or page links) are pressed on both pages too", "file": "test-controls-press.mjs", "secs": 150},
+  {"name": "Plain pressable parts (side tabs made of divs or page links) are pressed on both pages too", "file": "test-controls-press.mjs", "secs": 165},
   {"name": "A press that starts the copy's stand-in film player counts as working", "file": "test-controls-embed-start.mjs", "secs": 100},
   {"name": "A press that stops a running film counts as working", "file": "test-controls-film-stop.mjs", "secs": 90},
   {"name": "Our own stylesheet's cascade", "file": "test-own-css-cascade.mjs", "secs": 5},
