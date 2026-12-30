@@ -50,6 +50,17 @@ try {
   process.env.PRESERVE_OFF = 'shadowKept';
   const [, , off] = await run(); delete process.env.PRESERVE_OFF;
   assert.deepEqual(off[0], [false, true], 'with the rule off the menu is photographed as before');
+  // A strip its component's script moves for ever, by an animation on the slot itself (<marquee-text>, Aglaiaco, 2026-12-30).
+  const STRIP = `<!doctype html><body style="margin:0;--flip:1"><marquee-text id="t" style="display:block;overflow:hidden;width:600px"><b style="display:block;width:400px;height:30px">Elle</b><b style="display:block;width:400px;height:30px">Vogue</b></marquee-text><script>
+customElements.define('marquee-text',class extends HTMLElement{constructor(){super();const s=this.attachShadow({mode:'open'});s.innerHTML='<slot part="scroller"></slot><style>slot{display:inline-flex}</style>';s.querySelector('slot').animate({transform:['translateX(0)','translateX(calc(var(--flip) * -100%))']},{duration:4000,iterations:Infinity,easing:'linear'})}});</script></body>`;
+  for (const off of ['', 'shadowMoves']) {
+    process.env.PRESERVE_OFF = off; const q = await b.newPage({ viewport: { width: 800, height: 600 } }); await q.setContent(STRIP); await q.waitForTimeout(200); await shadowStills(q, out, 'desktop', {});
+    const kept = await q.evaluate(() => document.getElementById('t').outerHTML); await q.close();
+    const c = await b.newPage({ viewport: { width: 800, height: 600 } }); await c.setContent(`<!doctype html><body style="margin:0;--flip:1">${kept}${SHADOW_SCRIPT}</body>`);
+    const x = () => c.evaluate(() => document.querySelector('#t b').getBoundingClientRect().left); const x0 = await x(); await c.waitForTimeout(1000); const d = await x() - x0; await c.close();
+    assert.ok(off ? d === 0 : d < -60 && d > -400, `the strip glides on at its own pace ${off}: ${d}`);
+  }
+  delete process.env.PRESERVE_OFF;
   // A theme's drawer: box, dimmer and close button in the shadow tree, faded in by its script, shut and not drawn when
   // the page is saved (Mackage's phone menu, 2026-12-27). It is kept as it stood open, and its own button and dimmer close it.
   const { LISTEN_INIT, recordInteractions } = await import('./interact.mjs'); const { ACT_SCRIPT } = await import('./build.mjs');

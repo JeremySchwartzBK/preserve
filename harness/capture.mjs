@@ -6794,8 +6794,8 @@ export async function shadowStills(page, outDir, prof, info) {
     } finally { await cdp.detach().catch(() => {}); }
     if (bare) (info.shadowBare ||= {})[prof] = bare;
   } catch {}
-  const [n, kept] = await page.evaluate(async ([keep, marker, slots, outer, partsLive, partsWhole, partsRoot]) => {
-    let i = 0; const kept = [];
+  const [n, kept, moved] = await page.evaluate(async ([keep, marker, slots, outer, partsLive, partsWhole, partsRoot, moves]) => {
+    let i = 0; const kept = [], moved = [];
     let acts = []; try { acts = JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch {}
     // The page's own rules for the named pieces of a sealed part (".drawer::part(content) {…}"): the copy's stylesheet
     // is written from what the page's ordinary elements look like, and has nothing for these. They are written into the
@@ -6907,13 +6907,29 @@ export async function shadowStills(page, outDir, prof, info) {
         const cs = getComputedStyle(el);
         if (cs.position === 'absolute' && (el.getAttribute('aria-hidden') === 'true' || cs.pointerEvents === 'none')) continue;
       }
+      // A movement the component's script gives a part of its sealed tree for ever (Element.animate with no end): written
+      // into the kept tree's own rules. Aglaiaco's strip of press logos glides by one, on the slot of the theme's
+      // <marquee-text>, and stood still in the copy (Shopify held-back stores, 2026-12-30). PRESERVE_OFF=shadowMoves
+      const mv = []; let mcss = '';
+      if (moves && keep && !pinned && el.shadowRoot) for (const e of el.shadowRoot.querySelectorAll('*')) for (const a of e.getAnimations()) {
+        if (a instanceof CSSAnimation || a instanceof CSSTransition || !a.effect || a.effect.target !== e || a.effect.pseudoElement) continue;
+        const t = a.effect.getTiming(); if (t.iterations !== Infinity || !(+t.duration >= 100) || mv.includes(e)) continue;
+        const skip = /^(offset|computedOffset|easing|composite)$/, dash = (k) => k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+        const kf = a.effect.getKeyframes().map((f) => `${+(f.computedOffset * 100).toFixed(3)}%{${Object.keys(f).filter((k) => !skip.test(k)).map((k) => `${dash(k)}:${f[k]}`).join(';')};animation-timing-function:${f.easing}}`).join('');
+        if (/[<>]/.test(kf)) continue;
+        const k = mv.length, name = `pv-sm-${i}-${kept.length}-${k}`; mv.push(e); e.setAttribute('data-pv-sm', k);
+        mcss += `@keyframes ${name}{${kf}}[data-pv-sm="${k}"]{animation:${name} ${+t.duration}ms ${t.easing} ${+t.delay}ms infinite ${a.playbackRate < 0 && t.direction === 'normal' ? 'reverse' : t.direction} ${t.fill === 'auto' ? 'none' : t.fill}!important}`;
+      }
       let html = keep && !pinned ? await tree(el) : null;
+      if (html !== null && mcss && /data-pv-sm=/.test(html)) { html += `<style>${mcss}</style>`; moved.push(tag); }
+      for (const e of mv) e.removeAttribute('data-pv-sm');
       if (html === null && keep && slots && !pinned) html = slotted(el);
       if (html !== null) { el.setAttribute('data-pv-shadow', btoa(unescape(encodeURIComponent(html)))); kept.push(tag); continue; }
       el.setAttribute('data-preserve-still', `${i++}`);
     }
-    return [i, kept];
-  }, [keep, otherPlatform() && !ruleOff('stillNotMarker'), !ruleOff('shadowSlotted'), !ruleOff('shadowParts'), !ruleOff('shadowPartsLive'), !ruleOff('shadowPartsWhole'), !ruleOff('shadowPartsRoot')]);
+    return [i, kept, moved];
+  }, [keep, otherPlatform() && !ruleOff('stillNotMarker'), !ruleOff('shadowSlotted'), !ruleOff('shadowParts'), !ruleOff('shadowPartsLive'), !ruleOff('shadowPartsWhole'), !ruleOff('shadowPartsRoot'), otherPlatform() && !ruleOff('shadowMoves')]);
+  if (moved.length) (info.shadowMoves ||= {})[prof] = moved;
   if (kept.length) (info.shadowKept ||= {})[prof] = kept;
   if (!n) return;
   fs.mkdirSync(path.join(outDir, 'stills'), { recursive: true });

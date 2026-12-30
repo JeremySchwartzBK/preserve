@@ -167,7 +167,7 @@ jobs:
         working-directory: platform/host
         run: node test-page-check.mjs
       - name: An announcement bar that holds a menu stays
-        working-directory: platform/host
+        working-directory: harness
         run: node test-announcement-bar-menu.mjs
       - name: Scripts parse
         run: for f in platform/*.mjs platform/worker/*.mjs harness/*.mjs app/*.js; do node --check "$f" || exit 1; done
