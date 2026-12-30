@@ -59,10 +59,15 @@ try {
   const stays = async (off) => {
     delete process.env.PRESERVE_PLATFORM; if (off) process.env.PRESERVE_OFF = 'swipeKeepsPage'; else delete process.env.PRESERVE_OFF;
     const ctx = await b.newContext({ ...PROFILES.mobile.context }); await ctx.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: plain }));
-    const q = await ctx.newPage(); await q.goto('https://a.test/'); await q.waitForTimeout(300);
-    const got = await recordGalleries(q, { maxMs: 60000 }).catch((e) => String(e)); const u = q.url(); if (process.env.DBG) console.log(off, u, JSON.stringify(got).slice(0, 400)); await ctx.close(); return u;
+    const q = await ctx.newPage(), held = []; await q.exposeFunction('__held', (v) => { held.push(v); });
+    await q.addInitScript(() => addEventListener('touchmove', () => __held(getComputedStyle(document.documentElement).overscrollBehaviorX), { passive: true, capture: true })); await q.goto('https://a.test/'); await q.waitForTimeout(300);
+    const got = await recordGalleries(q, { maxMs: 60000 }).catch((e) => String(e)); const u = q.url(); if (process.env.DBG) console.log(off, u, held, JSON.stringify(got).slice(0, 400)); await ctx.close(); return { u, held: [...new Set(held)].join() };
   };
-  assert.equal(await stays(false), 'https://a.test/', 'the page is still there after the swipes');
-  assert.equal(await stays(true), 'about:blank', 'without the rule it went back to nothing');
+  // Whether the browser really goes back on such a swipe is up to it (it did here, and did not on the test machine), so
+  // the rule is read at each swipe: while we swipe, the page tells the browser to keep its own sideways gesture out.
+  const kept = await stays(false), left = await stays(true);
+  assert.equal(kept.u, 'https://a.test/', 'the page is still there after the swipes');
+  assert.equal(kept.held, 'none', 'the browser is kept from going back while we swipe');
+  assert.equal(left.held.split(',')[0], 'auto', 'without the rule it is free to');
   console.log('ok test-gallery-swipe-from-arrow');
 } finally { await b.close(); }
