@@ -26,6 +26,13 @@ assert.equal(wraps(live), 0, 'the same list on both sides');
 assert.equal(wraps(late), 0, 'five lines not faded in yet on the live page are no different wrapping');
 process.env.PRESERVE_OFF = 'linesStillFading'; assert.equal(wraps(late), 1, 'rule off: held as before'); delete process.env.PRESERVE_OFF;
 assert.equal(wraps(await probeLayout(b, `${u}/gone`)), 1, 'lines the live page never shows still count as a difference');
+// Letters that dance, each in its own time, are on the line they belong to (2026-12-30); a real extra wrap still counts.
+const dance = (n, w) => { const words = 'Your first class starts here today'.split(' '); let i = 0; return `<!doctype html><title>Home</title><style>body{margin:0}h1{margin:80px 0;font:50px/50px sans-serif;width:${w}px}i{display:inline-block;font-style:normal;animation:d 1.2s ease-in-out infinite paused}b{display:inline-block;margin-right:12px}@keyframes d{50%{transform:translateY(-40px)}}</style><section data-section-id="s1" style="height:900px"><div id="block-d" class="sqs-block"><h1>${words.map((x) => `<b>${[...x].map((c) => `<i style="animation-delay:${-(i++ * n) % 1200}ms">${c}</i>`).join('')}</b>`).join(' ')}</h1></div></section>`; };
+const page2 = { '/d1': dance(75, 340), '/d2': dance(400, 340), '/d3': dance(400, 130) }; srv.removeAllListeners('request'); srv.on('request', (q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page2[q.url] || ''); });
+const [d1, d2, d3] = [await probeLayout(b, `${u}/d1`), await probeLayout(b, `${u}/d2`, { isCopy: true }), await probeLayout(b, `${u}/d3`, { isCopy: true })], held = (c) => compareLayout(d1, c)['text-wraps-differently'].length;
+assert.equal(held(d2), 0, 'letters at other heights are not other lines');
+process.env.PRESERVE_OFF = 'linesDancing'; assert.equal(held(d2), 1, 'rule off: held as before'); delete process.env.PRESERVE_OFF;
+assert.equal(held(d3), 1, 'dancing words that really take more lines still count');
 await b.close(); srv.close();
 console.log('layout-text-highlight: ok');
 process.exit(0);
