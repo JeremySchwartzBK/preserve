@@ -27,5 +27,22 @@ try {
   assert.equal(a.left, 'undefined', 'nothing of ours is left on the page');
   const b = await red(true);
   assert.ok(b.g > 150, 'without it the photo catches the card as it starts again: ' + JSON.stringify(b));
+  // A theme that takes the browser's one-pixel moment for a phone and hides what had come in (Dorina, 2026-12-29).
+  const NARROW = `<!doctype html><style>body{margin:0;background:#fff}#card{width:400px;height:300px;margin:40px;background:#c00}#card.wait{opacity:0}</style><div id="card"></div><div style="height:2400px"></div>
+<script>matchMedia('(max-width:700px)').addEventListener('change',function(){document.getElementById('card').className='wait'})</script>`;
+  const kept = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const page = await browser.newPage({ viewport: { width: 800, height: 600 } }); await page.setContent(NARROW); await page.waitForTimeout(400);
+    await fullPageShot(page, { still: true }); await page.waitForTimeout(200);
+    const r = await page.evaluate(() => { const s = document.createElement('script'); s.textContent = 'window.runs=1'; document.head.append(s); return [document.getElementById('card').className, window.runs]; }); await page.close(); return r;
+  };
+  assert.deepEqual(await kept(), ['', 1], 'the page is left as it stood, and its scripts run again');
+  assert.deepEqual(await kept('photoScriptsOff'), ['wait', 1], 'the rule off: the theme hides its part');
+  // What a page keeps for visitors without scripts is not drawn while its scripts are paused (Premiata, 2026-12-29).
+  { delete process.env.PRESERVE_OFF; const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+    await page.setContent('<!doctype html><style>body{margin:0}@media(max-width:700px){#w{display:none}}</style><div id="w"><noscript><img src="a.png" width="900" height="1200"></noscript></div><div id="card" style="width:400px;height:300px;background:#c00"></div><div style="height:2400px"></div>'); await page.waitForTimeout(300);
+    const { data } = await sharp(await fullPageShot(page, { still: true })).extract({ left: 200, top: 2, width: 4, height: 4 }).raw().toBuffer({ resolveWithObject: true });
+    assert.ok(data[0] > 180 && data[1] < 40, 'the page is photographed without its no-script text: ' + data[0] + ',' + data[1]);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('style').length), 1, 'nothing of ours is left on the page'); await page.close(); }
   console.log('full photo resize: ok');
 } finally { delete process.env.PRESERVE_OFF; await browser.close(); }

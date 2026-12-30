@@ -11,7 +11,7 @@ import { splitChange, LAZY_ATTR, fillsCart } from './interact.mjs';
 import { ruleOff } from './rules.mjs';
 import { OVERLAY_SELECTORS, markPromos } from './lib.mjs';
 
-const MAX_ROWS = 24, MAX_MENUS = 3, BUDGET = 150000;
+const MAX_ROWS = 24, TWIN_ROWS = 44, MAX_MENUS = 3, BUDGET = 210000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // What the page says of itself: every part's attributes, and the controls a visitor could press now.
@@ -43,6 +43,14 @@ export const LEVELS_INIT = () => {
     }
     return true;
   };
+  // A title with a sign beside its words, straight before a block of links that is out of sight, with nothing that says
+  // it can be pressed (Sharge's third level: a <div> the page's code hears from the top; Shopify, 2026-12-29). Once seen
+  // so it stays one, as its block comes into view. PRESERVE_OFF=levelsTitles
+  const titles = new Set();
+  const title = (e) => { if (titles.has(e)) return true; const n = e.nextElementSibling;
+    if (window.__pvNoLvTitles || !n || !/^(div|p|span|h[1-6]|dt|strong)$/.test(e.localName) || !/^(div|ul|ol|dd|section|nav)$/.test(n.localName) || e.closest(CTRL) || e.querySelector(CTRL)) return false;
+    if (!n.querySelector('a[href],button') || !e.querySelector('svg,img,i,[class*=icon],[class*=arrow]') || !text(e) || (e.innerText || '').trim().length > 60 || !shows(e) || [...n.querySelectorAll('a[href],button')].some(shows)) return false;
+    titles.add(e); return true; };
   const point = (e) => { const r = box(e); return [Math.min(innerWidth - 3, Math.max(3, r.left + r.width / 2)), Math.min(innerHeight - 3, Math.max(3, r.top + r.height / 2))]; };
   const hit = (e) => { const h = document.elementFromPoint(...point(e)); return !!h && (h === e || e.contains(h) || (h.contains(e) && !!h.closest(CTRL))); };
   const L = window.__pvLv = {
@@ -66,7 +74,11 @@ export const LEVELS_INIT = () => {
     // (Little Big Bikes empties the drawer as it opens, our kept copy with it: that goes back where it stood.)
     mend() { for (const { c, par, next } of L.roots) if (!c.isConnected && par.isConnected) par.insertBefore(c, next && next.parentNode === par ? next : null); },
     // Where a part stands in the page as it is saved.
-    saved(e) { const c = L.twin.get(e); return c && c.isConnected ? c : e && e.isConnected ? e : null; },
+    // (A level two rows open, a line's words and the arrow beside them, is copied for each. Where the two are kept as one row
+    // only the first copy comes into the page, and a part noted on the second stands for the same part of the first: Aruwant's
+    // "Back" did nothing, 2026-12-29. PRESERVE_OFF=levelsSharedBack)
+    first: new Map(),
+    saved(e) { let c = L.twin.get(e); while (c && !c.isConnected && !window.__pvNoShared && L.first.has(c)) c = L.first.get(c); return c && c.isConnected ? c : e && e.isConnected ? e : null; },
     // Before a row is pressed: the page as it is, and the part of it the row belongs to (the press can take the row away).
     mind(k) { L.follow(); const row = L.els.get(k); L.a = L.snap(); L.sc = L.scope(row); L.over = new Set(); for (let p = row; p; p = p.parentElement) L.over.add(p); },
     ref(e) { for (const [k, x] of L.els) if (x === e) return k; L.els.set(++L.n, e); return L.n; },
@@ -100,7 +112,7 @@ export const LEVELS_INIT = () => {
       L.follow(); const had = L.kept.get(k); if (had?.length && had.every((x) => L.live.get(x.c)?.isConnected)) return;
       L.kept.set(k, L.fresh(L.a).map((e) => {
         const c = e.cloneNode(true), from = [e, ...e.querySelectorAll('*')], to = [c, ...c.querySelectorAll('*')];
-        from.forEach((x, i) => { L.twin.set(x, to[i]); L.live.set(to[i], x); for (const a of [...to[i].attributes]) if (/^data-pv-/.test(a.name)) to[i].removeAttribute(a.name); });
+        from.forEach((x, i) => { if (L.twin.has(x)) L.first.set(to[i], L.twin.get(x)); L.twin.set(x, to[i]); L.live.set(to[i], x); for (const a of [...to[i].attributes]) if (/^data-pv-/.test(a.name)) to[i].removeAttribute(a.name); });
         for (const x of c.querySelectorAll('script')) x.remove();
         return { e, c, par: e.parentElement, next: e.nextElementSibling };
       }));
@@ -114,7 +126,7 @@ export const LEVELS_INIT = () => {
       });
     },
     // Controls showing now, those further down a menu that scrolls too.
-    now(root) { L.follow(); return [...(root || document).querySelectorAll(CTRL + ',[tabindex],label')].filter((e) => (e.matches(CTRL) || homemade(e)) && shows(e)).map((e) => [L.ref(e), text(e)]); },
+    now(root) { L.follow(); return [...(root || document).querySelectorAll(CTRL + ',[tabindex],label,div,p,span,h1,h2,h3,h4,h5,h6,dt,strong')].filter((e) => (e.matches(CTRL) || homemade(e) || title(e)) && shows(e)).map((e) => [L.ref(e), text(e)]); },
     menuOf(trigger, before) {
       const had = new Set(before), l = L.now().map(([k]) => L.els.get(k)).filter((e) => !had.has(L.ref(e)) && !trigger.contains(e) && !e.closest('main,#main,#MainContent,[role=main]'));
       return l.length >= 3 ? l : null;
@@ -145,7 +157,7 @@ export const LEVELS_INIT = () => {
         const n = [text(e), e.getAttribute('aria-label'), e.id, e.getAttribute('class'), e.getAttribute('aria-controls')].join(' ');
         if (/close|cart|search|\bbag\b|log ?in|account|country|currency|language|locali[sz]|subscribe|sign ?up|wishlist|(?<![a-z])back/i.test(n)) return false;
         // Every row that says it holds more, a bare button, a link to nowhere, or a link whose list item holds a list.
-        if (e.matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]') || (homemade(e) && text(e))) return true;
+        if (e.matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]') || ((homemade(e) || title(e)) && text(e))) return true;
         if (e.localName === 'button' || e.getAttribute('role') === 'button') return !e.closest('form');
         const h = e.getAttribute('href'); return e.localName === 'a' && (h === null || /^(#|javascript:)/.test(h.trim()) || (!window.__pvNoLvLink && !!e.closest('li')?.querySelector('ul,ol') && L.nowhere(e.closest('li')) === e));
       });
@@ -178,7 +190,9 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   const popups = !ruleOff('levelsPopups'), again = !ruleOff('levelsAgain');
   if (!again) await page.evaluate(() => { window.__pvNoLvAgain = 1; });
   if (ruleOff('levelsFlatButton')) await page.evaluate(() => { window.__pvNoLvFlat = 1; });
+  if (ruleOff('levelsTitles')) await page.evaluate(() => { window.__pvNoLvTitles = 1; });
   if (ruleOff('levelsRowLink')) await page.evaluate(() => { window.__pvNoLvLink = 1; });
+  if (ruleOff('levelsSharedBack')) await page.evaluate(() => { window.__pvNoShared = 1; });
   if (ruleOff('levelWords')) await page.evaluate(() => { window.__pvNoLvWords = 1; });
   if (popups) await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-levels-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});
   const clear = async () => { const n = popups ? await page.evaluate(markPromos).catch(() => 0) : 0; if (n) { out.popups = (out.popups || 0) + n; await sleep(200); } return n; };
@@ -228,15 +242,28 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       // Where the press shows nothing, the site may have brought out the very list our recording of the first press left in
       // the page, hidden: our hiding is taken off while the menu stands (putBack writes it again). Primitive Skate's
       // phone menu was passed over, its "Shop" and "Collections" dead (Shopify, 2026-12-28). PRESERVE_OFF=levelsUnhide
-      const unhide = () => page.evaluate((ids) => { let n = 0; for (const id of ids) { const e = document.querySelector(`[data-pv-at="${id}"][data-pv-hide]`); if (!e || e.style.getPropertyPriority('display') !== 'important') continue;
-        const [v, i] = [e.getAttribute('data-pv-hide').replace(/!$/, ''), /!$/.test(e.getAttribute('data-pv-hide'))]; e.style.removeProperty('display'); if (v) e.style.setProperty('display', v, i ? 'important' : ''); n++; } return n; }, d.add || []);
+      const unhide = (own) => page.evaluate(([ids, own]) => { const L = window.__pvLv; let n = 0; for (const id of ids) { const e = document.querySelector(`[data-pv-at="${id}"][data-pv-hide]`); if (!e || e.style.getPropertyPriority('display') !== 'important') continue;
+        if (own && (L.live.get(e)?.isConnected || [...(e.parentElement?.children || [])].some((x) => x !== e && x.localName === e.localName && x.className === e.className && !x.hasAttribute('data-pv-hide') && !x.hasAttribute('data-pv-at')))) continue;
+        const [v, i] = [e.getAttribute('data-pv-hide').replace(/!$/, ''), /!$/.test(e.getAttribute('data-pv-hide'))]; e.style.removeProperty('display'); if (v) e.style.setProperty('display', v, i ? 'important' : ''); n++; } return n; }, [d.add || [], !!own]);
       const open = async () => {
         if (!(await press(trig))) return null;
         let l = await look();
         if (!l && (d.add || []).length && !ruleOff('levelsUnhide') && await unhide()) { await sleep(250); l = await look(); if (l) out.unhid = (out.unhid || 0) + 1; }
+        // And where it does show, the lists the site filled its levels with at the first opening, and keeps, are in the page
+        // under our hiding: Sharge's seven levels stood empty while they were recorded, and the rows inside were never
+        // seen. Not one the site has drawn anew beside ours (SoccerMaxx). 2026-12-29. PRESERVE_OFF=levelsFilled
+        else if (l && (d.add || []).length && !ruleOff('levelsFilled') && await unhide(true)) { await sleep(250); l = await look() || l; out.filled = (out.filled || 0) + 1; }
         return l;
       };
-      const shut = async () => { await page.keyboard.press('Escape').catch(() => {}); await sleep(500); if (!same(await showing(), before)) { await press(trig); } await putBack(); await sleep(300); };
+      // Before the menu is shut whole, any level still open is left by its own way back. On a busy machine one of Dorina's
+      // levels was still sliding away as the next row was pressed; the menu was shut over it, the site's count of how deep
+      // it stands was wrong from then on, and eight rows were never reached (Shopify working set, 2026-12-29). The row
+      // itself is given a moment and pressed again first. PRESERVE_OFF=levelsStepOut
+      let top = null; const stepOut = async () => { if (!top || ruleOff('levelsStepOut')) return;
+        for (let n = 0; n < 3; n++) { const now = await showing(); if (same(now, top)) return;
+          const k = found.filter((f) => f.i === i && f.u?.by?.length && now.includes(f.u.by[0])).sort((x, y) => y.path.length - x.path.length)[0]?.u.by[0]; if (k === undefined) return;
+          if (!(await press(k))) { await sleep(800); if (!(await press(k))) return; } } };
+      const shut = async () => { await stepOut(); await page.keyboard.press('Escape').catch(() => {}); await sleep(500); if (!same(await showing(), before)) { await press(trig); } await putBack(); await sleep(300); };
       let menu = await open();
       // Nothing came: pressed once more. The page was put back by hand after the presses were recorded, and the site's own
       // code can still take its menu for open, so the first press only shuts it (Mackage's "Women" and "Men" were dead in
@@ -244,12 +271,23 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       if (!menu) { await shut(); if (await clear() || !ruleOff('levelsMenuAgain')) { before = await showing(); menu = await open(); if (menu) out.menuAgain = (out.menuAgain || 0) + 1; else await shut(); } }
       if (!menu) continue;
       const shown = await showing();
+      top = shown;
       out.menus++;
       // Each level once: the rows of the menu, then the rows of what each of them opened.
       const queue = (await page.evaluate((l) => window.__pvLv.rows(l), menu)).map((row) => ({ row, path: [] }));
       const seen = new Set(queue.map((q) => q.row));
-      while (queue.length && out.rows < MAX_ROWS && !late()) {
+      // A row's words and the arrow drawn in them open the same level. Kept as two states, the rows inside hung from the
+      // arrow's alone, so in Premiata's copy a third level never opened from the words, and the pairs used up the rows a
+      // menu may have (Shopify working set, 2026-12-29). Once one such pair was seen to do the same, the next is one
+      // row with two places to press, where the words lead nowhere else. PRESERVE_OFF=levelsPairs
+      // (In whatever order a press set its marks: Sharge's title marked a row open and then shown, the row itself the other
+      // way round, and the third level did not open from the title.)
+      const pairs = !ruleOff('levelsPairs'); let paired = 0;
+      const does = (f) => JSON.stringify([f.ch.map(([k, d]) => [k, Object.entries(d).map(([a, v]) => [a, v[1]]).sort((x, y) => (x[0] < y[0] ? -1 : 1))]).sort((x, y) => x[0] - y[0]), f.u.by || null, !!f.u.again]);
+      const inOne = (a, b) => page.evaluate(([a, b]) => { const L = window.__pvLv, x = L.els.get(a), y = L.els.get(b); if (!x || !y || !(x.contains(y) || y.contains(x))) return null; const o = x.contains(y) ? x : y; return /^(#.*)?$/.test(o.getAttribute('href') || '') ? 'here' : 'link'; }, [a, b]).catch(() => null);
+      while (queue.length && out.rows < (pairs ? TWIN_ROWS : MAX_ROWS) && !late()) {
         const q = queue.shift();
+        if (pairs && paired) { let one = null; for (const f of found) if (f.i === i && f.path.join() === q.path.join() && await inOne(f.row, q.row) === 'here') { one = f; break; } if (one) { (one.also ||= []).push(q.row); out.pairs = (out.pairs || 0) + 1; continue; } }
         // Pressed twice where the first press opened nothing: a theme that ends a level's shutting only when the next one
         // opens takes that one away as it comes (Murs du Temps' "Horloges murales" row, right after the menu was opened
         // again, was marked open and shut in the same moment; the next press held, 2026-12-28). PRESERVE_OFF=levelsAgain
@@ -266,7 +304,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         await page.evaluate((k) => window.__pvLv.mind(k), q.row);
         out.rows++;
         const went0 = went;
-        if (!(await press(q.row))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!q.tried && await clear()) { before = await showing(); queue.unshift({ ...q, tried: true }); } if (!(menu = await open())) break; continue; } // (Covered by a pop-up that came up meanwhile: tried once more.)
+        if (!(await press(q.row)) && (ruleOff('levelsStepOut') || at(page.url()) !== at(url0) || (await sleep(1000), !(await press(q.row))))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!q.tried && await clear()) { before = await showing(); queue.unshift({ ...q, tried: true }); } if (!(menu = await open())) break; continue; } // (Covered by a pop-up that came up meanwhile: tried once more.)
         if (again && (await showing()).every((x) => at0.includes(x)) && await page.evaluate(() => { const L = window.__pvLv; return L.diff(L.a, L.snap()).length > 0 && !L.fresh(L.a).length; })) await press(q.row);
         const r = await page.evaluate(() => { const L = window.__pvLv, b = L.snap(); return { ch: L.diff(L.a, b), fresh: L.fresh(L.a).length }; });
         // What an earlier row's press left standing on a part this level shows belongs to this row as well: a site that
@@ -319,8 +357,23 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
             if (!u) for (const b of back) if (await press(b)) { { let at2 = await showing(); if (!wentBack(at2, at0, more) && !same(at2, at1)) { await sleep(1000); at2 = await showing(); } if (wentBack(at2, at0, more)) { u = { by: [b] }; break; } if (!same(at2, at1)) break; } }
             if (!u && says.length) u = { by: says.slice(0, 1) }; // it says it leads back
           }
-          found.push({ ...q, i, ch: r.ch, u: u || {} });
-          for (const k of deeper) if (!seen.has(k) && !(u?.by || []).includes(k)) { seen.add(k); queue.push({ row: k, path: [q.row], deep: true }); }
+          let one = null; if (pairs) for (const f of found) if (f.i === i && f.path.join() === q.path.join() && does(f) === does({ ch: r.ch, u: u || {} }) && await inOne(f.row, q.row)) { one = f; break; }
+          // A row that only holds another one opening the very same thing, and has no way back of its own (its middle moved as
+          // it grew, and the second press landed on what it had opened), is no row: with the inner one open, a press found the
+          // outer one still shut and opened it again. Guests on Earth's "Learn" never folded in (2026-12-30).
+          // PRESERVE_OFF=levelsHolder
+          const opens = (ch) => JSON.stringify(ch.map(([k, d]) => [String(k), Object.entries(d).filter(([a]) => !/tab-?index/i.test(a)).map(([a, v]) => [a, v[1]]).sort()]).filter(([, l]) => l.length).sort());
+          const twin = !one && !ruleOff('levelsHolder') && found.filter((f) => f.i === i && f.path.join() === q.path.join() && !!f.u.again !== !!u?.again && !f.u.by && !u?.by && opens(f.ch) === opens(r.ch));
+          let holder = null; for (const f of twin || []) { const [o, n] = u?.again ? [f.row, q.row] : [q.row, f.row]; if (await page.evaluate(([o, n]) => { const L = window.__pvLv, x = L.els.get(o), y = L.els.get(n); return !!x && !!y && x !== y && x.contains(y); }, [o, n]).catch(() => false)) { holder = u?.again ? f : q; break; } }
+          if (holder) { skip('holds the row'); if (holder !== q) found.splice(found.indexOf(holder), 1); }
+          if (holder === q) { /* the inner row is kept already */ }
+          else if (one) { (one.also ||= []).push(q.row); paired++; out.pairs = (out.pairs || 0) + 1; }
+          else found.push({ ...q, i, ch: r.ch, u: u || {} });
+          // The words round an arrow, a link with an address of its own: whether they open the level too is seen by pressing
+          // them, after all the arrows (Premiata's "Sneakers" does, its "Zaini" goes to a page).
+          if (pairs && !one) { const k = await page.evaluate((k) => { const L = window.__pvLv, e = L.els.get(k), a = e && !e.matches('a,button') && e.closest('a[href],button'); return a && (a.innerText || '').trim() && a.getBoundingClientRect().width > 3 * e.getBoundingClientRect().width ? L.ref(a) : null; }, q.row).catch(() => null);
+            if (k !== null && !seen.has(k)) { seen.add(k); queue.push({ row: k, path: q.path, words: true }); } }
+          for (const k of deeper) if (!seen.has(k) && !(u?.by || []).includes(k)) { seen.add(k); const at = queue.findIndex((x) => x.words); queue.splice(at < 0 ? queue.length : at, 0, { row: k, path: [q.row], deep: true }); }
         }
         // Back to the menu as it opened, for the next row.
         // (From a row inside a level by the rows that lead there, where they shut what they open. Girlfriend's menu, shut
@@ -350,7 +403,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
   await page.unroute('**/*', stay).catch(() => {});
   // Into the page's list of states, each hanging from the one it opens inside.
-  out.kept = await page.evaluate(async ([found, url0, jumps]) => {
+  out.kept = await page.evaluate(async ([found, url0, jumps, othersOff]) => {
     const L = window.__pvLv, el = document.getElementById('preserve-acts-data'); if (location.href.split('#')[0] !== url0.split('#')[0] || !L) return 0;
     L.mend();
     const D = JSON.parse(el.textContent); let n = 0, top = 0; for (const e of document.querySelectorAll('[data-pv-at]')) top = Math.max(top, +e.getAttribute('data-pv-at') || 0);
@@ -362,13 +415,19 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     for (const f of found) {
       const up = f.path.length ? byRow[`${f.i}|${f.path[f.path.length - 1]}`] : D[f.i]; if (!up || !(Object.keys(f.changes).length || (L.kept.get(f.row) || []).length)) continue;
       const t = id(f.row); if (t === null) continue;
-      const ch = {}; for (const k in f.changes) { const x = id(+k); if (x === null) continue; ch[x] = f.changes[k];
+      // (Words that stand on another row's own control are that control's, not this row's doing: Premiata's language box, a
+      // row that opens a list, said the last language tried after any other row was pressed; Shopify, 2026-12-29.
+      // PRESERVE_OFF=levelsOthersWords)
+      const row = L.els.get(f.row), others = othersOff ? [] : found.filter((g) => g.row !== f.row && !g.u.tab && !(f.also || []).includes(g.row)).map((g) => L.els.get(g.row)).filter((e) => e && !e.contains(row));
+      const ch = {}; for (const k in f.changes) { let c = f.changes[k]; const el = L.els.get(+k);
+        if (c.w && el && !othersOff && (row?.contains(el) ? c.w[0] === c.w[1] && !f.u.tab : others.some((e) => e.contains(el)))) { const { w, ...rest } = c; if (!Object.keys(rest).length) continue; c = rest; }
+        const x = id(+k); if (x === null) continue; ch[x] = c;
         // Words on the row itself ("more", "less") go back when it shuts; a heading keeps them while the level slides away, as live.
         if (ch[x].w && f.u.tab) { const w = L.rest.get(L.els.get(+k))?.['::words']; if (w !== undefined) ch[x] = { ...ch[x], w: [w, ch[x].w[1]] }; }
         else if (ch[x].w && !L.els.get(f.row)?.contains(L.els.get(+k))) ch[x] = { ...ch[x], w: [null, ch[x].w[1]] }; }
       const add = L.place(f.row).map(mark);
       const u = f.u.by ? { ...f.u, by: f.u.by.map(id).filter((x) => x !== null) } : f.u;
-      const s = { k: 'n', id: `n${n}`, in: (up.id ||= `p${f.i}`), t: [t], ch, add, u }; D.push(s); byRow[`${f.i}|${f.row}`] = s; n++;
+      const s = { k: 'n', id: `n${n}`, in: (up.id ||= `p${f.i}`), t: [t, ...(f.also || []).map(id).filter((x) => x !== null)], ch, add, u }; D.push(s); byRow[`${f.i}|${f.row}`] = s; n++;
     }
     el.textContent = JSON.stringify(D); return n;
   }, [found.map((f) => {
@@ -380,8 +439,8 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
       const x = splitChange(attr, ov, nv); if (!x) continue;
       const o = (changes[k] ||= {}); if (x.c) o.c = x.c; if (x.s) o.s = x.s; if (x.a) o.a = { ...(o.a || {}), ...x.a };
     }
-    return { i: f.i, row: f.row, path: f.path, u: f.u, changes };
-  }), url0, out.jumps || []]).catch((e) => { out.error = String(e.message).split('\n')[0]; return 0; });
+    return { i: f.i, row: f.row, also: f.also, path: f.path, u: f.u, changes };
+  }), url0, out.jumps || [], ruleOff('levelsOthersWords')]).catch((e) => { out.error = String(e.message).split('\n')[0]; return 0; });
   await putBack().catch(() => {});
   // The menu opened again for its rows can draw its lists anew and keep them: SoccerMaxx's submenus put a fresh list in
   // place of the old each time the menu opens and shuts. The press recorder had hidden the one left beside the list its
@@ -436,6 +495,12 @@ export async function pressMenuRow(page, openMenu, row = 0, deeper = null) {
     const q = await find(r.was, deeper ?? 0).catch(() => null);
     if (q?.p && q.name !== r.name) { await page.touchscreen.tap(q.p[0], q.p[1]); await sleep(1200); out.inner = { name: q.name, opened: await shows(q.was) }; }
   }
+  // Tapped once more, a row that folds out folds in again, with the menu still open. Guests on Earth's "Learn" stayed open in
+  // the copy and nothing said so (Shopify, 2026-12-30). PRESERVE_OFF=menuRowsFold
+  if (out.opened >= 2 && !ruleOff('menuRowsFold')) {
+    await page.touchscreen.tap(r.p[0], r.p[1]); await sleep(1200);
+    out.folds = await page.evaluate((was) => { const s = new Set(was), l = window.__pvLv.now().map((x) => x[0]); return was.filter((k) => l.includes(k)).length >= was.length * 0.9; }, r.was).then(async (there) => there && (await shows(r.was)) === 0).catch(() => null);
+  }
   return out;
 }
 
@@ -445,3 +510,35 @@ export const deadRows = (live, copy) => (live || []).filter((l) => l.state === '
   if (c.opened === 0) return l.name;
   return l.inner?.opened >= 2 && c.inner?.name === l.inner.name && c.inner.opened === 0 ? `${l.name} \u203a ${l.inner.name}` : null;
 }).filter(Boolean);
+
+// Rows that a second tap folds in on the live page and leaves open in the copy.
+export const stuckRows = (live, copy) => (live || []).filter((l) => l.folds === true && (copy || []).some((c) => c.name === l.name && c.opened >= 2 && c.folds === false)).map((l) => l.name);
+
+// The check's side again: with the phone menu open, the small signs in its upper part (an X) are pressed one after the
+// other until the menu has gone, and failing those the place its button stood. Premiata's menu shut by its X on the live
+// page and not in the copy, on a phone, where there is no Escape key (Shopify working set, 2026-12-29).
+export async function pressMenuShut(page, openMenu) {
+  await page.evaluate(LEVELS_INIT);
+  const before = await page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
+  await page.evaluate(() => addEventListener('pointerdown', (e) => { window.__pvTap = [Math.round(e.clientX), Math.round(e.clientY)]; }, true));
+  if (!(await openMenu())) return { state: 'shut' };
+  const from = page.url().split('#')[0], opener = await page.evaluate(() => window.__pvTap || null);
+  await sleep(900);
+  const now = () => page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
+  const open = (await now()).filter((k) => !before.includes(k)); if (open.length < 3) return { state: 'few', open: open.length };
+  const signs = await page.evaluate((open) => { const L = window.__pvLv;
+    return open.map((k) => { const e = L.els.get(k), r = e.getBoundingClientRect(), says = ['aria-label', 'title', 'class', 'id'].map((a) => e.getAttribute(a)).join(' ') + ' ' + e.getAttributeNames().join(' ');
+      const named = /close|dismiss|chiud|ferme|schlie|cerrar|fechar|sluit|閉じる/i.test(says), bare = !!e.querySelector('svg,img,i') && (e.innerText || '').trim().length < 3, l = e.closest('a[href]') || e.querySelector('a[href]'), away = !!l && !/^(#.*|javascript:.*)?$/.test(l.getAttribute('href'));
+      const x = r.left + r.width / 2, y = r.top + r.height / 2, h = document.elementFromPoint(x, y);
+      return { k, named, ok: !away && (named || bare) && r.width <= 100 && r.height <= 100 && r.top < innerHeight * 0.4 && !!h && (e.contains(h) || h.contains(e)), at: [Math.round(x), Math.round(y)] }; })
+      .filter((x) => x.ok).sort((a, b) => b.named - a.named || a.at[1] - b.at[1]).slice(0, 3).map(({ named, at }) => ({ named, at })); }, open);
+  if (opener) signs.push({ at: opener });
+  for (const s of signs) {
+    await page.touchscreen.tap(...s.at); await sleep(1100);
+    if (page.url().split('#')[0] !== from) return { state: 'left the page' };
+    const left = await now().catch(() => open); if (open.filter((k) => left.includes(k)).length <= open.length * 0.2) return { state: 'pressed', shut: true, at: s.at, open: open.length };
+  }
+  return { state: signs.length ? 'pressed' : 'no sign', shut: false, open: open.length };
+}
+// Shuts on the live page and stays here.
+export const menuStays = (live, copy) => !!(live?.shut && copy && copy.open >= 3 && copy.shut === false);

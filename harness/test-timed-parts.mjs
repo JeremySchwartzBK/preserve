@@ -36,7 +36,7 @@ try {
   // 1. The recorder.
   const p = await b.newPage({ viewport: { width: 900, height: 600 } });
   await p.goto(base + '/live', { waitUntil: 'load' }); await p.evaluate(timedPartsArm, TP_SKIP); await p.waitForTimeout(3200);
-  const got = await timedParts(p, { quietMs: 3000, maxMs: 20000 });
+  const got = await timedParts(p, { quietMs: 3000, maxMs: 20000, ownTimes: !process.env.PV_TEST_BURST_TIMES });
   assert.equal(got.found, 1, JSON.stringify(got));
   assert.equal(got.stops, 3); assert.ok(got.dt.every((d) => Math.abs(d - 1000) <= 100), 'a second a stop: ' + got.dt);
   assert.equal(got.parts, 4, 'three pictures and the word'); assert.equal(got.words, 1);

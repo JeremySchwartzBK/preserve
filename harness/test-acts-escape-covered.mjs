@@ -57,6 +57,10 @@ try {
   const BARE = LEFT.replace('d.show()', "d.showModal();d.removeAttribute('open')").replace('dialog{', 'dialog{display:block;').replace('</style>', 'dialog:not(:modal){visibility:hidden}</style>');
   const bare = await left('', BARE); assert.ok(bare[0] && bare[2] > 0, 'a modal window without its mark is shut too: ' + JSON.stringify(bare));
   assert.equal((await left('leftDialogs', BARE))[2], 0, 'with the rule off it is not');
+  // A window that is an element of the theme's own, not a <dialog> (Hikeep's product windows).
+  const OWN = LEFT.replace(/dialog\{/, '.win{').replace('<dialog id="d">', '<div id="d" class="win" role="dialog" aria-modal="true">').replace('</dialog>', '</div>').replace('d.close()', "d.style.display='none'").replace('d.show()', '');
+  assert.deepEqual((await left('', OWN)).slice(0, 2), [true, 1], "a theme's own window is shut by its close button too");
+  assert.equal((await left('leftWindows', OWN))[2], 0, 'with the rule off no step of ours shuts it');
   // A small button that puts a thing in the shop's cart: the request stays here, and the cart keeps its count
   // (Contour & Kin's phone copy showed a "1").
   const CART = `<!doctype html><html><body style="margin:0"><header style="height:60px">Cart <b id="n">0</b></header><button id="q" style="margin:100px;padding:20px">+</button><div style="height:900px"></div>

@@ -993,6 +993,17 @@ export function markPromos() {
     if (frames.some((x) => /youtube|youtu\.be|vimeo|wistia|loom\.com|google\.[a-z.]+\/maps|maps\.google|spotify|soundcloud|mapbox/i.test(x.getAttribute('src') || ''))) continue;
     if (e !== f && ((e.innerText || '').trim() || e.querySelector('img,picture,video,svg,canvas,a[href],input,textarea,select'))) continue;
     e.setAttribute('data-preserve-promo', ''); n++;
+    // (Where that service lives in the page: the part under <body> that holds its frames and nothing of the site's.)
+    { let home = f; while (home.parentElement && home.parentElement !== document.body) home = home.parentElement; if (home !== f && home.parentElement === document.body && !(home.innerText || '').trim() && !home.querySelector('header,nav,main,img,a[href]')) (window.__pvChatHomes ||= new Set()).add(home); }
+  }
+  // The window that service opens later is the same thing, whatever its size: Guests on Earth's chat came up over the
+  // whole phone page while we recorded, its bubble long set aside, every control at the top counted as covered, and the
+  // copy's phone menu did nothing (Shopify working set, 2026-12-29). PRESERVE_OFF=chatWindow (window.__pvNoChatWin)
+  if (!SQS && window.__pvChatHomes && !window.__pvNoChatWin) for (const home of window.__pvChatHomes) for (const f of home.isConnected ? home.querySelectorAll('iframe') : []) {
+    if (f.closest('[data-preserve-promo]')) continue;
+    let e = null; for (let a = f; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).position === 'fixed') e = a;
+    const r = f.getBoundingClientRect(); if (!e || r.width * r.height < 900 || !f.checkVisibility({ visibilityProperty: true })) continue;
+    e.setAttribute('data-preserve-promo', ''); n++;
   }
   // An add-on's floating button drawn in the page itself: a chat bubble, an accessibility tool's button, a loyalty
   // launcher, a "Reviews" tab on the window's side (Re:amaze on Yellowbox, iubenda on Premiata, Avada Joy on SoccerMaxx,
@@ -1091,6 +1102,22 @@ export function markPromos() {
     const st = e.style; if (!st) continue;
     if (['all', 'display', 'visibility'].some((k) => st.getPropertyPriority(k) === 'important') && st.getPropertyValue('display') !== 'none') st.setProperty('display', 'none', 'important');
   }
+  // What a window we set aside did to the rest of the page goes with it: while it is open its code marks everything beside
+  // it as hidden and closed to the pointer (react-focus-on's data-focus-on-hidden with a rule of its own; Radix's
+  // data-aria-hidden, and pointer-events on <body>). Guests on Earth's chat opened by itself in the middle of a capture:
+  // the window was dropped, the header stayed closed to the pointer, seven of its buttons were tried and its menus and
+  // search did nothing in the copy (Shopify working set, 2026-12-29). Left alone while a window of the site's own is open.
+  // PRESERVE_OFF=promoHides (window.__pvNoPromoHides)
+  if (!SQS && !window.__pvNoPromoHides) {
+    const HID = '[data-focus-on-hidden],[data-aria-hidden="true"]', hid = document.querySelectorAll(HID), shut = document.body.style.pointerEvents === 'none';
+    const layer = (hid.length || shut) && [...document.querySelectorAll('[data-preserve-promo]')].some((e) => !e.closest(HID) && /^(IFRAME|DIALOG)$|-/.test(e.tagName) || !e.closest(HID) && (e.shadowRoot || e.querySelector('iframe,[role="dialog"],[aria-modal="true"]') || e.matches('[role="dialog"],[aria-modal="true"]')));
+    const own = layer && [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')].some((e) => { if (e.closest('[data-preserve-promo]') || e.closest(HID) || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false; const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 40 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; });
+    if (layer && !own) {
+      // (What stood hidden before keeps that: only a part that is drawn beside or below the window is given back to readers.)
+      for (const e of hid) { e.removeAttribute('data-focus-on-hidden'); e.removeAttribute('data-aria-hidden'); const r = e.getBoundingClientRect(); if (/^(STYLE|SCRIPT|LINK|TEMPLATE)$/.test(e.tagName) || (r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))) e.removeAttribute('aria-hidden'); }
+      if (shut) document.body.style.removeProperty('pointer-events');
+    }
+  }
   if (window.__pvPromoIds) for (const e of document.querySelectorAll('[data-preserve-promo][id]')) if (e.id) window.__pvPromoIds.add(e.id);
   return n;
 }
@@ -1153,10 +1180,24 @@ export async function fullPageShot(page, opts = {}) {
   // checks running and in two of six runs of the same step by hand, with the picture loaded and fully seen in the
   // page each time, and the copy was held for 14.7% of the page differing (Shopify round 5, 2026-12-25). For the
   // length of the photo the pictures are decoded as they are drawn; their marking is put back after.
+  // The browser lays the page out one pixel wide for a moment as it takes a photo this tall. Dorina's theme takes that for
+  // a phone, hides everything that comes in on scroll once more, and six of eight photos of its live page showed a hero
+  // and nothing below; the copy, which shows what a visitor sees, was held for 23.5% of the page differing (Shopify
+  // working set, 2026-12-29). For a photo of a live page (opts.still) its scripts are paused meanwhile. That ends the
+  // page's own frame loops for good, so only where the page is done with after the photo. With scripts paused the browser
+  // also draws what a page keeps for visitors without them (<noscript>), as plain code: Premiata's live photo had
+  // "<img src=..." all down the page and stood 50 px too tall (the same day), so those stay hidden as they were.
+  // PRESERVE_OFF=photoScriptsOff
+  let hold = null; const { still, ...shot } = opts;
+  if (still && otherPlatform() && !ruleOff('photoScriptsOff')) { await page.evaluate(() => { const s = document.createElement('style'); s.id = 'pv-photo-noscript'; s.textContent = 'noscript{display:none!important}'; document.head.append(s); }).catch(() => {}); try { hold = await page.context().newCDPSession(page); await hold.send('Emulation.setScriptExecutionDisabled', { value: true }); } catch { hold = null; } }
   try {
-    if (!w || !h) return await page.screenshot({ ...opts, fullPage: true });
-    return await page.screenshot({ ...opts, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });
-  } finally { if (guard) await page.evaluate(() => window.__pvPhotoOff && window.__pvPhotoOff()).catch(() => {}); }
+    if (!w || !h) return await page.screenshot({ ...shot, fullPage: true });
+    return await page.screenshot({ ...shot, fullPage: true, clip: { x: 0, y: 0, width: w, height: h } });
+  } finally {
+    if (hold) { await hold.send('Emulation.setScriptExecutionDisabled', { value: false }).catch(() => {}); await hold.detach().catch(() => {}); }
+    if (still) await page.evaluate(() => document.getElementById('pv-photo-noscript')?.remove()).catch(() => {});
+    if (guard) await page.evaluate(() => window.__pvPhotoOff && window.__pvPhotoOff()).catch(() => {});
+  }
 }
 
 // Galleries, carousels and slideshows, and their "next" / "previous" arrows (check.mjs probeGalleries, capture.mjs

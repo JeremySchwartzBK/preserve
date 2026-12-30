@@ -47,11 +47,29 @@ await c.click('.slideDot >> nth=1'); await c.waitForTimeout(400);
 assert.equal(await on(), 1, 'and the second to the second');
 await c.click('[data-next]'); await c.waitForTimeout(400);
 assert.equal(await on(), 2, 'the arrow goes on from there');
-process.env.PRESERVE_OFF = 'pickerOrder,stagedFade';
+process.env.PRESERVE_OFF = 'pickerOrder,stagedFade,markTurns';
 const p2 = await b.newPage({ viewport: { width: 1100, height: 700 } });
 await p2.setContent(html); await p2.waitForTimeout(300);
 const out2 = await recordGalleries(p2, { watchMs: 1500, maxSteps: 14, maxMs: 40000 });
 assert.equal(out2.find((r) => r.steps)?.pick, undefined, 'with the rule off no picker is kept, as before');
 assert.equal((await held(p2))[0], N, 'with the rule off the dots keep theirs');
+// A slideshow that plays by itself and has moved on by the time each press is read, every time: each label seems to bring
+// the slide after its own (Sharge's hero, 2026-12-30). The site's own mark on its labels, in the recorded steps, says better.
+const selfHtml = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0;height:3000px}.hero{position:relative;width:1000px;height:500px}
+.hs{position:absolute;inset:0;opacity:0}.hs.on{opacity:1}.dots{position:absolute;bottom:10px;left:10px;z-index:3}.dot{width:14px;height:14px;margin:4px;border:0;background:#fff8}.dot[aria-current="true"]{background:#fff}</style></head><body>
+<div class="hero"><div class="track">${[0, 1, 2, 3].map((j) => `<div class="hs${j ? '' : ' on'}" style="background:hsl(${j * 80},60%,60%)">Offer ${j + 1}</div>`).join('')}</div>
+<div class="dots"><button aria-label="Previous slide" onclick="show(i-1);arm()">‹</button><button aria-label="Next slide" onclick="show(i+1);arm()">›</button>${[0, 1, 2, 3].map((j) => `<button class="dot" aria-current="${j === 0}" aria-label="Show slide ${j + 1}"></button>`).join('')}</div></div>
+<script id="site">var i=0,T,S=[].slice.call(document.querySelectorAll('.hs')),D=[].slice.call(document.querySelectorAll('.dot'));
+function show(k){i=(k+4)%4;S.forEach(function(e,j){e.classList.toggle('on',j===i)});D.forEach(function(d,j){d.setAttribute('aria-current',String(j===i))})}
+function arm(){clearInterval(T);T=setInterval(function(){show(i+1)},3000)}
+D.forEach(function(d,k){d.onclick=function(){show(k);clearInterval(T);setTimeout(function(){show(k+1);arm()},150)}});arm()</script></body></html>`;
+const self = async (off) => { process.env.PRESERVE_OFF = off; const q = await b.newPage({ viewport: { width: 1100, height: 700 } }); await q.setContent(selfHtml); await q.waitForTimeout(300);
+  const o = await recordGalleries(q, { watchMs: 8000 }); const c2 = await b.newPage({ viewport: { width: 1100, height: 700 } });
+  await c2.setContent((await q.content()).replace(/<script id="site">[\s\S]*?<\/script>/, '').replace('</body>', GALLERY_SCRIPT + '</body>')); await c2.waitForTimeout(300);
+  const at = () => c2.evaluate(() => [...document.querySelectorAll('.hs')].findIndex((e) => +getComputedStyle(e).opacity > 0.5)), r = [await at()];
+  for (const k of [2, 1, 0]) { await c2.click(`.dot >> nth=${k}`); await c2.waitForTimeout(500); r.push(await at()); } await q.close(); await c2.close(); return { r, g: o.find((x) => x.steps) }; };
+const own = await self(''), was = await self('picksMarked');
+assert.deepEqual(own.r, [0, 2, 1, 0], 'it opens on the first slide and each label brings its own: ' + JSON.stringify(own));
+assert.notDeepEqual(was.r, [0, 2, 1, 0], 'with the rule off each label brings another slide: ' + JSON.stringify(was));
 await b.close();
 console.log('gallery pickers slow: ok');

@@ -23,6 +23,18 @@ import { MORE_SCRIPT } from './load-more.mjs';
 export const VARIANTS = { 'frozen-opt': {} };
 
 // Server options per variant (see server.mjs).
+// Which pictures may wait, and which are decoded off the drawing path (the reasons stand where it is called).
+export function imageHints($) {
+  const auto = new Set();
+  if (!ruleOff('eagerAutoSlides')) for (const a of ['data-pv-swiper', 'data-pv-scr', 'data-pv-gal']) $(`[${a}]`).each((_, e) => { try { const c = JSON.parse($(e).attr(a) || '{}'); if (+c.autoplay > 0 || +c.auto > 0 || c.flow) auto.add(e); } catch {} });
+  const slideDecode = otherPlatform() && !ruleOff('slideDecode');
+  const selfPlaying = (el) => { for (let a = el.parent; a; a = a.parent) if (auto.has(a)) return true; return false; };
+  $('img').each((_, el) => { if ($(el).closest('[data-pv-tick]').length || (auto.size && selfPlaying(el))) $(el).removeAttr('loading'); else if (!$(el).attr('loading') && ($(el).attr('width') || $(el).attr('height'))) $(el).attr('loading', 'lazy');
+    // A slide's picture is drawn together with the slide: decoded on the side, it left its place grey for a moment as
+    // the slide came in, where the live row never does (Yellowbox's photo row, Shopify working set 2026-12-29).
+    // Other platforms. PRESERVE_OFF=slideDecode
+    if (slideDecode && ($(el).closest('[data-pv-gal]').length || selfPlaying(el))) $(el).removeAttr('decoding'); else $(el).attr('decoding', 'async'); });
+}
 // Gallery arrows as they looked when the page opened (capture.mjs recordGalleriesInPage notes it in data-pv-arrow0
 // when our presses left them switched off). Classes our pipeline added are kept. PRESERVE_OFF=arrowsRestLook
 export function arrowsAtOpen($) {
@@ -412,7 +424,21 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // as Swiper reads them (24.96 counts as 24). window.__pvSwPadOut before the script gives the old count.
 // On a row that shows a part of a card more (3.05 across), the last stop lies between two cards: the card after it
 // is the one named as showing, as Swiper names it, so the dots and the counter have one to follow.
+// Our stylesheet's shared names (z0, z1b…) are part of the look of a slideshow's dot as saved. Beside rules for the site's
+// own mark they can be needed (Augustink) or undo it: Sharge's current dot is long and the others short, and in the copy
+// the first stayed short and the others long (Shopify working set, 2026-12-30). So both ways are tried as the page
+// opens, before anything is drawn: each dot is made the current one in turn, and the way that leaves more dots looking
+// as the saved current one and the saved others do is kept. Used by the two slideshow players; other platforms.
+// PRESERVE_OFF=sharedNamesStay (the gallery player), window.__pvNoDotWay (both)
+const DOT_WAY = `function dotWay(T,pa,pb,w,set){var zn=function(c){return !/^z([0-9a-z]{1,2}|\\d[0-9a-z]{2})$/.test(c)},v={on:w.on.filter(zn),off:w.off.filter(zn)};if(window.__pvNoDotWay||!pa||!pb||v.on.length===w.on.length&&v.off.length===w.off.length)return w;
+var A=[];T.forEach(function(e){A.push(e);A.push.apply(A,[].slice.call(e.querySelectorAll('*'),0,3))});
+var look=function(e){return [e].concat([].slice.call(e.querySelectorAll('*'),0,3)).map(function(x,i){return [null,'::before','::after'].map(function(q){var c=getComputedStyle(x,q);return (i?[]:[parseInt(c.width)]).concat([parseInt(c.height),c.backgroundColor,c.opacity,c.color,c.borderTopColor]).join()}).join('/')}).join('|')};
+var N=['class','aria-current','aria-selected','aria-pressed','style'],was=A.map(function(e){return N.map(function(a){return e.getAttribute(a)})}),back=function(m){A.forEach(function(e,i){for(var k=0;k<m;k++)if(was[i][k]===null)e.removeAttribute(N[k]);else if(e.getAttribute(N[k])!==was[i][k])e.setAttribute(N[k],was[i][k])})};
+A.forEach(function(e){e.style.setProperty('transition','none','important')});
+var La=look(pa),Lb=look(pb),bad=function(w){var n=0;T.slice(0,4).forEach(function(h){T.forEach(function(e){set(e,e===h,w)});T.slice(0,5).forEach(function(e){if(look(e)!==(e===h?La:Lb))n++})});back(4);return n};
+var r=La!==Lb&&bad(v)<bad(w)?v:w;look(pa);back(5);return r}`;
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
+${DOT_WAY}
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function own(c){return /^[zu][0-9a-z]+$/.test(c)&&c[0]==='z'}
 // The look of the slide on show against the others, as our stylesheet's own class names on each: only between
@@ -490,10 +516,12 @@ var frac=sw.querySelector('.swiper-pagination-current')||(root.querySelectorAll(
 // So does a number the site's own code kept in step, and a line that fills while a slide stands (swiper-count.mjs).
 function beside(q){return [].slice.call((root.querySelectorAll('[data-pv-swiper]').length<2?root:sw).querySelectorAll(q))}
 var nums=beside('[data-pv-swn]'),lines=beside('[data-pv-swf]').map(function(e){try{return[e,JSON.parse(e.getAttribute('data-pv-swf')),null]}catch(x){return null}}).filter(Boolean),lt=0;
+// (A dot saved part way through filling carries the site's own animation in its style, which would leave it full for
+// good once it had run: Sharge's first dot under "Top Picks", 2026-12-29. window.__pvNoSwgClear)
 function fill(){if(reduce||window.__pvStill||!cfg.autoplay||gone())return;lines.forEach(function(l){if(l[2])l[2].cancel();try{l[2]=l[0].animate(l[1].k,{duration:l[1].d,fill:'forwards'})}catch(x){}});
-if(od)dots.forEach(function(b,i){var e=b.querySelector('[data-pv-swg]');if(!e)return;if(e.__pvF)e.__pvF.cancel();e.__pvF=null;if(i===ri(Math.min(n-1,Math.ceil(cur-1e-6))))try{var g=JSON.parse(e.getAttribute('data-pv-swg'));e.__pvF=e.animate(g.k,{duration:g.d,fill:'forwards'})}catch(x){}})}
+if(od)dots.forEach(function(b,i){var e=b.querySelector('[data-pv-swg]');if(!e)return;if(!window.__pvNoSwgClear&&e.style.animationName&&e.style.animationName!=='none')e.style.animation='none';if(e.__pvF)e.__pvF.cancel();e.__pvF=null;if(i===ri(Math.min(n-1,Math.ceil(cur-1e-6))))try{var g=JSON.parse(e.getAttribute('data-pv-swg'));e.__pvF=e.animate(g.k,{duration:g.d,fill:'forwards'})}catch(x){}})}
 var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),tD=tpl(dots,function(e){return e.classList.contains('swiper-pagination-bullet-active')});
-if(od){var z=function(e){return e?[].filter.call(e.classList,own):[]},lit=dots.filter(odOn)[0],dim=dots.filter(function(b){return b!==lit})[0],zl=z(lit),zd=z(dim);tD={on:zl.filter(function(c){return zd.indexOf(c)<0}),off:zd.filter(function(c){return zl.indexOf(c)<0})}}
+if(od){var z=function(e){return e?[].filter.call(e.classList,own):[]},lit=dots.filter(odOn)[0],dim=dots.filter(function(b){return b!==lit})[0],zl=z(lit),zd=z(dim);tD={on:zl.filter(function(c){return zd.indexOf(c)<0}),off:zd.filter(function(c){return zl.indexOf(c)<0})};tD=dotWay(dots,lit,dim,tD,function(e,y,w){var k=tD;tD=w;odSet(e,y);tD=k})}
 if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};
 var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false,FA=[];
 function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(timer);clearTimeout(snap);FA.forEach(function(a){a.cancel()});FA=[];orig.forEach(function(p){[].filter.call(p[0].classList,own).forEach(function(c){p[0].classList.remove(c)});p[1].forEach(function(c){p[0].classList.add(c)})})}return true}
@@ -625,7 +653,9 @@ addEventListener('load',function(){draw(false)});document.addEventListener('DOMC
 // three self-playing phone carousels stood 120 px to the left on a 360 px phone until they first moved, cards cut off
 // (and the copy opened at 360 differed from the copy resized to 360; Webflow, 2026-12-25). window.__pvNoFitOpen
 // switches it off.
+export const galleryScript = () => (otherPlatform() && !ruleOff('sharedNamesStay') ? GALLERY_SCRIPT.replace('var zs=0;', 'var zs=1;') : GALLERY_SCRIPT);
 const GALLERY_SCRIPT = `<script id="preserve-gallery">(function(){
+${DOT_WAY}
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 [].forEach.call(document.querySelectorAll('[data-pv-gal]'),function(g){
 var cfg;try{cfg=JSON.parse(g.getAttribute('data-pv-gal'))}catch(e){return}
@@ -686,7 +716,9 @@ var a1=kv(s[2]);for(var a in allA[j])if(!(a in a1))e.removeAttribute(a);for(a in
 });clone.forEach(function(x){x[0].setAttribute('style',scale(x[1],x[0]));wfit(x[0])});sk=null;order(i);fitH();lab(i)}
 var labEl=[];[].forEach.call(ctl('[data-pv-gal-lab^="'+cfg.id+':"]'),function(e){labEl[+e.getAttribute('data-pv-gal-lab').split(':')[1]]=e});
 var markEl=[];[].forEach.call(ctl('[data-pv-gal-mark^="'+cfg.id+':"]'),function(e){markEl[+e.getAttribute('data-pv-gal-mark').split(':')[1]]=e});
-function lab(i){(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=null&&e.textContent!==t[i])e.textContent=t[i]});
+var turnEl=[];if(cfg.turn)[].forEach.call(ctl('[data-pv-gal-turn^="'+cfg.id+':"]'),function(e){turnEl[+e.getAttribute('data-pv-gal-turn').split(':')[1]]=e});
+function lab(i){(cfg.turn||[]).forEach(function(t,k){var e=turnEl[k],on=t[1][i];if(e&&on)t[0].forEach(function(x){var w=on.indexOf(x)>=0,c=ren(x);if(e.classList.contains(c)!==w)e.classList.toggle(c,w)})});
+(cfg.lab||[]).forEach(function(t,k){var e=labEl[k];if(e&&t[i]!=null&&e.textContent!==t[i])e.textContent=t[i]});
 (cfg.mark||[]).forEach(function(t,k){var e=markEl[k];if(!e||t[i]==null)return;var kp=e.getAttribute('data-pv-gal-keep')||'',v=t[i]?t[i]+(kp?(/;\\s*$/.test(t[i])?'':';')+kp:''):kp;if(v)e.setAttribute('style',v);else e.removeAttribute('style')})}
 var fp=g.getAttribute('data-pv-fitp')===String(cfg.id)?g:g.querySelector('[data-pv-fitp="'+cfg.id+'"]'),fh=[].slice.call(g.querySelectorAll('[data-pv-fith="'+cfg.id+'"]'));if(g.getAttribute('data-pv-fith')===String(cfg.id))fh.push(g);
 function fitH(){if(!fp||!fh.length)return;var m=0,was=fh.map(function(a){return a.style.height});fh.forEach(function(a){a.style.height='0px'});[].forEach.call(fp.children,function(c){m=Math.max(m,c.getBoundingClientRect().height)});fh.forEach(function(a,i){a.style.height=m>20?m+'px':was[i]})}
@@ -916,6 +948,7 @@ bind('data-pv-gal-next',1);bind('data-pv-gal-prev',-1);
 var P=cfg.pick;if(P){var pe=[];[].forEach.call(ctl('[data-pv-gal-pick^="'+cfg.id+':"]'),function(e){pe[+e.getAttribute('data-pv-gal-pick').split(':')[1]]=e});
 var pa=pe[P.indexOf(cur0)],pb=pe.filter(function(e){return e&&e!==pa})[0],pOn=[],pOff=[];
 function own(c){return !/^u\\d+$/.test(c)}if(pa&&pb){pOn=[].filter.call(pa.classList,function(c){return own(c)&&!pb.classList.contains(c)});pOff=[].filter.call(pb.classList,function(c){return own(c)&&!pa.classList.contains(c)})}
+var zs=0;if(zs&&pa&&pb){var zw=dotWay(pe.filter(Boolean),pa,pb,{on:pOn,off:pOff},function(e,y,w){w.on.forEach(function(c){e.classList.toggle(c,y)});w.off.forEach(function(c){e.classList.toggle(c,!y)});if(e.hasAttribute('aria-current'))e.setAttribute('aria-current',y?'true':'false')});pOn=zw.on;pOff=zw.off}
 pk=function(i){var k=-1;P.forEach(function(s,j){if(s>=0&&s<=i&&(k<0||s>=P[k]))k=j});pe.forEach(function(e,j){if(!e)return;var y=j===k;pOn.forEach(function(c){e.classList.toggle(c,y)});pOff.forEach(function(c){e.classList.toggle(c,!y)});if(e.hasAttribute('aria-current'))e.setAttribute('aria-current',y?'true':'false')})};
 pe.forEach(function(e,k){if(e&&P[k]>=0)e.addEventListener('click',function(ev){if(away())return;ev.preventDefault();ev.stopImmediatePropagation();if(P[k]!==cur)go(P[k],P[k]>cur?1:-1);restart()},true)})}
 // Drag or swipe: Squarespace lets visitors slide carousels and slideshows with the mouse held down or a finger, so a
@@ -1307,6 +1340,11 @@ export function openedFilms($) {
     const v = embedVideoId(`<iframe src="${(f.attr('src') || f.attr('data-src') || '').replace(/"/g, '')}">`); if (!v) return;
     const box = $('<div></div>').attr('data-pv-embed', JSON.stringify(v)).attr('data-pv-embed-auto', '').attr('style', 'position:relative;width:100%;height:100%;background:#000');
     for (const a of ['class', 'data-pv-at', 'id']) if (f.attr(a) != null) box.attr(a, f.attr(a));
+    // Until its player starts the box is empty, and a theme may hide every empty box (div:empty{display:none}, as
+    // Shopify's Dawn themes do): it was never seen, so the player never started and Hikeep's film window opened empty on
+    // the phone (2026-12-29). The box says for itself that it shows, and says so again to the script that opens it.
+    // Other platforms only. PRESERVE_OFF=filmBoxShown
+    if (otherPlatform() && !ruleOff('filmBoxShown')) { box.attr('style', box.attr('style') + ';display:block'); if (added.has(String(f.attr('data-pv-at')))) box.attr('data-pv-hide', 'block'); }
     f.replaceWith(box); n++;
   });
   return n;
@@ -2131,9 +2169,13 @@ const DISMISS_SCRIPT = `<script id="preserve-dismiss">document.addEventListener(
 // its header over the first (Pluto Aerospace's phone header, a Framer site: the copy over the menu button is at
 // opacity 0, and live its own button opens the menu as well); in the copy that one has no press of ours, so the menu
 // never opened (custom-built sites, round 8, 2026-12-24). Other platforms only. PRESERVE_OFF=faintTapPass
+// (Judged as the finger goes down: the dark layer behind SoccerMaxx's phone menu shuts the menu and fades at once, was
+// then taken for one no one can see, and the same tap went on to the menu button under it, which opened the menu
+// again; Shopify, 2026-12-29. window.__pvNoFaintDown)
 const FAINT_TAP_SCRIPT = `<script id="preserve-faint-tap">(function(){
 function faint(e){for(var a=e;a&&a!==document.body&&a!==document.documentElement;a=a.parentElement){var s=getComputedStyle(a);if(+s.opacity<0.05||s.visibility==='hidden')return true}return false}
-document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest||t.closest('[data-pv-actc]')||!faint(t))return;
+var dn=null,df=false;if(!window.__pvNoFaintDown)window.addEventListener('pointerdown',function(e){dn=e.target;df=!!dn&&dn.nodeType===1&&faint(dn)},true);
+document.addEventListener('click',function(e){var t=e.target;if(!t||!t.closest||t.closest('[data-pv-actc]')||!(t===dn?df:faint(t)))return;
 var l=document.elementsFromPoint(e.clientX,e.clientY);for(var k=0;k<l.length;k++){var c=l[k].closest&&l[k].closest('[data-pv-actc]');if(c&&!t.contains(c)&&!faint(c)){e.preventDefault();e.stopPropagation();c.click();return}}},true);
 })();</script>`;
 
@@ -2205,7 +2247,7 @@ if(c.s)for(var k in c.s){var w=c.s[k][v?1:0],fb=v&&c.f&&c.f[k]&&at(c.f[k]);if(fb
 if(c.w){var q=c.w[v?1:0];if(q!=null&&e.textContent!==q&&!e.childElementCount)e.textContent=q}
 if(c.m&&first)glide(e,c.m[v?1:0]);
 if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(n==='open'&&e.showModal&&e.hasAttribute('data-pv-modal')){modal(e,y!=null);continue}if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}
-if(c.x)try{e.scrollTo({left:c.x[v?2:0],top:c.x[v?3:1],behavior:first&&!calm&&!window.__pvStill?'smooth':'instant'})}catch(x){}}
+if(c.x)try{e.scrollTo({left:c.xf?c.xf[v?1:0]*(e.scrollWidth-e.clientWidth):c.x[v?2:0],top:c.x[v?3:1],behavior:first&&!calm&&!window.__pvStill?'smooth':'instant'})}catch(x){}}
 // A film the press started live in the window it opened (data-pv-fplay, interact.mjs) starts once that window
 // shows, from its beginning, and stops when the window closes.
 if(d.k==='c')fplay(i,v);
@@ -2309,10 +2351,19 @@ function shuts(d,t){var b=null,byName=false;for(var e=t;e&&e.nodeType===1;e=e.pa
 // A plain box the site made its close control, named so in its class and nothing else (Capital Group's film window:
 // "close_modal", a div with a drawn x; found to close on Escape, so on a phone it could not be closed at all,
 // 2026-12-23): small, inside what the press changed. window.__pvNoShutBox before the script leaves these out.
-if(!b&&!window.__pvNoShutBox)for(var e2=t,k=0;e2&&e2.nodeType===1&&k<4;e2=e2.parentNode,k++){var cn=String(e2.className&&e2.className.baseVal!=null?e2.className.baseVal:e2.className||'');if(/(^|[\\s_-])(close|dismiss)([\\s_-]|$)/i.test(cn)){var q=e2.getBoundingClientRect();if(q.width&&q.width<=160&&q.height<=160){b=e2;byName=true;break}}}
+// (Or in one word: Rawls' X is a span "closeMenu" in a div "closeicon", around a drawn "icon-close"; a finger on the lines
+// shut the menu and one just beside them did not, 2026-12-30. window.__pvNoShutOneWord leaves these out.)
+if(!b&&!window.__pvNoShutBox)for(var e2=t,k=0;e2&&e2.nodeType===1&&k<4;e2=e2.parentNode,k++){var cn=String(e2.className&&e2.className.baseVal!=null?e2.className.baseVal:e2.className||'');if(/(^|[\\s_-])(close|dismiss)([\\s_-]|$)/i.test(cn)||(!window.__pvNoShutOneWord&&/(^|[\\s_-])(close|dismiss)(menu|nav|drawer|modal|popup|panel|icon|btn|button|x)([\\s_-]|$)/i.test(cn))){var q=e2.getBoundingClientRect();if(q.width&&q.width<=160&&q.height<=160){b=e2;byName=true;break}}}
+// (A small box that takes the press itself and holds one control, which says it closes: Contour & Kin's <drawer-close-button>
+// around a button "Close menu" too small to be hit; its phone menu could not be shut, 2026-12-29.)
+if(!b&&!window.__pvNoShutWords)for(var e3=t,j=0;e3&&e3.nodeType===1&&j<3&&!b;e3=e3.parentNode,j++){var q3=e3.getBoundingClientRect();if(q3.width>90||q3.height>90)break;var c3=e3.querySelectorAll('button,a,[role="button"]');if(c3.length===1&&!(e3.textContent||'').replace(c3[0].textContent||'','').trim())b=c3[0]}
 if(byName)return !d.t.some(function(x){var y=at(x);return y&&(y===b||b.contains(y)||y.contains(b))})&&inside(d,b);
 if(!b||d.t.some(function(x){var y=at(x);return y&&(y===b||b.contains(y)||y.contains(b))})||!inside(d,b))return false;
-var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();return /(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l)}
+var l=((b.getAttribute('aria-label')||'')+' '+(b.getAttribute('title')||'')+' '+(b.children.length?'':b.textContent)).toLowerCase();if(/(^|[\\s_-])close|^\\s*[×✕✖x]\\s*$|dismiss/.test(l))return true;
+// (Or in the page's own language, or by the name of a mark on it: Premiata's X is a "chiudere" with data-off-canvas--close,
+// and its phone menu could not be shut on a phone; Workgroup's says "Menu Chiudi cassetto", and Girlfriend's and Spence's
+// say it in the class name alone; Shopify working set, 2026-12-29. window.__pvNoShutWords leaves these out.)
+return !window.__pvNoShutWords&&([b.getAttribute('aria-label'),b.getAttribute('title'),b.children.length?'':b.textContent].some(function(t){return t&&t.length<40&&/(^|\\s)(chiud(i|ere)|ferme(r|z)|schlie(ß|ss)en|cerrar|cierra|fechar|sluit(en)?|luk|lukk|stäng|sulje|zamknij|zavřít|zatvoriť|bezárás|închide|kapat|закрыть|закрити|κλείσιμο|閉じる|닫기|关闭|關閉|إغلاق|סגור|סגירה)(?![a-zà-ÿ])/i.test(t.trim())})||[].some.call(b.attributes,function(a){return /^data-(.*[-_])?close$/.test(a.name)})||/(^|[\\s_-])close([\\s_-]|$)/i.test(b.getAttribute('class')||''))}
 document.addEventListener('click',function(e){D.forEach(function(d,i){if(on[i]&&d.k==='c'&&!(d.u||{}).close&&shuts(d,e.target)){e.preventDefault();set(i,0,1)}})});
 // The same in a sealed part (capture.mjs data-pv-shadow): the close button and the dimmer of a theme's drawer live in
 // its shadow tree, where a press is reported as one on the drawer itself.
@@ -3118,6 +3169,9 @@ function settleTimedParts($) {
     // scrolled to (the recorder saw it fade while it scrolled), and that entrance held it hidden at every stop after
     // (three of BetterPet's five pictures on phone).
     $(e).removeAttr('data-pv-reveal').removeAttr('data-pv-appear');
+    // (Nor is it tied to the scroll: a turn that came while we scrolled read as a switch at that place, and would have
+    // hidden Glacier's line there whatever its round says; 2026-12-29. Other platforms. PRESERVE_OFF=timedNotSpied)
+    if (otherPlatform() && !ruleOff('timedNotSpied') && $(e).attr('data-pv-spy')) { let v = null; try { v = JSON.parse($(e).attr('data-pv-spy')).v; } catch {} if (Array.isArray(v) && v.every((x) => /^\[aria-/.test(x) || (p.v || []).includes(x))) $(e).removeAttr('data-pv-spy'); }
     for (const x of p.v || []) $(e).toggleClass(x, p.s[cur].includes(x));
     if (Array.isArray(p.t) && typeof p.t[cur] === 'string' && !$(e).children().length) $(e).text(p.t[cur]);
     // A part shown or hidden by its own style (a slide) is shown as at the saved stop.
@@ -3552,10 +3606,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // small slideshows side by side, a picture every two seconds, showed one picture of four in the phone copy's
       // photo and read as standing still (Tote Label's Instagram tiles, 2026-12-22). The live page loads them all
       // too. Rows a visitor moves by hand keep waiting pictures. Rule eagerAutoSlides.
-      const auto = new Set();
-      if (!ruleOff('eagerAutoSlides')) for (const a of ['data-pv-swiper', 'data-pv-scr', 'data-pv-gal']) $(`[${a}]`).each((_, e) => { try { const c = JSON.parse($(e).attr(a) || '{}'); if (+c.autoplay > 0 || +c.auto > 0 || c.flow) auto.add(e); } catch {} });
-      const selfPlaying = (el) => { for (let a = el.parent; a; a = a.parent) if (auto.has(a)) return true; return false; };
-      $('img').each((_, el) => { if ($(el).closest('[data-pv-tick]').length || (auto.size && selfPlaying(el))) $(el).removeAttr('loading'); else if (!$(el).attr('loading') && ($(el).attr('width') || $(el).attr('height'))) $(el).attr('loading', 'lazy'); $(el).attr('decoding', 'async'); });
+      imageHints($);
     }
     {
       // Put entrance animations back to their start state; MOTION_SCRIPT plays them.
@@ -3578,7 +3629,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (otherPlatform() && !ruleOff('swiperSavedAtStart')) markSavedPlace($);
       if (ruleOff('swiperFan')) $('[data-pv-swiper]').attr('data-pv-nofan', '');
       $('body').append(SLIDER_SCRIPT);
-      if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
+      if ($('[data-pv-gal]').length) $('body').append(galleryScript());
       if ($('[data-pv-scr]').length) $('body').append(SCROLLER_SCRIPT);
       const holdFit = !ruleOff('fitHeldOnDetails') && $('details > summary').length > 0;
       if (holdFit) dropFitActStyles($);

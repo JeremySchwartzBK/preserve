@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
-import { recordMenuLevels, pressMenuRow, deadRows } from './menu-levels.mjs';
+import { recordMenuLevels, pressMenuRow, deadRows, stuckRows } from './menu-levels.mjs';
 import { ownCss } from './own-css.mjs';
 import { ACT_SCRIPT } from './build.mjs';
 import { launch, PROFILES } from './lib.mjs';
@@ -108,7 +108,7 @@ document.querySelector('#burger').onclick=()=>{if(box.classList.toggle('open'))S
   }
   // A level whose row glides in well after the first, on a site that counts how deep its menu stands: shut whole from the
   // third level, the count stays and the next level opens out of the window (Dorina, both).
-  for (const [off, kept] of [['', 4], ['levelsCascade', 3], ['levelsBackOut', 3]]) {
+  for (const [off, kept] of [['', 4], ['levelsCascade', 3], ['levelsBackOut,levelsStepOut', 3]]) {
     const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}button,a{display:block;width:100%;height:44px;font:16px sans-serif}#burger{width:60px}#box{visibility:hidden;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff;overflow:hidden}#box.open{visibility:visible}
 .p{position:absolute;inset:0;background:#fff;visibility:hidden}.p.on{visibility:visible}.late{opacity:0}.on>.late{opacity:1;transition:opacity .2s 2.4s}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
 <div id="box" data-pv-at="2"><div id="track"><button data-to="a">Shop</button><button data-to="b">Care</button><a href="/g">Gifts</a><a href="/n">News</a></div>
@@ -122,6 +122,31 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://late.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://late.test/');
     const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; if (process.env.PV_SAY) console.log(off, JSON.stringify(out)); assert.equal(out.kept, kept, off + JSON.stringify(out)); await p.context().close();
+  }
+  // A line whose words and arrow both draw the same level afresh: kept as one row, whose way back is the first copy's (Aruwant).
+  for (const off of ['', 'levelsSharedBack']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}ul{list-style:none;margin:0;padding:0}a,button{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}li{position:relative}li ul{display:none}.arr{position:absolute;left:120px;top:0;width:30px;height:44px}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><ul id="own"><li><a href="/h">Home</a></li><li id="cat"><a href="/all" aria-haspopup="true"><span>Category</span> <span class="arr"><svg width="20" height="20"></svg></span></a><ul><li><a href="/t">Tops</a></li><li><a href="/s">Skirts</a></li><li><a href="/o">Shorts</a></li></ul></li><li><a href="/c">Contact</a></li></ul></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>const $=(s)=>document.querySelector(s);$('#burger').onclick=()=>$('#box').classList.toggle('open');
+document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefault();const n=document.createElement('div');n.innerHTML='<a href="#" class="up">Back</a>'+[...$('#cat ul').children].map((x)=>x.innerHTML).join('');n.firstChild.onclick=(e)=>{e.preventDefault();n.remove();$('#own').style.display=''};$('#own').style.display='none';$('#own').after(n)})</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://two.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://two.test/');
+    const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; assert.equal(out.kept, 1, off + JSON.stringify(out)); assert.equal(out.pairs, 1, off + JSON.stringify(out));
+    const by = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent)[1].u.by.map((k) => document.querySelector(`[data-pv-at="${k}"]`)?.innerText ?? document.querySelector(`[data-pv-at="${k}"]`)?.textContent));
+    assert.deepEqual(by, off ? [] : ['Back'], off + ' the way back'); await p.context().close();
+  }
+  // A row that only holds the title of a fold-out list (Guests on Earth): one row, which folds in again.
+  for (const off of ['', 'levelsHolder']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}a,button,summary{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><a href="/h">Home</a><a href="/k">Kits</a><div role="button"><details><summary>Learn</summary><a href="/m">Mission</a><a href="/w">Works</a><a href="/b">Blog</a><a href="/g">Good</a></details></div><a href="/c">Contact</a></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open')</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://holds.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://holds.test/');
+    const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; assert.equal(out.kept, off ? 2 : 1, off + JSON.stringify(out));
+    if (!off) assert.deepEqual(await p.evaluate(() => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[1]; return [document.querySelector(`[data-pv-at="${d.t[0]}"]`).localName, d.u.again]; }), ['summary', true]);
+    await p.context().close();
   }
   // A list that says one of its rows is open, a row that says it is the one, and a way back that is a link to this very
   // page (Kidznbaby): the copy hid the open row with the others, and no row had a way back.
@@ -168,6 +193,27 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
     if (off === 'levelsTabs') assert.ok(then.includes('Scooters one'), then); else if (!off) { assert.equal(then, list('Parts')); assert.equal(await tap('Boards'), list('Boards')); assert.equal(await tap('Scooters'), list('Scooters')); }
     delete process.env.PRESERVE_OFF; await p.context().close(); await q.context().close();
   }
+  // A title with an arrow before a hidden block of links, heard by the page from the top, is a row (Sharge's third level).
+  for (const off of ['', 'levelsTitles']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button,a,.t{display:block;height:44px;font:16px sans-serif}#burger{width:60px;height:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}.in{display:none}.open>.in{display:block}</style></head><body><button id="burger" data-pv-at="1">=</button><div id="box" data-pv-at="2"><a href="/all">All</a><a href="/new">New</a>${['Banks', 'Cables', 'Drives'].map((n) => `<div class="w"><div class="t">${n}<svg width="10" height="10"></svg></div><div class="in"><a href="/${n}1">${n} one</a><a href="/${n}2">${n} two</a></div></div>`).join('')}<div class="w"><div class="t">Plain words, no arrow</div><div class="in"><a href="/p">P</a></div></div></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');document.addEventListener('click',(e)=>{const t=e.target.closest('.t');if(t)t.parentElement.classList.toggle('open')})</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://title.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://title.test/');
+    const out = await recordMenuLevels(p); assert.equal(out.kept, off ? 0 : 3, off + JSON.stringify(out)); delete process.env.PRESERVE_OFF; await p.context().close();
+  }
+  // Words on another row's own control are not this row's doing (Premiata's language box).
+  for (const off of ['', 'levelsOthersWords']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px;height:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}</style></head><body><button id="burger" data-pv-at="1">=</button><div id="box" data-pv-at="2"><h2 id="head">Menu</h2>${['Men', 'Women', 'Kids', 'Lang'].map((n) => `<button class="fold" id="${n}"><span>${n}</span></button><div hidden><a href="/${n}1">${n} one</a><a href="/${n}2">${n} two</a><a href="/${n}3">${n} three</a></div>`).join('')}</div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');document.querySelectorAll('.fold').forEach(f=>f.onclick=()=>{const v=f.nextElementSibling;v.hidden=!v.hidden;if(f.id!=='Lang'&&!v.hidden)document.querySelector('#Lang span').textContent='Last';document.querySelector('#head').textContent=f.id==='Men'&&!v.hidden?'Men':'Menu'})</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://lang.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://lang.test/');
+    const out = await recordMenuLevels(p); assert.equal(out.kept, 4, off + JSON.stringify(out));
+    const D = JSON.parse(await p.evaluate(() => document.getElementById('preserve-acts-data').textContent)), head = await p.evaluate(() => document.querySelector('#head').getAttribute('data-pv-at')), wrote = D.filter((d) => d.k === 'n').map((d) => d.ch[head]?.w?.[1]), said = D.filter((d) => d.k === 'n' && Object.entries(d.ch).some(([k, c]) => c.w && k !== head)).length;
+    assert.deepEqual(wrote, ['Men', 'Menu', 'Menu', 'Menu'], off + ' a heading outside every control is still written: ' + JSON.stringify(D));
+    assert.equal(said, off ? 4 : 0, off + ' rows that write on the language box: ' + JSON.stringify(D)); delete process.env.PRESERVE_OFF; await p.context().close();
+  }
   // A row that leads to another page, with something beside it coming in at the same moment (Spence): no level.
   for (const off of ['', 'levelsLeads']) {
     const src = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button,a{display:block;height:44px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:500px;background:#fff}#box.open{display:block}.more{display:none}.in .more{display:block}</style></head><body><button id="burger" data-pv-at="1" style="width:50px;height:50px">=</button><div id="box" data-pv-at="2"><button class="go">Archive sale</button><a href="/g">Gifts</a><a href="/h">Hats</a><a href="/i">Boots</a><div class="more"><a href="/1">Slide one</a><a href="/2">Slide two</a><a href="/3">Slide three</a></div></div><main style="height:2000px"></main>
@@ -187,6 +233,19 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://again.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://again.test/');
     const out = await recordMenuLevels(p); assert.deepEqual([out.menus, out.kept], off ? [0, 0] : [1, 1], off + JSON.stringify(out));
+    assert.equal(await p.evaluate(() => document.querySelector('[data-pv-at="3"]').style.cssText), 'display: none !important;', 'and is hidden again afterwards');
+    delete process.env.PRESERVE_OFF; await p.context().close();
+  }
+  // Levels the site filled when its menu first opened, and keeps: the list is in the page under our own hiding, and the
+  // rows inside it are levels too (Sharge).
+  for (const off of ['', 'levelsFilled']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button,a,summary{display:block;height:44px;font:16px sans-serif}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><details><summary>Shop</summary><div><ul class="sub" data-pv-at="3" data-pv-hide="" style="display:none !important"><li><details><summary>By need</summary><a href="/a">Alpha</a><a href="/b">Beta</a></details></li><li><a href="/c">Gamma</a></li></ul><a href="/all">All</a></div></details><a href="/g">Gifts</a><a href="/n">News</a><a href="/o">Other</a></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: ['3'], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open')</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://filled.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://filled.test/');
+    const out = await recordMenuLevels(p); assert.equal(out.kept, off ? 1 : 2, off + JSON.stringify(out));
     assert.equal(await p.evaluate(() => document.querySelector('[data-pv-at="3"]').style.cssText), 'display: none !important;', 'and is hidden again afterwards');
     delete process.env.PRESERVE_OFF; await p.context().close();
   }
@@ -296,7 +355,10 @@ box.querySelectorAll('.back').forEach((b)=>b.onclick=()=>st.pop()?.classList.rem
   const side = async (file, row) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + file); return pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, row); };
   fs.writeFileSync(f, page(code)); fs.writeFileSync(path.join(dir, 'without.html'), page(ACT_SCRIPT));
   const live = [await side(f, 0), await side(f, 1), await side(f, 2)]; assert.deepEqual(live.map((r) => [r.name, r.opened >= 2]), [['care', true], ['women', true], ['help', true]]);
+  // "Care" and "Help" fold in at a second tap; a copy whose row stays out is told apart, one without an answer is not.
+  assert.deepEqual(live.map((r) => r.folds), [true, false, true]); const l1 = [{ name: 'help', opened: 2, folds: true }]; assert.deepEqual([true, false, null].map((folds) => stuckRows(l1, [{ name: 'help', opened: 2, folds }]).length), [0, 1, 0]);
   assert.deepEqual(deadRows(live, [await side(path.join(dir, 'mobile.html'), 'care'), await side(path.join(dir, 'mobile.html'), 'women'), await side(path.join(dir, 'mobile.html'), 'help')]), []);
+  assert.deepEqual(stuckRows(live, [await side(path.join(dir, 'mobile.html'), 'care'), await side(path.join(dir, 'mobile.html'), 'help')]), []);
   assert.deepEqual(deadRows(live, [await side(path.join(dir, 'without.html'), 'care'), await side(path.join(dir, 'without.html'), 'women'), await side(path.join(dir, 'without.html'), 'help')]), ['care', 'women', 'help']);
   // One level further in: "Women" holds a row that opens more; dead only where the copy's opens nothing (Girlfriend).
   const deep = [{ state: 'pressed', name: 'shop', opened: 8, inner: { name: 'tops', opened: 5 } }], c1 = (n) => [{ state: 'pressed', name: 'shop', opened: 8, ...(n === null ? {} : { inner: { name: 'tops', opened: n } }) }];

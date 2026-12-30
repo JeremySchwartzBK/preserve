@@ -341,7 +341,11 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
         const r = e.getBoundingClientRect(), x1 = Math.max(0, r.left), x2 = Math.min(innerWidth, r.right), y = Math.min(innerHeight - 5, Math.max(5, r.top + r.height * fy));
         const a = { x: x1 + (x2 - x1) * 0.7, y }, b = { x: x1 + (x2 - x1) * 0.3, y };
         const top = document.elementFromPoint(a.x, a.y); if (!top || !e.contains(top)) return null;
-        const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); }; addEventListener('click', stop, { capture: true }); setTimeout(() => removeEventListener('click', stop, { capture: true }), 2500);
+        // (Until the mouse is up again, not for a set time: on a busy machine a pull took 3.0 s against the 2.5 this
+        // waited, its click landed on a photo and the shop's product window stayed open over the whole page, every
+        // step after it recorded under it; Hikeep, Shopify working set, 2026-12-29.)
+        const stop = (ev) => { ev.preventDefault(); ev.stopPropagation(); }; addEventListener('click', stop, { capture: true });
+        window.__pvPullEnd = () => removeEventListener('click', stop, { capture: true });
         return { a, b, x: e.scrollLeft };
       }, [i, fy]).catch(() => null);
       if (!at) continue;
@@ -349,6 +353,7 @@ async function recordScrollersIn(page, { max = 14, watchMs = 6500, drag = true, 
       await page.mouse.move(at.b.x, at.b.y, { steps: 10 }); await sleep(120);
       const x = await page.evaluate((i) => document.querySelector(`[data-pv-scq="${i}"]`).scrollLeft, i).catch(() => at.x);
       await page.mouse.move(at.a.x, at.a.y, { steps: 6 }); await page.mouse.up(); await sleep(350);
+      await page.evaluate(() => window.__pvPullEnd?.()).catch(() => {});
       await page.evaluate(([i, x]) => { const e = document.querySelector(`[data-pv-scq="${i}"]`); const sb = e.style.scrollBehavior, sn = e.style.scrollSnapType; e.style.scrollBehavior = 'auto'; e.style.scrollSnapType = 'none'; e.scrollLeft = x; e.style.scrollBehavior = sb; e.style.scrollSnapType = sn; }, [i, at.x]).catch(() => {});
       if (x - at.x > 20 && ++hits >= (autos.has(i) ? 2 : 1)) { drags.add(i); break; }
     }

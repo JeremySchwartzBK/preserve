@@ -118,6 +118,24 @@ section{height:900px;border-top:1px solid #999}button{width:160px;height:44px}.p
     if (!off) { await q.click('#b'); await sleep(200); await q.evaluate(() => scrollTo(0, 400)); await sleep(200); await q.click('#b'); await sleep(300); assert.equal(await foot(), 800, 'and with the strip scrolled away'); }
     await q.context().close();
   }
+  // A window an earlier step left half open is shut by the first press on the page, which puts the page back where it
+  // was then: the menu button does not scroll the page, the arrow under it does (Guests on Earth, 2026-12-29).
+  const LEFT = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}button{display:block;width:60px;height:60px;margin-bottom:200px}#m{display:none;position:fixed;top:70px;left:0;width:300px;height:500px;background:#dde}#m.open{display:block}section{height:900px;border-top:1px solid #999}</style></head><body>
+<button id="b" aria-label="Menu" aria-expanded="false">=</button><button id="down">v</button><div id="m"><a href="/a">Shop</a></div><section>One</section><section>Two</section><section>Three</section><script src="https://theme.test/left.js"></script></body></html>`;
+  const LEFTJS = `document.addEventListener('DOMContentLoaded', function () { var left = true, b = document.getElementById('b'), m = document.getElementById('m');
+  b.addEventListener('click', function () { if (left) { left = false; scrollTo(0, 1500); return; } b.setAttribute('aria-expanded', String(m.classList.toggle('open'))); });
+  document.getElementById('down').addEventListener('click', function () { document.querySelector('section').scrollIntoView(); }); });`;
+  for (const off of ['', 'goesTwice']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: LEFT }));
+    await c.route('https://theme.test/left.js', (r) => r.fulfill({ contentType: 'text/javascript', body: LEFTJS }));
+    await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(400);
+    const rec = await recordInteractions(p, 'desktop');
+    const got = await p.evaluate(() => [document.getElementById('b').hasAttribute('data-pv-goto'), document.getElementById('down').hasAttribute('data-pv-goto'), /"open"/.test((document.getElementById('preserve-acts-data') || {}).textContent || '')]);
+    assert.deepEqual(got, off ? [true, true, false] : [false, true, true], (off || 'on') + ' ' + JSON.stringify(rec)); await c.close();
+  }
   delete process.env.PRESERVE_OFF;
   console.log('acts press scroll: ok');
 } finally { await browser.close(); }
