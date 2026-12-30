@@ -8324,6 +8324,7 @@ export async function capture(url, outDir) {
     if (!ruleOff('scriptRunAnims')) await page.evaluate(`(${noteScriptRun})(); if (!window.__pvRunIv) window.__pvRunIv = setInterval(${noteScriptRun}, 500);`).catch(() => {});
     if (ruleOff('chatBubble')) await page.evaluate(() => { window.__pvNoChat = 1; }).catch(() => {});   // PRESERVE_OFF=chatBubble: the copy keeps a chat bubble
     if (ruleOff('formSheets')) await page.evaluate(() => { window.__pvNoFormSheets = 1; }).catch(() => {});   // PRESERVE_OFF=formSheets: a closable sheet with a form needs seven spots, as before
+    if (ruleOff('adCard')) await page.evaluate(() => { window.__pvNoAdCard = 1; }).catch(() => {});   // PRESERVE_OFF=adCard: a pinned advert that can be closed stays
     if (ruleOff('sisterStore')) await page.evaluate(() => { window.__pvNoSisterStore = 1; }).catch(() => {});   // PRESERVE_OFF=sisterStore: a "go to our other country's site" bar stays
     if (ruleOff('shadeBeside')) await page.evaluate(() => { window.__pvNoShadeBeside = 1; }).catch(() => {});   // PRESERVE_OFF=shadeBeside: only a veil named as the menu's is the menu's (lib.mjs menuVeil)
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);

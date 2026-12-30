@@ -938,6 +938,14 @@ export function markPromos() {
       const home = acts.some((b) => b.tagName === 'A' && b.hostname.replace(/^www\d?\./, '') === here && !/^#/.test(b.getAttribute('href') || ''));   // the site's own links: a header
       if (label(here).length > 2 && away.length && !home && acts.length <= 4 && acts.some((b) => b.tagName !== 'A')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
     }
+    // An advert pinned near the bottom of the window, above everything else, that can be closed and leads only to other
+    // sites: an ad service's card on Back to the Future's film pages changes with every visit, was no "offer" by its
+    // words, and so stood in the live pictures and controls the copy was judged by (2026-12-29). Any platform. Its
+    // links decide: one to a page of this site, a field to fill in, or a film, map or player makes it something else.
+    if (!window.__pvNoAdCard && area <= innerWidth * innerHeight * 0.2 && area >= 2000 && +s.zIndex >= 1000 && s.visibility !== 'hidden' && r.top + r.height / 2 > innerHeight * 0.55 && r.top < innerHeight) {
+      const to = [...e.querySelectorAll('a[href]')], host = location.hostname.replace(/^www\./, '');
+      if (to.length && to.every((x) => /^https?:$/.test(x.protocol) && x.hostname.replace(/^www\./, '') !== host) && !e.querySelector('input,textarea,select,iframe,video,audio,nav') && closeBtn() && !holdsSiteWays(e)) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    }
     if (area > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
     if (!closeBtn()) continue;
     // A pinned box that holds the site's way around (its logo linked to the home page, a search field, a menu) is the
