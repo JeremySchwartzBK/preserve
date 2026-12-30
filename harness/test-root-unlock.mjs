@@ -46,12 +46,13 @@ try {
   }
 
   // The "top" a lock leaves on a body the theme places itself (Little Big Bikes: the copy opened far down the page).
-  const top = (p) => p.evaluate(() => [document.body.getAttribute('style'), Math.round(document.querySelector('p').getBoundingClientRect().top) < 0]);
+  // Measured from the top of the page, not of the window: the browser may have the page scrolled meanwhile.
+  const top = (p) => p.evaluate(() => [document.body.getAttribute('style'), Math.round(document.querySelector('p').getBoundingClientRect().top + scrollY) < 0]);
   const placed = page('site').replace('body{margin:0;', 'body{position:relative;margin:0;').replace('</style>', '.pin{position:fixed}</style>');
   await p.setContent(placed); await p.evaluate(noteRest);
   await p.evaluate(() => { document.body.style.top = '-2414px'; document.body.classList.add('pin'); });
   assert.equal(await p.evaluate(dropLockTop), 0, 'while the lock is on, it stays');
-  await p.evaluate(() => document.body.classList.remove('pin')); assert.equal((await top(p))[1], true, 'the page is drawn far up');
+  await p.evaluate(() => { document.body.classList.remove('pin'); scrollTo(0, 300); }); assert.equal((await top(p))[1], true, 'the page is drawn far up');
   assert.equal(await p.evaluate(dropLockTop), 1); assert.deepEqual(await top(p), [null, false], 'and back in its place');
   await p.setContent(placed.replace('<body ', '<body style="top:-20px" ')); await p.evaluate(noteRest);
   assert.equal(await p.evaluate(dropLockTop), 0, 'a page that arrived with one keeps it');
