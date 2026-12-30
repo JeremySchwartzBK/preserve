@@ -181,6 +181,18 @@ for (const off of ['', 'actsMarkElsewhere']) {
   for (const i of [0, 1]) { await q.evaluate((i) => window.__pvAct(i, 1), i); await q.waitForTimeout(100); got.push(await q.evaluate(() => getComputedStyle(document.querySelector('[data-pv-at="shade"]')).display)); await q.evaluate((i) => window.__pvAct(i, 0), i); }
   assert.deepEqual(got, off ? ['block', 'block'] : ['none', 'block'], `the shade goes with the cart alone ${off}`); await q.close(); fs.rmSync(st, { recursive: true, force: true });
 }
+// One title line for every row of a menu, hidden while it is empty (Almada, 2026-12-30): each row's level shows its own title.
+for (const off of ['', 'actWordsBack']) {
+  const st = fs.mkdtempSync(path.join(os.tmpdir(), 'pvowb-')); fs.mkdirSync(path.join(st, 'a'));
+  const D = [{ k: 'c', id: 'p0', t: ['b'], ch: { d: { a: { open: [null, ''] } } }, add: [], u: {} }, ...['Belts', 'Bags', 'Hats'].map((w, i) => ({ k: 'n', id: `n${i}`, in: 'p0', t: [`r${i}`], ch: { h: { a: { 'aria-hidden': ['true', 'false'] } }, tl: { w: [null, w] }, [`r${i}`]: { a: { 'aria-expanded': ['false', 'true'] } } }, add: [], u: {} }))];
+  const src = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;height:1500px}.d{visibility:hidden;position:fixed;top:60px;left:0;width:300px;background:#fff}.d[open]{visibility:visible}.h[aria-hidden=true]{display:none}.t:empty{display:none}button{display:block;height:40px}</style></head><body><button data-pv-at="b">=</button><div class="d" data-pv-at="d"><div class="h" data-pv-at="h" aria-hidden="true"><button>Back</button><span class="t" data-pv-at="tl"></span></div>${[0, 1, 2].map((i) => `<button data-pv-at="r${i}" aria-expanded="false">Row ${i}</button>`).join('')}</div>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(D)}</script>${ACT_SCRIPT}</body></html>`;
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(st, `${l}.html`), src);
+  process.env.PRESERVE_PLATFORM = 'shopify'; if (off) process.env.PRESERVE_OFF = off; await ownCss(st); delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;
+  const got = []; for (const i of [1, 2, 3]) { const q = await b2.newPage(); await q.goto('file://' + path.join(st, 'desktop.html')); await q.evaluate((i) => { window.__pvAct(0, 1); window.__pvAct(i, 1); }, i); await q.waitForTimeout(100);
+    got.push(await q.evaluate(() => { const e = document.querySelector('[data-pv-at="tl"]'); return e.getClientRects().length ? e.textContent : ''; })); await q.close(); }
+  assert.deepEqual(got, off ? ['Belts', '', ''] : ['Belts', 'Bags', 'Hats'], `every level shows its title ${off}`); fs.rmSync(st, { recursive: true, force: true });
+}
 await b2.close();
 console.log('own-css act var: ok');
 process.exit(0);

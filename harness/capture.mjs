@@ -23,7 +23,7 @@ import { ruleOff } from './rules.mjs';
 import { boxFilms } from './box-films.mjs';
 import { plays } from './plays.mjs';
 import { drawnAnimations } from './lottie.mjs';
-import { timedPartsArm, timedParts, TP_SKIP } from './timed-parts.mjs';
+import { timedPartsArm, timedParts, tpSkip } from './timed-parts.mjs';
 import { loadMore } from './load-more.mjs';
 import { swiperOwnArrows } from './swiper-arrows.mjs';
 import { pointerFields } from './pointer-fields.mjs';
@@ -277,7 +277,7 @@ export function noteSwipers({ timed = true } = {}) {
   const note = () => { for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) { const w = el.swiper; if (!w || !w.params) continue;
     if (timed) try { time(el, w); } catch {}
     try { const p = w.params, a = p.autoplay, nav = w.navigation || {};
-      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, slidesPerGroup: p.slidesPerGroup, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay, reverseDirection: a.reverseDirection } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, slidesPerGroup: w.originalParams.slidesPerGroup, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl } }; } catch {} } };
+      el.__pvSwiper = { params: { effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, slidesPerGroup: p.slidesPerGroup, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay, reverseDirection: a.reverseDirection } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, slidesPerGroup: w.originalParams.slidesPerGroup, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl }, controller: w.controller ? { control: w.controller.control, inverse: w.controller.inverse } : null }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
 }
 // A box inside a paragraph can't be written down as HTML: read back, the paragraph ends where the box starts. Text a
@@ -748,6 +748,22 @@ export function loadMarksAgain() {
   }
   return n;
 }
+// The same for a picture not asked for yet: one inside a shut menu loads as the menu opens, and the site's code then takes
+// the mark off the frame round it. In the copy the browser still loads it, but nobody takes the mark off, and Cober's
+// menu opened with blank photos (Shopify held-back stores, 2026-12-30). A frame that says "loading" where another of its
+// kind on the page says "loaded" is given that one's word for it, and its picture too. PRESERVE_OFF=frameLoadMarks
+export function frameLoadMarks() {
+  const kind = (e) => e.tagName + ' ' + [...e.classList].filter((c) => !/(^|[-_])load(ing|ed)$/i.test(c)).sort().join(' ');
+  const pic = (e) => [...e.children].find((x) => x.tagName === 'IMG' || x.tagName === 'PICTURE'), img = (e) => { const x = pic(e); return x && (x.tagName === 'IMG' ? x : x.querySelector('img')); };
+  const frames = [...document.querySelectorAll('[class*="loading" i],[class*="loaded" i]')].filter((e) => e.tagName !== 'IMG' && img(e)), done = new Map(); let n = 0;
+  for (const e of frames) if ([...e.classList].some((c) => /(^|[-_])loaded$/i.test(c)) && ![...e.classList].some((c) => /(^|[-_])loading$/i.test(c)) && img(e).complete && img(e).naturalWidth > 2 && !done.has(kind(e))) done.set(kind(e), e);
+  for (const e of frames) {
+    const like = done.get(kind(e)), i = img(e); if (!like || !(i.getAttribute('src') || i.getAttribute('srcset')) || (i.complete && !i.naturalWidth)) continue;
+    let hit = 0; for (const c of [...e.classList]) if (/(^|[-_])loading$/i.test(c)) { const to = c.replace(/ing$/i, 'ed'); if (!like.classList.contains(to)) continue; e.classList.remove(c); e.classList.add(to); hit = 1; }
+    if (hit) { n++; for (const c of img(like).classList) if (/(^|[-_])loaded$/i.test(c)) i.classList.add(c); }
+  }
+  return n;
+}
 // One mark in a row of dots is saved lit, the recorded one. A dot that never lit while the slideshow was recorded is no
 // part of the recording; where the site's own timer lit it afterwards, it was saved lit for good beside the one our
 // player lights (Little Big Bikes' quotes on the phone, Shopify, 2026-12-28). Such a mark is taken off a recorded
@@ -981,6 +997,19 @@ export function snapshotDom() {
       if (bl.length > 1 && k >= 0 && k < bl.length && bl.filter((b) => b.classList.contains('swiper-pagination-bullet-active')).length !== 1) bl.forEach((b, i) => { b.classList.toggle('swiper-pagination-bullet-active', i === k); if (i === k) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
     } catch {}
   }
+  // Slideshows the site tied together (Swiper's "controller"): where one goes the other goes along, at its pace. Robags'
+  // hero is two of them one over the other, the bag in front and the wall behind, and its product cards have the large
+  // photo beside them; in the copy only the one pressed moved, and the wall kept a time of its own (Shopify held-back
+  // stores, 2026-12-30). Each names the ones it takes along ("ctl"; "inv" where they go the other way round); one
+  // that is taken along and has no timer of its own set up plays none. PRESERVE_OFF=swiperPairs
+  if (window.__pvSwPairs) try {
+    const all = [...document.querySelectorAll('[data-pv-swiper]')], cfgOf = (e) => { try { return JSON.parse(e.getAttribute('data-pv-swiper')); } catch { return null; } }, led = new Map();
+    for (const el of all) { const w = el.swiper || el.__pvSwiper, c = w && w.controller && w.controller.control, cfg = cfgOf(el); if (!c || !cfg) continue;
+      const ids = []; for (const x of Array.isArray(c) ? c : [c]) { const t = x && (x.el instanceof Element ? x.el : x.$el && x.$el[0]), o = t && t !== el && all.includes(t) && cfgOf(t); if (!o || o.id == null || o.flow || cfg.flow) continue; ids.push(o.id); if (!led.has(t)) led.set(t, []); led.get(t).push(el); }
+      if (ids.length) { cfg.ctl = ids; if (w.controller.inverse || (w.params.controller && w.params.controller.inverse)) cfg.inv = 1; el.setAttribute('data-pv-swiper', JSON.stringify(cfg)); } }
+    for (const [t, by] of led) { const w = t.swiper || t.__pvSwiper, a = w.params.autoplay, cfg = cfgOf(t); if (!cfg.autoplay || (a && (a === true || a.enabled !== false))) continue;
+      if (by.some((e) => { const c = cfgOf(e), v = (e.swiper || e.__pvSwiper).params.autoplay; return c.autoplay && ((v && (v === true || v.enabled !== false)) || c.id < cfg.id); })) { cfg.autoplay = 0; t.setAttribute('data-pv-swiper', JSON.stringify(cfg)); } }
+  } catch {}
   // Pictures cut to a shape (Fluid Engine image blocks with a shape mask: a circle, an arch): Squarespace's script sizes
   // the box to the shape's proportions inside its cell, at every width. Its height is saved in pixels for the capture
   // width only, so at another width our image script filled the cell and a circle became an oval (Developt, Fred's,
@@ -8749,7 +8778,7 @@ export async function capture(url, outDir, opts = {}) {
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (otherPlatform() && !ruleOff('currentFirst')) await page.evaluate(noteCurrent).catch(() => {});
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
-    if (!ruleOff('timedParts')) await page.evaluate(timedPartsArm, TP_SKIP).catch(() => {});
+    if (!ruleOff('timedParts')) await page.evaluate(timedPartsArm, tpSkip()).catch(() => {});
     if (otherPlatform() && !ruleOff('selfSteppingRows')) await page.evaluate(SELF_ROWS_ARM).catch(() => {});
     if (otherPlatform() && !ruleOff('lateFilmsPlay')) await page.evaluate(noteFilmsAtRest).catch(() => {});
     // Before entrances are recorded the page is given a real change of width (one pixel wider and back), as the check
@@ -9063,7 +9092,7 @@ export async function capture(url, outDir, opts = {}) {
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     if (info.rowPlaces?.[prof]) info.rowPlaces[prof].kept = await markRowPlaces(page);
     if (otherPlatform() && !ruleOff('hoverMarksOff')) { const hm = await hoverMarksOff(page).catch(() => 0); if (hm) (info.hoverMarksOff ||= {})[prof] = hm; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('loadMarksAgain') ? `try { (${loadMarksAgain})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('galleryOneMark') ? `try { (${galleryOneMark})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true, !ruleOff('openingsNotTimed')])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperGapText') ? ' window.__pvSwGapText = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('loadMarksAgain') ? `try { (${loadMarksAgain})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('frameLoadMarks') ? `try { (${frameLoadMarks})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('galleryOneMark') ? `try { (${galleryOneMark})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true, !ruleOff('openingsNotTimed')])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperGapText') ? ' window.__pvSwGapText = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''}${otherPlatform() && !ruleOff('swiperPairs') ? ' window.__pvSwPairs = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);

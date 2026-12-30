@@ -628,9 +628,15 @@ FA.push(wr.animate([{transform:'translate3d(0px,0px,0px)'},{transform:'translate
 sl.forEach(function(e){var f=(e.offsetLeft+e.offsetWidth-x0)/P;if(f>=1)return;var to='translate3d('+P+'px,0px,0px)';
 FA.push(e.animate([{transform:'translate3d(0px,0px,0px)',easing:'step-end',offset:0},{transform:to,offset:f},{transform:to,offset:1}],T))});
 FA.forEach(function(a){a.currentTime=k*T.duration})}
-var snap=0;function go(i){if(gone())return;var last=lastI();cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
+// Slideshows the site tied together (capture.mjs, cfg.ctl) go along with this one, at its pace: at a press, a drag, its
+// timer, and as a drag goes on. window.__pvNoSwPairs leaves them be.
+var PR=window.__pvSwPr||(window.__pvSwPr={});
+function pairs(how,at){if(!cfg.ctl||window.__pvNoSwPairs)return;var l=lastI(),f=l?(at==null?cur:at)/l:0;f=Math.max(0,Math.min(1,cfg.inv?1-f:f));cfg.ctl.forEach(function(id){if(PR[id])PR[id](f,how,speed)})}
+if(cfg.id!=null)PR[cfg.id]=function(f,how,ms){if(gone())return;var c=f*lastI();if(how==='drag'){if(still||V||auto)return;var k=cur,W=cw();cur=c;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off((W-gap*(spv-1))/spv))+'px,0px,0px)';cur=k;return}
+var s=speed;speed=ms;cur=Math.round(c);draw(how==='go');speed=s;ends()};
+var snap=0;function go(i){if(gone())return;var last=lastI();cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);pairs('go');ends();
 if(lines.length||od){clearTimeout(lt);lt=setTimeout(fill,reduce?0:speed)}
-clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));quiet();draw(false)},(reduce?0:speed)+30)}
+clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));quiet();draw(false);pairs('snap')},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
 function mineToo(e){var c=e.getAttribute('aria-controls'),t=c&&document.getElementById(c);if(t&&!t.contains(sw)&&!sw.contains(t))return false;var r=e.getBoundingClientRect(),s=sw.getBoundingClientRect();if(!(r.width*r.height)||!(s.width*s.height))return true;return Math.max(0,r.top-s.bottom,s.top-r.bottom)<=Math.max(300,s.height)}
@@ -659,13 +665,13 @@ function fits(){return !!cfg.wo&&!loop&&!cen&&!window.__pvNoSwFits&&(auto?capA()
 var dn=null,moved=false;if(!cfg.noTouch&&!V)sw.style.touchAction='pan-y';
 sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||fits()||e.button!==0||e.target.closest('.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;var bt=e.target.closest('button');if(bt&&(window.__pvNoButtonDrag||bt===wr||!wr.contains(bt)||bt.closest('[data-pv-swiper-next],[data-pv-swiper-prev]')))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId,t:Date.now()};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
-if(!still){var W=cw(),sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)'}},{passive:false});
+if(!still){var W=cw(),sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)';pairs('drag',cur-dx/(sw1+gap))}},{passive:false});
 // A drag may begin on a button inside a slide (Koiyu's "Add to cart": live the row goes along from there too), and one
 // longer than a slide passes as many as it was long, as Swiper counts them: past the middle of a slide it goes on to the
 // next, and a flick of under 300 ms always does. Rows of several slides stopped one along (Koiyu, Shopify held-back
 // stores, 2026-12-30). window.__pvNoButtonDrag and window.__pvNoFarDrag switch them off.
 function far(d,ms,neg){if(window.__pvNoFarDrag||auto||!(spv>1))return 1;var st=(cw()-gap*(spv-1))/spv+gap;if(!(st>0))return 1;d/=st*spg;var k=Math.floor(d);k=Math.max(1,k+(ms<300||d-k>=0.5?1:0));return loop?k:Math.max(1,Math.min(k,Math.ceil((neg?cur:(cen?n-1:n-spv)-cur)/spg)))}
-function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x,dn0=dn.t;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?1:-1)*spg*far(Math.abs(dx),Date.now()-dn0,dx>0));restart()}else draw(true)}
+function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x,dn0=dn.t;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?1:-1)*spg*far(Math.abs(dx),Date.now()-dn0,dx>0));restart()}else{draw(true);pairs('go')}}
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
 sw.addEventListener('click',function(e){if(moved&&!e.target.closest('.swiper-button-next,.swiper-button-prev,.swiper-pagination,[data-pv-swiper-next],[data-pv-swiper-prev]')){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
 sw.addEventListener('dragstart',function(e){e.preventDefault()});

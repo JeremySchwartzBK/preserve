@@ -878,6 +878,13 @@ async function layoutCss(base, stage, layout, report) {
       if (otherPlatform() && !ruleOff('levelsOwnMark')) levLog = [];
       const levCh = {};
       const levelDecls = {}; // what each opened state sets, and its parts with no mark but one an inner level takes
+      // Words a state writes into a part that held none stay there as it goes (our player has nothing to put back), so
+      // the next state was compared with a part already filled: Almada's menu has one title line for five rows, hidden
+      // while it is empty, and only the first row's level showed it (Shopify, 2026-12-30). The words are put back after
+      // each. Other platforms. PRESERVE_OFF=actWordsBack
+      const wordsBack = otherPlatform() && !ruleOff('actWordsBack');
+      if (wordsBack) await page.evaluate(() => { const m = window.__pvWords0 = new Map(); let D = []; try { D = JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch {}
+        for (const d of D) for (const id in d.ch || {}) if (d.ch[id].w) { const e = document.querySelector(`[data-pv-at="${id}"]`); if (e && !e.childElementCount && !m.has(e)) m.set(e, e.textContent); } });
       for (let i = 0; i < nActs; i++) {
         // A level inside an opened menu (menu-levels.mjs) is drawn with what it opens inside open, and told from that.
         const over = await page.evaluate((i) => { const D = JSON.parse(document.getElementById('preserve-acts-data').textContent), l = []; for (let d = D[i]; d && d.k === 'n';) { const j = D.findIndex((x) => x.id === d.in); if (j < 0) break; l.unshift(j); d = D[j]; } return l; }, i);
@@ -1077,6 +1084,7 @@ async function layoutCss(base, stage, layout, report) {
         }
         await page.evaluate((i) => window.__pvAct(i, 0), i); await revert(ch);
         if (over.length) { for (const j of [...over].reverse()) await page.evaluate((j) => window.__pvAct(j, 0), j); await revert(overCh); }
+        if (wordsBack) await page.evaluate(() => { for (const [e, t] of window.__pvWords0) if (!e.childElementCount && e.textContent !== t) e.textContent = t; });
       }
       // A mark two states share does not tell them apart. Tenn Travel's one panel serves its search bar, menu and cart:
       // search and menu both hide the search box ("hidden"), the nearest changed part to the panel, so the search
