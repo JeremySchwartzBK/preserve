@@ -497,10 +497,11 @@ export async function unholdPage(page) {
 // the header's scroll switches come at other places, and the whole page can be dragged sideways. The copy's phone
 // page clips sideways at its root (build.mjs CLIP_CSS), so its window is the phone's. Capture and every look the
 // check takes at the live page give the live page the same clip first, so both are the same window; the check held
-// the copy for four differences that were only this (2026-12-22). Other platforms, phone-sized windows only.
+// the copy for four differences that were only this (2026-12-22). Phone-sized windows only; on Squarespace too since
+// 2026-12-30 (a newsletter frame of a fixed 480 px made the phone page 505 wide).
 // PRESERVE_OFF=phoneRootClip. -> true when the clip was needed.
 export async function phoneRootClip(page) {
-  if (!otherPlatform() || ruleOff('phoneRootClip')) return false;
+  if (ruleOff('phoneRootClip')) return false;
   const vp = page.viewportSize(); if (!vp || vp.width >= 700) return false;
   const wide = await page.evaluate(() => innerWidth > document.documentElement.clientWidth + 1).catch(() => false);
   if (!wide) return false;
