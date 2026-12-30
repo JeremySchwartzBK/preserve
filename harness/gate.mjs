@@ -4,7 +4,7 @@
 //   fail            any failed visual/content check, any "Fail" limitation, or anything we can't account for
 // There is no "close enough" score: every threshold below guards one specific kind of breakage.
 import { probeFoldRows, foldRowFaults } from './fold-rows.mjs';
-import { deadRows, menuStays } from './menu-levels.mjs';
+import { deadRows, stuckRows, menuStays } from './menu-levels.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -505,10 +505,12 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         const side = (u, rows) => withBrowser((b) => Promise.all(rows.map((r) => (typeof r === 'number' ? probeMenuRow(b, u, r) : probeMenuRow(b, u, r.name, r.inner?.name ?? false))))).catch(() => []);
         const live = await side(url, [0, 1]), want = live.filter((r) => r.state === 'pressed' && r.opened >= 2);
         if (want.length) {
-          const copy = await side(`${base}/${id}/mobile`, want); let dead = deadRows(live, copy);
+          const copy = await side(`${base}/${id}/mobile`, want); let dead = deadRows(live, copy), stuck = stuckRows(live, copy);
           if (dead.length) { const l2 = want.filter((r) => dead.some((d) => d === r.name || d.startsWith(r.name + ' \u203a '))); dead = deadRows(l2, await side(`${base}/${id}/mobile`, l2)); }
-          info.menuRows = { live, copy, dead };
+          if (stuck.length) { const l3 = want.filter((r) => stuck.includes(r.name)); stuck = stuckRows(l3, await side(`${base}/${id}/mobile`, l3)); }
+          info.menuRows = { live, copy, dead, stuck };
           if (dead.length) fail('menu-row-dead', L(`in the opened menu, \u201c${dead[0]}\u201d opens more on the live page and nothing here`));
+          if (stuck.length) fail('row-stays-open', L(`in the opened menu, \u201c${stuck[0]}\u201d opens, and a second tap shuts it on the live page, not here`));
         } else info.menuRows = { live };
       }
       // …and shuts by what shuts it there, on a screen with no Escape key. Seen twice before it holds. PRESERVE_OFF=menuShutsThere

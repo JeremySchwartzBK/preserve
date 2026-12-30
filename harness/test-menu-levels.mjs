@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
-import { recordMenuLevels, pressMenuRow, deadRows } from './menu-levels.mjs';
+import { recordMenuLevels, pressMenuRow, deadRows, stuckRows } from './menu-levels.mjs';
 import { ownCss } from './own-css.mjs';
 import { ACT_SCRIPT } from './build.mjs';
 import { launch, PROFILES } from './lib.mjs';
@@ -355,7 +355,10 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
   const side = async (file, row) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + file); return pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, row); };
   fs.writeFileSync(f, page(code)); fs.writeFileSync(path.join(dir, 'without.html'), page(ACT_SCRIPT));
   const live = [await side(f, 0), await side(f, 1), await side(f, 2)]; assert.deepEqual(live.map((r) => [r.name, r.opened >= 2]), [['care', true], ['women', true], ['help', true]]);
+  // "Care" and "Help" fold in at a second tap; a copy whose row stays out is told apart, one without an answer is not.
+  assert.deepEqual(live.map((r) => r.folds), [true, false, true]); const l1 = [{ name: 'help', opened: 2, folds: true }]; assert.deepEqual([true, false, null].map((folds) => stuckRows(l1, [{ name: 'help', opened: 2, folds }]).length), [0, 1, 0]);
   assert.deepEqual(deadRows(live, [await side(path.join(dir, 'mobile.html'), 'care'), await side(path.join(dir, 'mobile.html'), 'women'), await side(path.join(dir, 'mobile.html'), 'help')]), []);
+  assert.deepEqual(stuckRows(live, [await side(path.join(dir, 'mobile.html'), 'care'), await side(path.join(dir, 'mobile.html'), 'help')]), []);
   assert.deepEqual(deadRows(live, [await side(path.join(dir, 'without.html'), 'care'), await side(path.join(dir, 'without.html'), 'women'), await side(path.join(dir, 'without.html'), 'help')]), ['care', 'women', 'help']);
   // One level further in: "Women" holds a row that opens more; dead only where the copy's opens nothing (Girlfriend).
   const deep = [{ state: 'pressed', name: 'shop', opened: 8, inner: { name: 'tops', opened: 5 } }], c1 = (n) => [{ state: 'pressed', name: 'shop', opened: 8, ...(n === null ? {} : { inner: { name: 'tops', opened: n } }) }];

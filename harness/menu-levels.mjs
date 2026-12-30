@@ -495,6 +495,12 @@ export async function pressMenuRow(page, openMenu, row = 0, deeper = null) {
     const q = await find(r.was, deeper ?? 0).catch(() => null);
     if (q?.p && q.name !== r.name) { await page.touchscreen.tap(q.p[0], q.p[1]); await sleep(1200); out.inner = { name: q.name, opened: await shows(q.was) }; }
   }
+  // Tapped once more, a row that folds out folds in again, with the menu still open. Guests on Earth's "Learn" stayed open in
+  // the copy and nothing said so (Shopify, 2026-12-30). PRESERVE_OFF=menuRowsFold
+  if (out.opened >= 2 && !ruleOff('menuRowsFold')) {
+    await page.touchscreen.tap(r.p[0], r.p[1]); await sleep(1200);
+    out.folds = await page.evaluate((was) => { const s = new Set(was), l = window.__pvLv.now().map((x) => x[0]); return was.filter((k) => l.includes(k)).length >= was.length * 0.9; }, r.was).then(async (there) => there && (await shows(r.was)) === 0).catch(() => null);
+  }
   return out;
 }
 
@@ -504,6 +510,9 @@ export const deadRows = (live, copy) => (live || []).filter((l) => l.state === '
   if (c.opened === 0) return l.name;
   return l.inner?.opened >= 2 && c.inner?.name === l.inner.name && c.inner.opened === 0 ? `${l.name} \u203a ${l.inner.name}` : null;
 }).filter(Boolean);
+
+// Rows that a second tap folds in on the live page and leaves open in the copy.
+export const stuckRows = (live, copy) => (live || []).filter((l) => l.folds === true && (copy || []).some((c) => c.name === l.name && c.opened >= 2 && c.folds === false)).map((l) => l.name);
 
 // The check's side again: with the phone menu open, the small signs in its upper part (an X) are pressed one after the
 // other until the menu has gone, and failing those the place its button stood. Premiata's menu shut by its X on the live
