@@ -424,7 +424,21 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // as Swiper reads them (24.96 counts as 24). window.__pvSwPadOut before the script gives the old count.
 // On a row that shows a part of a card more (3.05 across), the last stop lies between two cards: the card after it
 // is the one named as showing, as Swiper names it, so the dots and the counter have one to follow.
+// Our stylesheet's shared names (z0, z1b…) are part of the look of a slideshow's dot as saved. Beside rules for the site's
+// own mark they can be needed (Augustink) or undo it: Sharge's current dot is long and the others short, and in the copy
+// the first stayed short and the others long (Shopify working set, 2026-12-30). So both ways are tried as the page
+// opens, before anything is drawn: each dot is made the current one in turn, and the way that leaves more dots looking
+// as the saved current one and the saved others do is kept. Used by the two slideshow players; other platforms.
+// PRESERVE_OFF=sharedNamesStay (the gallery player), window.__pvNoDotWay (both)
+const DOT_WAY = `function dotWay(T,pa,pb,w,set){var zn=function(c){return !/^z([0-9a-z]{1,2}|\\d[0-9a-z]{2})$/.test(c)},v={on:w.on.filter(zn),off:w.off.filter(zn)};if(window.__pvNoDotWay||!pa||!pb||v.on.length===w.on.length&&v.off.length===w.off.length)return w;
+var A=[];T.forEach(function(e){A.push(e);A.push.apply(A,[].slice.call(e.querySelectorAll('*'),0,3))});
+var look=function(e){return [e].concat([].slice.call(e.querySelectorAll('*'),0,3)).map(function(x,i){return [null,'::before','::after'].map(function(q){var c=getComputedStyle(x,q);return (i?[]:[parseInt(c.width)]).concat([parseInt(c.height),c.backgroundColor,c.opacity,c.color,c.borderTopColor]).join()}).join('/')}).join('|')};
+var N=['class','aria-current','aria-selected','aria-pressed','style'],was=A.map(function(e){return N.map(function(a){return e.getAttribute(a)})}),back=function(m){A.forEach(function(e,i){for(var k=0;k<m;k++)if(was[i][k]===null)e.removeAttribute(N[k]);else if(e.getAttribute(N[k])!==was[i][k])e.setAttribute(N[k],was[i][k])})};
+A.forEach(function(e){e.style.setProperty('transition','none','important')});
+var La=look(pa),Lb=look(pb),bad=function(w){var n=0;T.slice(0,4).forEach(function(h){T.forEach(function(e){set(e,e===h,w)});T.slice(0,5).forEach(function(e){if(look(e)!==(e===h?La:Lb))n++})});back(4);return n};
+var r=La!==Lb&&bad(v)<bad(w)?v:w;look(pa);back(5);return r}`;
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
+${DOT_WAY}
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function own(c){return /^[zu][0-9a-z]+$/.test(c)&&c[0]==='z'}
 // The look of the slide on show against the others, as our stylesheet's own class names on each: only between
@@ -507,7 +521,7 @@ var nums=beside('[data-pv-swn]'),lines=beside('[data-pv-swf]').map(function(e){t
 function fill(){if(reduce||window.__pvStill||!cfg.autoplay||gone())return;lines.forEach(function(l){if(l[2])l[2].cancel();try{l[2]=l[0].animate(l[1].k,{duration:l[1].d,fill:'forwards'})}catch(x){}});
 if(od)dots.forEach(function(b,i){var e=b.querySelector('[data-pv-swg]');if(!e)return;if(!window.__pvNoSwgClear&&e.style.animationName&&e.style.animationName!=='none')e.style.animation='none';if(e.__pvF)e.__pvF.cancel();e.__pvF=null;if(i===ri(Math.min(n-1,Math.ceil(cur-1e-6))))try{var g=JSON.parse(e.getAttribute('data-pv-swg'));e.__pvF=e.animate(g.k,{duration:g.d,fill:'forwards'})}catch(x){}})}
 var tS=tpl(sl,function(e){return e.classList.contains('swiper-slide-active')}),tD=tpl(dots,function(e){return e.classList.contains('swiper-pagination-bullet-active')});
-if(od){var z=function(e){return e?[].filter.call(e.classList,own):[]},lit=dots.filter(odOn)[0],dim=dots.filter(function(b){return b!==lit})[0],zl=z(lit),zd=z(dim);tD={on:zl.filter(function(c){return zd.indexOf(c)<0}),off:zd.filter(function(c){return zl.indexOf(c)<0})}}
+if(od){var z=function(e){return e?[].filter.call(e.classList,own):[]},lit=dots.filter(odOn)[0],dim=dots.filter(function(b){return b!==lit})[0],zl=z(lit),zd=z(dim);tD={on:zl.filter(function(c){return zd.indexOf(c)<0}),off:zd.filter(function(c){return zl.indexOf(c)<0})};tD=dotWay(dots,lit,dim,tD,function(e,y,w){var k=tD;tD=w;odSet(e,y);tD=k})}
 if(sw.hasAttribute('data-pv-states'))tS=tD={on:[],off:[]};
 var orig=sl.concat(dots).map(function(e){return[e,[].filter.call(e.classList,own)]}),left=false,FA=[];
 function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(timer);clearTimeout(snap);FA.forEach(function(a){a.cancel()});FA=[];orig.forEach(function(p){[].filter.call(p[0].classList,own).forEach(function(c){p[0].classList.remove(c)});p[1].forEach(function(c){p[0].classList.add(c)})})}return true}
@@ -639,7 +653,9 @@ addEventListener('load',function(){draw(false)});document.addEventListener('DOMC
 // three self-playing phone carousels stood 120 px to the left on a 360 px phone until they first moved, cards cut off
 // (and the copy opened at 360 differed from the copy resized to 360; Webflow, 2026-12-25). window.__pvNoFitOpen
 // switches it off.
+export const galleryScript = () => (otherPlatform() && !ruleOff('sharedNamesStay') ? GALLERY_SCRIPT.replace('var zs=0;', 'var zs=1;') : GALLERY_SCRIPT);
 const GALLERY_SCRIPT = `<script id="preserve-gallery">(function(){
+${DOT_WAY}
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 [].forEach.call(document.querySelectorAll('[data-pv-gal]'),function(g){
 var cfg;try{cfg=JSON.parse(g.getAttribute('data-pv-gal'))}catch(e){return}
@@ -932,6 +948,7 @@ bind('data-pv-gal-next',1);bind('data-pv-gal-prev',-1);
 var P=cfg.pick;if(P){var pe=[];[].forEach.call(ctl('[data-pv-gal-pick^="'+cfg.id+':"]'),function(e){pe[+e.getAttribute('data-pv-gal-pick').split(':')[1]]=e});
 var pa=pe[P.indexOf(cur0)],pb=pe.filter(function(e){return e&&e!==pa})[0],pOn=[],pOff=[];
 function own(c){return !/^u\\d+$/.test(c)}if(pa&&pb){pOn=[].filter.call(pa.classList,function(c){return own(c)&&!pb.classList.contains(c)});pOff=[].filter.call(pb.classList,function(c){return own(c)&&!pa.classList.contains(c)})}
+var zs=0;if(zs&&pa&&pb){var zw=dotWay(pe.filter(Boolean),pa,pb,{on:pOn,off:pOff},function(e,y,w){w.on.forEach(function(c){e.classList.toggle(c,y)});w.off.forEach(function(c){e.classList.toggle(c,!y)});if(e.hasAttribute('aria-current'))e.setAttribute('aria-current',y?'true':'false')});pOn=zw.on;pOff=zw.off}
 pk=function(i){var k=-1;P.forEach(function(s,j){if(s>=0&&s<=i&&(k<0||s>=P[k]))k=j});pe.forEach(function(e,j){if(!e)return;var y=j===k;pOn.forEach(function(c){e.classList.toggle(c,y)});pOff.forEach(function(c){e.classList.toggle(c,!y)});if(e.hasAttribute('aria-current'))e.setAttribute('aria-current',y?'true':'false')})};
 pe.forEach(function(e,k){if(e&&P[k]>=0)e.addEventListener('click',function(ev){if(away())return;ev.preventDefault();ev.stopImmediatePropagation();if(P[k]!==cur)go(P[k],P[k]>cur?1:-1);restart()},true)})}
 // Drag or swipe: Squarespace lets visitors slide carousels and slideshows with the mouse held down or a finger, so a
@@ -3612,7 +3629,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (otherPlatform() && !ruleOff('swiperSavedAtStart')) markSavedPlace($);
       if (ruleOff('swiperFan')) $('[data-pv-swiper]').attr('data-pv-nofan', '');
       $('body').append(SLIDER_SCRIPT);
-      if ($('[data-pv-gal]').length) $('body').append(GALLERY_SCRIPT);
+      if ($('[data-pv-gal]').length) $('body').append(galleryScript());
       if ($('[data-pv-scr]').length) $('body').append(SCROLLER_SCRIPT);
       const holdFit = !ruleOff('fitHeldOnDetails') && $('details > summary').length > 0;
       if (holdFit) dropFitActStyles($);

@@ -37,6 +37,13 @@ try {
       let two = 0; for (let k = 0; k < 40; k++) { two += await q2.evaluate(() => [...document.querySelectorAll('.d i')].filter((e) => e.offsetWidth > 1).length > 1 ? 1 : 0); await q2.waitForTimeout(40); }
       assert.equal(two > 4, off, `two full dots at ${two} of 40 looks`); await q2.close();
     }
+    // Our stylesheet's shared names on the dots, as Sharge had them: the current dot stays the long one (2026-12-30).
+    const NAMES = ['z82', 'z85', 'z85'], css = '<style>.d.z85{width:32px}.d.z82{width:80px}.d.u0[aria-current="false"]{width:32px}.d.u1[aria-current="true"],.d.u2[aria-current="true"]{width:80px}</style>';
+    for (const off of [false, true]) {
+      let k = 0; const q3 = await b.newPage(); await q3.setContent(css + own([m[0], m[1].replace('2000', '900')], (off ? '<script>window.__pvNoDotWay=1</script>' : '') + SLIDER_SCRIPT).replace(/<button class="d/g, (x) => `${x} ${NAMES[k]} u${k++}`));
+      let wrong = 0; for (let t = 0; t < 40; t++) { wrong += await q3.evaluate(() => [...document.querySelectorAll('.d')].some((d) => d.offsetWidth !== (d.getAttribute('aria-current') === 'true' ? 80 : 32)) ? 1 : 0); await q3.waitForTimeout(60); }
+      assert.equal(wrong > 0, off, `the current dot is the long one: wrong at ${wrong} of 40 looks`); await q3.close();
+    }
   }
   console.log('swiper count: ok');
 } finally { await b.close(); }
