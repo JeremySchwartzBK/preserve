@@ -2334,7 +2334,9 @@ function shuts(d,t){var b=null,byName=false;for(var e=t;e&&e.nodeType===1;e=e.pa
 // A plain box the site made its close control, named so in its class and nothing else (Capital Group's film window:
 // "close_modal", a div with a drawn x; found to close on Escape, so on a phone it could not be closed at all,
 // 2026-12-23): small, inside what the press changed. window.__pvNoShutBox before the script leaves these out.
-if(!b&&!window.__pvNoShutBox)for(var e2=t,k=0;e2&&e2.nodeType===1&&k<4;e2=e2.parentNode,k++){var cn=String(e2.className&&e2.className.baseVal!=null?e2.className.baseVal:e2.className||'');if(/(^|[\\s_-])(close|dismiss)([\\s_-]|$)/i.test(cn)){var q=e2.getBoundingClientRect();if(q.width&&q.width<=160&&q.height<=160){b=e2;byName=true;break}}}
+// (Or in one word: Rawls' X is a span "closeMenu" in a div "closeicon", around a drawn "icon-close"; a finger on the lines
+// shut the menu and one just beside them did not, 2026-12-30. window.__pvNoShutOneWord leaves these out.)
+if(!b&&!window.__pvNoShutBox)for(var e2=t,k=0;e2&&e2.nodeType===1&&k<4;e2=e2.parentNode,k++){var cn=String(e2.className&&e2.className.baseVal!=null?e2.className.baseVal:e2.className||'');if(/(^|[\\s_-])(close|dismiss)([\\s_-]|$)/i.test(cn)||(!window.__pvNoShutOneWord&&/(^|[\\s_-])(close|dismiss)(menu|nav|drawer|modal|popup|panel|icon|btn|button|x)([\\s_-]|$)/i.test(cn))){var q=e2.getBoundingClientRect();if(q.width&&q.width<=160&&q.height<=160){b=e2;byName=true;break}}}
 // (A small box that takes the press itself and holds one control, which says it closes: Contour & Kin's <drawer-close-button>
 // around a button "Close menu" too small to be hit; its phone menu could not be shut, 2026-12-29.)
 if(!b&&!window.__pvNoShutWords)for(var e3=t,j=0;e3&&e3.nodeType===1&&j<3&&!b;e3=e3.parentNode,j++){var q3=e3.getBoundingClientRect();if(q3.width>90||q3.height>90)break;var c3=e3.querySelectorAll('button,a,[role="button"]');if(c3.length===1&&!(e3.textContent||'').replace(c3[0].textContent||'','').trim())b=c3[0]}

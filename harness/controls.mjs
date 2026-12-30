@@ -28,6 +28,31 @@ const TIMES = [150, 400, 800, 1600]; // ms after the press the part is pictured
 const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop|look|view))\b/i;
 const NOTE = /viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/i;
 
+// One of a set (a slideshow's dots or labels, a row of tabs) where the site marks exactly one as the current one: whether
+// the mark is on this one (1) or on another (0); null where there is no such set. In the page.
+export const markedOne = (e, named) => {
+  const on = (x) => x.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(x.className?.baseVal ?? x.className ?? ''));
+  for (let x = e, d = 0; x && d < 3; x = x.parentElement, d++) {
+    const set = [...(x.parentElement?.children || [])].filter((q) => q.tagName === x.tagName && q.getBoundingClientRect().width > 0);
+    if (set.length < 2) continue;
+    const lit = set.filter((q) => on(q) || (d && [...q.querySelectorAll(e.tagName)].some(on)));
+    if (lit.length === 1) return named ? set.map((q) => (q.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 20)).join('/').slice(0, 120) || `${set.length} of them` : lit[0] === x ? 1 : 0;
+  }
+  return null;
+};
+// Whether the pressed one takes the mark and keeps it for half of `ms`. Sharge's copy lit the right label for 0.6 s and
+// went on to the next slide's. `before` is what markedOne said ahead of the press; nothing is said unless the mark was on
+// another then. A copy that fails is pressed once more: a slideshow that plays by itself can go on in that very moment.
+const markBefore = (h) => (ruleOff('pressTakesMark') || !otherPlatform() ? null : h.evaluate(markedOne).catch(() => null));
+async function takesMark(h, before, ms, isCopy) {
+  if (before !== 0) { await sleep(ms); return undefined; }
+  const keeps = async (ms) => { let own = 0, all = 0, t = Date.now(); const t0 = t;
+    do { await sleep(100); const m = await h.evaluate(markedOne).catch(() => null), n = Date.now(); if (m != null) { all += n - t; if (m === 1) own += n - t; } t = n; } while (t - t0 < ms);
+    return all ? +(own >= all / 2) : null; };
+  let took = await keeps(ms);
+  if (took === 0 && isCopy) { await h.click({ timeout: 3000, force: true }).catch(() => {}); took = await keeps(2000); }
+  return took == null ? undefined : { took, set: await h.evaluate(markedOne, true).catch(() => null) };
+}
 // Run in the page: of these dots (their data-pv-ctl), the one whose class is unlike all the others', which agree.
 const oddDot = (ns) => {
   const l = ns.map((n) => [n, document.querySelector(`[data-pv-ctl="${n}"]`)]).filter((x) => x[1]).map(([n, e]) => [n, String(e.className.baseVal ?? e.className).split(/\s+/).filter(Boolean).sort().join(' ')]);
@@ -380,13 +405,13 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         // phone menu's button 35 px outside the window's left edge, where nobody can reach it; the click failed on
         // both sides, the live hero's slideshow turned in that moment, and the copy was held for a dead button
         // (Shopify working set, 2026-12-30). One the copy alone can't press is still a miss. PRESERVE_OFF=pressMade
-        const made = await h.click({ timeout: 3000 }).then(() => true, () => false); presses++;
-        await sleep(TIMES.at(-1));
+        const mark0 = await markBefore(h), made = await h.click({ timeout: 3000 }).then(() => true, () => false); presses++;
+        const took = await takesMark(h, mark0, TIMES.at(-1), isCopy);
         const left = page.url().split('#')[0] !== before.split('#')[0] || Math.abs((await page.evaluate(() => scrollY).catch(() => y0)) - y0) > 4;
         if (left && page.url().split('#')[0] !== before.split('#')[0]) { await page.goBack().catch(() => {}); await sleep(1500); }
         const opened = c.fold && !left && await h.evaluate((e) => { const x = e.nextElementSibling; return !!x && getComputedStyle(x).visibility !== 'hidden' && x.getBoundingClientRect().height > 8; }).catch(() => false);
         const after = left ? 0 : c.fold ? +opened : changed(b, await shot(page), box);
-        Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: !made && !isCopy && !left && !ruleOff('pressMade') ? null : r3(after), left });
+        Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: !made && !isCopy && !left && !ruleOff('pressMade') ? null : r3(after), left, ...(took != null && made && !left ? took : {}) });
         // The pointer then leaves the page, not for the window's corner, which is still the site's top bar: a menu the
         // press opened stays open in a copy while the pointer is anywhere in its bar, lay over the hero, and the
         // hero's arrow was read as doing nothing (Yellowbox, whose arrow works, 2026-12-26).
@@ -440,9 +465,11 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       // (Whether the note is up: a note left by an earlier press says nothing about this one.)
       const noteUp = () => page.locator(`text=${NOTE}`).first().isVisible().catch(() => false);
       const note0 = isCopy && c.kind === 'play' && !ruleOff('playNoteCounts') ? await noteUp() : null;
+      const mark0 = c.kind === 'dot' ? await markBefore(h) : null;
       await h.click({ timeout: 3000, force: true }).catch(() => {}); clicks++;
-      const pics = []; let t = 0;
+      const taking = takesMark(h, mark0, TIMES.at(-1), isCopy), pics = []; let t = 0;
       for (const ms of TIMES) { await sleep(ms - t); t = ms; pics.push(await shot(page)); }
+      const took = await taking;
       if (page.url() !== before) { await page.goBack().catch(() => {}); await sleep(1500); }
       // (PV_DEBUG_PRESS=<part of a control's key or words>: the pictures before and after its press, to /tmp.)
       if (process.env.PV_DEBUG_PRESS && `${c.key} ${c.label}`.includes(process.env.PV_DEBUG_PRESS)) { const { writeFileSync } = await import('node:fs'); [b, ...pics].forEach((x, i) => writeFileSync(`/tmp/pvpress-${isCopy ? 'copy' : 'live'}-${i}.png`, PNG.sync.write(x))); console.log('PVPRESS', c.key, c.label, JSON.stringify(box)); }
@@ -476,7 +503,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       // meant (Jeremy's review of the 60-site test, 2026-12-27): three right copies were held for a play button that
       // "does nothing", since the note shows beside the part, not in it. PRESERVE_OFF=playNoteCounts
       const noted = note0 === false && await noteUp();
-      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 || pl1 > pl0 || stopped || noted ? 1 : Math.max(after, moved)), gap: r3(gap), ...(words != null ? { words } : {}), ...(away ? { away: true } : {}), ...(rk !== c.key ? { pressed: c.label } : {}) });
+      Object.assign(out.controls[rk], { box, idle: r3(idle), reacted: r3(fr1 > fr0 || pl1 > pl0 || stopped || noted ? 1 : Math.max(after, moved)), gap: r3(gap), ...(words != null ? { words } : {}), ...(took != null ? took : {}), ...(away ? { away: true } : {}), ...(rk !== c.key ? { pressed: c.label } : {}) });
       await page.keyboard.press('Escape').catch(() => {});
     }
   } catch (e) { out.error = String(e.message || e).slice(0, 300); }
@@ -538,6 +565,17 @@ export function compareControls(live, copy, prof) {
   const lost = { 'control-does-nothing': [], 'control-moves-differently': [], 'control-missing': [], 'control-looks-different': [], 'buy-button-no-note': [] };
   if (!live || !copy || live.error || copy.error) return lost;
   const where = (k) => k.split('|').slice(0, 2).filter((x) => x !== 'page').join(' in ') || 'the page';
+  // One of a set takes the site's mark when it is pressed live, while another takes it in the copy: it brings the wrong
+  // one. Each label under Sharge's hero brought the slide after its own, something moved on both pages, and nothing said
+  // so (Shopify working set, 2026-12-30). By the set, not by the one pressed: a hero that plays by itself has another
+  // label lit on each page, so another is pressed. Other platforms. PRESERVE_OFF=pressTakesMark
+  const all = (r) => Object.entries(r.controls || {}).filter(([, x]) => x.took != null).map(([k, x]) => ({ ...x, id: `${k.split('|').slice(0, 3).join('|')}|${x.set}` }));
+  const lt = all(live), told = new Set();
+  for (const c of all(copy)) {
+    const own = lt.filter((x) => x.id === c.id);
+    if (c.took !== 0 || told.has(c.id) || !own.length || own.some((x) => x.took !== 1)) continue;
+    told.add(c.id); lost['control-does-nothing'].push({ at: c.at, detail: `${prof}: pressing "${c.label}" (one of ${c.set}) makes another one the current one in the copy, itself on the live page` });
+  }
   for (const [k, l] of Object.entries(live.controls || {})) {
     const c = copy.controls?.[k];
     if (!c) continue;
