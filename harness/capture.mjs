@@ -8450,8 +8450,12 @@ export async function capture(url, outDir, opts = {}) {
     // Never a passing server error saved as the page: Squarespace answered one layout's request with its "503 Service
     // Unavailable" page for a moment, that page was saved as the copy, and the fixer then spent six tries on it (spot
     // check 4, 2026-12-18). An answer of 5xx or 429 to the page itself is asked for again after a wait, three times at
-    // most; if the site still answers with an error the capture stops with the reason instead.
-    { const bad = (r) => !!r && (r.status() >= 500 || r.status() === 429);
+    // most; if the site still answers with an error the capture stops with the reason instead. So does an answer that is
+    // no web page at all: a store's http:// address got one line of plain text from the network in between (405), that
+    // line was saved as the store, and the check, which got the same line, passed it (littleampscoffee.com, 2026-12-30).
+    { const kind = (r) => (r.headers()['content-type'] || '').split(';')[0].trim().toLowerCase();
+      const noPage = (r) => !!kind(r) && !/html|xml/.test(kind(r));
+      const bad = (r) => !!r && (r.status() >= 500 || r.status() === 429 || noPage(r));
       if (bad(resp) && !ruleOff('errorReload')) {
         const waits = process.env.PRESERVE_ERROR_WAITS ? process.env.PRESERVE_ERROR_WAITS.split(',').map(Number) : [5000, 15000, 30000];
         let n = 0;
@@ -8462,7 +8466,7 @@ export async function capture(url, outDir, opts = {}) {
           if (!bad(resp)) break;
         }
         (info.errorReload ||= {})[prof] = { tries: n, status: resp.status() };
-        if (bad(resp)) { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the site answered with an error (${resp.status()}) each of the ${n + 1} times its page was asked for; nothing was copied`); }
+        if (bad(resp)) { await ctx.close(); await browser.close().catch(() => {}); throw new Error(`the site answered with ${noPage(resp) ? `something that is not a web page (${kind(resp)}, ${resp.status()})` : `an error (${resp.status()})`} each of the ${n + 1} times its page was asked for; nothing was copied`); }
         if (!(await pastBotWall(page, url))) { info.botWall = prof; await ctx.close(); await browser.close().catch(() => {}); throw new Error(BOT_WALL_MESSAGE); }
       } }
     // (The page's address can read "about:blank" for a moment when the answer came through a redirect and the
