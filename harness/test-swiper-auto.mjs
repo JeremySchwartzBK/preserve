@@ -34,5 +34,14 @@ for (const c of ['ends', 'round']) await p.locator(`.${c} .swiper-button-next`).
 assert.deepEqual(await greyed('ends'), [false, false], 'off the first slide "back" is on');
 for (let i = 0; i < 3; i++) for (const c of ['ends', 'round']) await p.locator(`.${c} .swiper-button-next`).click(); await p.waitForTimeout(200);
 assert.deepEqual([await greyed('ends'), await greyed('round')], [[false, true], [false, false]], 'at the last slide "next" goes off, but not in the row that goes round');
+// A row whose card on show stands in the middle (cen): Rosie Ray's four cards on a phone, 1.3 to a view (2026-12-30).
+const mid = (off) => page.replace('<body>', '<body>' + (off ? '<script>window.__pvNoSwCen=1</' + 'script>' : '') + sw('m', 1.3, 'mid').replace('"spv"', '"cen":1,"wo":1,"spv"') + sw('a', null, 'own amid').replace('"spv"', '"cen":1,"spv"'));
+await p.setContent(mid(false)); await p.waitForTimeout(300);
+const place = async (c) => Math.round((await look(c))[1] * 10) / 10, w1 = (700 - 6) / 1.3;
+assert.deepEqual([await place('mid'), await place('amid')], [Math.round((700 - w1) * 5) / 10, 200], 'the first card stands in the middle');
+for (let i = 0; i < 6; i++) await p.locator('.mid .swiper-button-next').click(); await p.locator('.amid .swiper-button-next').click(); await p.waitForTimeout(200);
+assert.deepEqual([await place('mid'), await place('amid')], [Math.round(((700 - w1) / 2 - 4 * (w1 + 20)) * 10) / 10, -70], 'the last one too, and the second of the cards the site sizes');
+assert.ok(await p.evaluate(() => document.querySelector('.mid .swiper-button-next').classList.contains('swiper-button-disabled')), '"next" goes off at the last card');
+await p.setContent(mid(true)); await p.waitForTimeout(300); assert.equal(await place('mid'), 0, 'switched off: from the left edge');
 await browser.close();
 console.log('swiper-auto: ok');

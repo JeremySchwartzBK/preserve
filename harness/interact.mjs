@@ -90,7 +90,7 @@ import { ruleOff } from './rules.mjs';
 // or an edge of a part of the page (marked data-pv-goto-at), with what is left over in px. The page is then put back
 // where it was. Links to a named place on the page are not ours: those already work. A control as big as a section
 // (a listener on a whole area) is left alone, so presses elsewhere in it keep doing what they do.
-export async function pressScroll([i, y0]) {
+export async function pressScroll([i, y0, py]) {
   if (Math.abs(scrollY - y0) < 60) return false;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   let y = scrollY, still = 0;
@@ -128,6 +128,8 @@ export async function pressScroll([i, y0]) {
     if (!best.e.hasAttribute('data-pv-goto-at')) best.e.setAttribute('data-pv-goto-at', n);
     goal = { t: best.e.getAttribute('data-pv-goto-at'), e: best.edge, o: Math.round(best.o), ...(best.bar ? { bar: 1 } : {}) };
   }
+  // (How far the control itself rose in the window: see "opensAndGoes" below.)
+  if (py !== undefined) t.__pvRose = [Math.round(py - tr.top - tr.height / 2), Math.round(tr.top + tr.height / 2)];
   t.setAttribute('data-pv-goto', JSON.stringify(goal));
   back();
   return true;
@@ -874,6 +876,12 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // opened in the copy and never shut, and the set's own first did nothing (Shopify, 2026-12-29). PRESERVE_OFF=foldsNoSet
     if (shop && !noFoldSet) { const by = new Map(); for (const x of list) { const g = x.e.getAttribute('data-preserve-grp'); if (g !== null) by.set(g, [...(by.get(g) || []), x.e]); }
       for (const l of by.values()) if (l.length > 1 && l.every((e) => { const d = e.closest('details'); return d && !d.open && (e === d || e.closest('summary')?.parentElement === d); })) for (const e of l) e.removeAttribute('data-preserve-grp'); }
+    // Nor is a row that says it is shut (aria-expanded="false") one of a set whose other members say nothing of the
+    // kind: Rosie Ray's box of questions listens for all its buttons at once, the ones that pick a subject and the
+    // questions under them, so all were kept as one set, and a question opened in the copy and never shut (Shopify
+    // held-back stores, 2026-12-30). It has a second press of its own. PRESERVE_OFF=foldsNoSet
+    if (shop && !noFoldSet) { const by = new Map(), ex = (e) => e.getAttribute('aria-expanded'); for (const x of list) { const g = x.e.getAttribute('data-preserve-grp'); if (g !== null) by.set(g, [...(by.get(g) || []), x.e]); }
+      for (const l of by.values()) if (l.filter((e) => ex(e) === null).length >= 2) for (const e of l) if (ex(e) === 'false') e.removeAttribute('data-preserve-grp'); }
     const kindH = (x) => x.e.tagName + '.' + (x.e.className && x.e.className.toString() || '').slice(0, 60), manyOf = new Map(), hin = new Set();
     // (A single one counts too where it says it has a menu: Girlfriend's one header menu sits in a header box that
     // listens as well, only the box was hovered, at its middle, and the menu never opened in the copy; 2026-12-27.
@@ -1622,7 +1630,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // A press whose doing is to take the visitor somewhere else on the page (a banner's "scroll down" arrow, wired up
     // by the site's own script): nothing opens, so nothing was kept and the control did nothing in the copy (four
     // sightings on one site, 2026-12-14). Where the page comes to rest is kept with the control (pressScroll).
-    let went = c.k === 'c' && !ruleOff('pressScroll') ? await page.evaluate(pressScroll, [c.i, sy0]).catch(() => false) : false;
+    let went = c.k === 'c' && !ruleOff('pressScroll') ? await page.evaluate(pressScroll, [c.i, sy0, p.y]).catch(() => false) : false;
     // An older Squarespace template's "scroll down" arrow takes presses only while the page stands at the top: brought
     // into view for the press, the page has scrolled, the site has put the arrow away, and the press landed on what
     // lies under it, so the copy's arrow did nothing (two sites on the first-copy cause list and one in the 60-site
@@ -1771,7 +1779,16 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (process.env.PV_DEBUG_IA) console.log('interact', c.k, c.tag, String(c.cls || '').slice(0, 40), JSON.stringify({ n: s.n, added: s.added, removed: s.removed, seen: +seen.toFixed(4), left }));
     // A press that also opened something (a panel that opens and is scrolled into view) is that opening, as before:
     // with the page back where it was, what it opened still shows.
-    if (went && (left || (!fromTop && (s.n || s.added) && seen >= 0.0015))) { went = false; await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (t) t.removeAttribute('data-pv-goto'); }, c.i).catch(() => {}); }
+    if (went && (left || (!fromTop && (s.n || s.added) && seen >= 0.0015))) {
+      went = false;
+      // Where the control itself went up the window with the page, the press does both: Little Amps' phone header stands
+      // at the foot of the first screen, and its menu opens under it as the page moves up to fill the window with it. In
+      // the copy the menu opened below the window's edge (Shopify, 2026-12-30). The copy opens it and moves too ("a"),
+      // until the control stands where it came to stand ("v").
+      // Every platform but Squarespace. PRESERVE_OFF=opensAndGoes
+      c.goesToo = await page.evaluate(([i, on]) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`), g = t && t.getAttribute('data-pv-goto'); if (!g) return false;
+        const o = JSON.parse(g); if (on && !o.top && t.__pvRose?.[0] >= 60) { t.setAttribute('data-pv-goto', JSON.stringify({ a: 1, v: t.__pvRose[1] })); return true; } t.removeAttribute('data-pv-goto'); return false; }, [c.i, !left && otherPlatform() && !ruleOff('opensAndGoes')]).catch(() => false);
+    }
     // (Believed when it does so a second time. A window an earlier step left half open had put the page away at the place
     // it was then; the first press anywhere shut it and the page went back there, so Guests on Earth's menu button was
     // kept as one that scrolls down the page and its menu was never recorded; Shopify, 2026-12-29. PRESERVE_OFF=goesTwice)
@@ -2246,6 +2263,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       if (c.why === 'script-link') out.scriptLinks = (out.scriptLinks || 0) + 1;
       states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 }); keptKinds.add(kindOf(c));
     }
+    if (!keep && c.goesToo) await page.evaluate((i) => document.querySelector(`[data-preserve-ic~="${i}"]`)?.removeAttribute('data-pv-goto'), c.i).catch(() => {});
     // What an app framework drew for this hover or press and still shows is closed the visitor's way before anything is
     // put back by hand, since revert leaves such parts to the page (see there): the pointer leaves, then Escape, the
     // same press again, a press away from it. A menu we were not keeping (it swaps parts of the page) stayed open

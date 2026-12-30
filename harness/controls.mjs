@@ -17,6 +17,7 @@ import { PNG } from 'pngjs';
 import { PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle, gotoSteady, parkPointer, otherPlatform } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 import { ruleOff } from './rules.mjs';
+import { MUSIC_PLAYER } from './embed-still.mjs';
 
 const MAX_CLICKS = 12;          // controls pressed per page and layout, top to bottom, at most two of a kind per part
 const PX = 48;                  // a pixel counts as changed past this sum of channel differences (behavior.mjs's)
@@ -296,6 +297,9 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       let fkey = 'page';
       if (f !== page.mainFrame()) {
         const fe = await f.frameElement().catch(() => null); if (!fe) continue;
+        // (A music player is kept as a picture of itself, by design: its own buttons are not looked for in the copy.
+        // Little Amps' Spotify list, Shopify, 2026-12-30. PRESERVE_OFF=playerStills)
+        if (otherPlatform() && !ruleOff('playerStills') && MUSIC_PLAYER.test(f.url())) continue;
         const vis = await fe.boundingBox().catch(() => null); if (!vis || vis.width < 100 || vis.height < 60) continue;
         fkey = await fe.evaluate((e) => (window.__preserveAnchor ? window.__preserveAnchor(e).blockId : 'frame')).catch(() => 'frame');
         await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});

@@ -585,7 +585,12 @@ function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(tim
 if(window.__pvStill&&!window.__pvNoOwnHold){var hn=0,hk=0,hv=setInterval(function(){if(++hn>48||hk>2)clearInterval(hv);var s=sw.swiper;if(!s)return;hk++;try{if(s.autoplay&&s.autoplay.stop)s.autoplay.stop();if(s.slideToLoop)s.slideToLoop(0,0,false);else if(s.slideTo)s.slideTo(0,0,false)}catch(x){}},250)}
 function capA(){var l=sl[n-1];return Math.max(0,l.offsetLeft+l.offsetWidth-sl[0].offsetLeft-cw())}
 function lastA(){var c=capA();for(var i=0;i<n;i++)if(sl[i].offsetLeft-sl[0].offsetLeft>=c-0.5)return i;return n-1}
-function off(sw1){return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,n-spv)*(sw1+gap)}
+// A row whose card on show stands in the middle of its box (Swiper's centeredSlides, cfg.cen), and which goes on until
+// the last card stands there: drawn from the box's left edge, Rosie Ray's four cards sat 48 px to the left on a phone
+// (Shopify held-back stores, 2026-12-30). window.__pvNoSwCen: from the left edge, as before.
+var cen=!!cfg.cen&&!still&&!V&&!window.__pvNoSwCen;
+function lastI(){return cen?n-1:auto?lastA():Math.max(0,n-spv)}
+function off(sw1){if(cen){var c0=sl[Math.max(0,Math.min(Math.round(cur),n-1))];return auto?c0.offsetLeft-sl[0].offsetLeft-(cw()-c0.offsetWidth)/2:Math.min(cur,n-1)*(sw1+gap)-(cw()-sw1)/2}return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,n-spv)*(sw1+gap)}
 function bpNow(){var b=cfg.bp;if(!b||still)return;var w=b.box?sw.clientWidth:window.innerWidth,v=b.base[0],g=b.base[1];
 var gr=b.base[2];b.at.forEach(function(x){if(w>=x[0]){if(x[1]!=='-')v=x[1];if(x[2]!=='-')g=x[2];if(x[3]!=null&&x[3]!=='-')gr=x[3]}});if(gr!=null&&!window.__pvNoSwGroup)spg=Math.max(1,+gr||1);
 if(typeof v==='number'){spv=v;auto=false}else auto=true;
@@ -623,7 +628,7 @@ FA.push(wr.animate([{transform:'translate3d(0px,0px,0px)'},{transform:'translate
 sl.forEach(function(e){var f=(e.offsetLeft+e.offsetWidth-x0)/P;if(f>=1)return;var to='translate3d('+P+'px,0px,0px)';
 FA.push(e.animate([{transform:'translate3d(0px,0px,0px)',easing:'step-end',offset:0},{transform:to,offset:f},{transform:to,offset:1}],T))});
 FA.forEach(function(a){a.currentTime=k*T.duration})}
-var snap=0;function go(i){if(gone())return;var last=auto?lastA():Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
+var snap=0;function go(i){if(gone())return;var last=lastI();cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
 if(lines.length||od){clearTimeout(lt);lt=setTimeout(fill,reduce?0:speed)}
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));quiet();draw(false)},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
@@ -634,7 +639,7 @@ var nb=mine('data-pv-swiper-next')||find('.swiper-button-next')||near('[role="bu
 // (A row that plays by itself and stops at its ends greys its arrows there as well: known by an arrow saved greyed.
 // Robags' hero kept a dead, faint "back" arrow on every slide; held-back stores, 2026-12-30.)
 var endsToo=!!cfg.off||[pb,nb].some(function(b){return b&&b.classList.contains('swiper-button-disabled')});
-function ends(){if(loop||(cfg.autoplay&&!endsToo))return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
+function ends(){if(loop||(cfg.autoplay&&!endsToo))return;[[pb,cur<=0],[nb,cur>=(cen||auto?lastI():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
 // Every arrow the site handed this row moves it, and an arrow shared with another row (data-pv-swiper-next-too, see
 // capture.mjs snapshotDom) moves each of them: such an arrow's press goes on to whatever else listens on it. (It was
 // kept from the page beyond the arrow at first, and with it from the site's own Swiper where the copy keeps the
@@ -650,7 +655,7 @@ bind('data-pv-swiper-next',nb,1);bind('data-pv-swiper-prev',pb,-1);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
 // A row whose slides all fit its box, on a site that has Swiper hold such a row still (watchOverflow, cfg.wo), takes no
 // drag at this width: LeTAO's row of two followed the mouse and sprang back (Shopify working set, 2026-12-28).
-function fits(){return !!cfg.wo&&!loop&&!window.__pvNoSwFits&&(auto?capA()<=1:n<=spv)}
+function fits(){return !!cfg.wo&&!loop&&!cen&&!window.__pvNoSwFits&&(auto?capA()<=1:n<=spv)}
 var dn=null,moved=false;if(!cfg.noTouch&&!V)sw.style.touchAction='pan-y';
 sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||fits()||e.button!==0||e.target.closest('.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;var bt=e.target.closest('button');if(bt&&(window.__pvNoButtonDrag||bt===wr||!wr.contains(bt)||bt.closest('[data-pv-swiper-next],[data-pv-swiper-prev]')))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId,t:Date.now()};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
@@ -659,7 +664,7 @@ if(!still){var W=cw(),sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';
 // longer than a slide passes as many as it was long, as Swiper counts them: past the middle of a slide it goes on to the
 // next, and a flick of under 300 ms always does. Rows of several slides stopped one along (Koiyu, Shopify held-back
 // stores, 2026-12-30). window.__pvNoButtonDrag and window.__pvNoFarDrag switch them off.
-function far(d,ms,neg){if(window.__pvNoFarDrag||auto||!(spv>1))return 1;var st=(cw()-gap*(spv-1))/spv+gap;if(!(st>0))return 1;d/=st*spg;var k=Math.floor(d);k=Math.max(1,k+(ms<300||d-k>=0.5?1:0));return loop?k:Math.max(1,Math.min(k,Math.ceil((neg?cur:n-spv-cur)/spg)))}
+function far(d,ms,neg){if(window.__pvNoFarDrag||auto||!(spv>1))return 1;var st=(cw()-gap*(spv-1))/spv+gap;if(!(st>0))return 1;d/=st*spg;var k=Math.floor(d);k=Math.max(1,k+(ms<300||d-k>=0.5?1:0));return loop?k:Math.max(1,Math.min(k,Math.ceil((neg?cur:(cen?n-1:n-spv)-cur)/spg)))}
 function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x,dn0=dn.t;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?1:-1)*spg*far(Math.abs(dx),Date.now()-dn0,dx>0));restart()}else draw(true)}
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
 sw.addEventListener('click',function(e){if(moved&&!e.target.closest('.swiper-button-next,.swiper-button-prev,.swiper-pagination,[data-pv-swiper-next],[data-pv-swiper-prev]')){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
@@ -2469,10 +2474,12 @@ if(!x&&!(cover(n)&&!n.querySelector('slot')))return;D.forEach(function(d,i){if(o
 
 // Controls whose press takes the visitor to another place on the page (interact.mjs pressScroll, data-pv-goto): the
 // top, the end, or an edge of a marked part (data-pv-goto-at) plus what was left over, found again at this window size;
+// "a": a press that opens something and moves the page with it does both, until the control stands "v" px down the window;
 // "bar" means the edge stops under whatever stays at the top of the window (a header that follows the scroll).
 export const GOTO_SCRIPT = `<script id="preserve-goto">(function(){
 addEventListener('click',function(ev){var t=ev.target&&ev.target.closest&&ev.target.closest('[data-pv-goto]');if(!t)return;
 var c;try{c=JSON.parse(t.getAttribute('data-pv-goto'))}catch(e){return}
+if(c.a){var tb=t.getBoundingClientRect(),up=tb.top+tb.height/2-c.v;if(up>2)scrollTo({top:scrollY+up,behavior:'smooth'});return}
 var y;if(c.top)y=0;else if(c.end)y=document.documentElement.scrollHeight;
 else{var g=document.querySelector('[data-pv-goto-at="'+c.t+'"]');if(!g)return;var r=g.getBoundingClientRect(),bar=0;
 if(c.bar)for(var e=document.elementFromPoint(innerWidth/2,2);e&&e!==document.body;e=e.parentElement)if(/fixed|sticky/.test(getComputedStyle(e).position)){var q=e.getBoundingClientRect();if(q.top<=2&&q.height<innerHeight*0.4)bar=Math.max(bar,q.bottom)}

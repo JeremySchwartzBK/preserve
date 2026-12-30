@@ -64,6 +64,32 @@ try {
     await c2.close();
   }
   delete process.env.PRESERVE_OFF;
+  // A menu button in a header at the foot of the first screen: the menu opens under it and the page moves up with it
+  // (Little Amps, Shopify, 2026-12-30). The copy does both, and shuts the menu without moving.
+  const LOW = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0;font:16px sans-serif}#hero{height:700px;background:#246}header{position:relative;height:60px;background:#fff}#burger{position:absolute;left:150px;top:10px;width:60px;height:40px;background:#fc0}
+#drawer{display:none;position:absolute;left:0;top:0;width:100%;height:800px;background:#fed;z-index:5}#drawer.active{display:block}#x{position:absolute;right:10px;top:10px;width:60px;height:40px}section{height:900px;border-top:1px solid #999}</style></head><body>
+<div id="hero"></div><header><div id="burger" class="burger" role="button" aria-label="Menu"></div><div id="drawer"><button id="x" aria-label="Close">Close</button><p>${'<i>row</i> '.repeat(40)}</p></div></header><main>${'<section><p>words</p><p>more</p></section>'.repeat(4)}</main><script src="https://theme.test/site.js"></script></body></html>`;
+  const OPENS = `document.getElementById('burger').addEventListener('click', function () { document.getElementById('drawer').classList.add('active'); scrollTo({ top: document.querySelector('header').offsetTop, behavior: 'smooth' }); });
+document.getElementById('x').addEventListener('click', function () { document.getElementById('drawer').classList.remove('active'); });`;
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  for (const off of ['', 'opensAndGoes']) {
+    process.env.PRESERVE_OFF = off;
+    const c4 = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await c4.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: LOW }));
+    await c4.route('https://theme.test/site.js', (r) => r.fulfill({ contentType: 'text/javascript', body: OPENS }));
+    await c4.addInitScript(LISTEN_INIT);
+    const p4 = await c4.newPage(); await p4.goto('https://site.test/'); await sleep(500);
+    const r4 = await recordInteractions(p4, 'mobile'); await p4.evaluate(PUT_BACK_TAPS);
+    const h4 = (await p4.evaluate(() => '<!doctype html>' + document.documentElement.outerHTML)).replace(/<script src="https:[^>]*><\/script>/, '').replace('</body>', ACT_SCRIPT + GOTO_SCRIPT + '</body>');
+    await c4.close();
+    const v4 = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage(); await v4.setContent(h4); await sleep(200);
+    const at = () => v4.evaluate(() => [Math.round(document.querySelector('header').getBoundingClientRect().top), getComputedStyle(document.getElementById('drawer')).display]);
+    await v4.evaluate(() => scrollTo(0, 100)); await v4.click('#burger'); await sleep(1300);
+    assert.deepEqual(await at(), [off ? 600 : 0, 'block'], `${off || 'opens and goes'}: ${JSON.stringify(r4.skipped)}`);
+    await v4.click('#x'); await sleep(900); assert.deepEqual(await at(), [off ? 600 : 0, 'none'], 'shut, and the page stays');
+    await v4.context().close();
+  }
+  delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;
   // A header that hides while the page goes down was hiding as a tab far down the page was tried: its "bar-hidden" is
   // the scroll's doing, not the tab's (SoccerMaxx, Shopify, 2026-12-28; interact.mjs barNamesAside).
   const BAR = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5;transition:transform .2s}#h.bar-hidden{transform:translateY(-100%)}

@@ -585,11 +585,16 @@ async function layoutCss(base, stage, layout, report) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
     // Ancestors and preceding siblings, for placing state rules on the element whose attributes changed.
-    const tree = await page.evaluate(() => [...document.querySelectorAll('[data-pz]')].map((e) => {
-      const up = []; for (let x = e; x && x.nodeType === 1; x = x.parentElement) if (x.hasAttribute('data-pz')) up.push(+x.getAttribute('data-pz'));
-      const sib = up.map((a) => { const s = []; for (let x = document.querySelector(`[data-pz="${a}"]`).previousElementSibling; x; x = x.previousElementSibling) if (x.hasAttribute('data-pz')) s.push(+x.getAttribute('data-pz')); return s; });
-      return { i: +e.getAttribute('data-pz'), up, sib };
-    }));
+    // (Each part's list of siblings is made once and shared by all it holds: worked out anew for every part and each of
+    // its ancestors, a page of 11,000 parts took 42 s here on each layout. Milu Party Store, 2026-12-30.)
+    const tr = await page.evaluate(() => {
+      const first = new Map(), sib = {}, t = [], all = [...document.querySelectorAll('[data-pz]')];
+      for (const e of all) { const a = +e.getAttribute('data-pz'); if (!first.has(a)) first.set(a, e); }
+      for (const [a, e] of first) { const s = []; for (let x = e.previousElementSibling; x; x = x.previousElementSibling) if (x.hasAttribute('data-pz')) s.push(+x.getAttribute('data-pz')); sib[a] = s; }
+      for (const e of all) { const up = []; for (let x = e; x && x.nodeType === 1; x = x.parentElement) if (x.hasAttribute('data-pz')) up.push(+x.getAttribute('data-pz')); t.push([+e.getAttribute('data-pz'), up]); }
+      return { sib, t };
+    });
+    const tree = tr.t.map(([i, up]) => ({ i, up, sib: up.map((a) => tr.sib[a]) }));
     const T = new Map(tree.map((t) => [t.i, t]));
     const unique = new Set();
     const stateRules = [], dropActs = new Set(), actTall = {};

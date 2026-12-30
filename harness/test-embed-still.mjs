@@ -3,7 +3,7 @@
 // Usage: node test-embed-still.mjs
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { providerStill, blankShot } from './embed-still.mjs';
+import { providerStill, blankShot, playerAddress, MUSIC_PLAYER } from './embed-still.mjs';
 const red = await sharp({ create: { width: 1280, height: 720, channels: 3, background: '#c03020' } }).jpeg().toBuffer();
 const asked = [];
 const resp = (ok, body, json) => ({ ok: () => ok, body: async () => body, json: async () => json });
@@ -28,4 +28,8 @@ assert.equal(await providerStill({ get: async () => resp(false) }, '{"p":"youtub
 // Rightway's black shot (a few light pixels from a spinner) counts as nothing drawn; a real picture does not.
 assert.ok(blankShot({ min: 0, max: 255, mean: 0.56, stdev: 11.85 }));
 assert.ok(!blankShot({ min: 0, max: 255, mean: 96, stdev: 60 }));
+// A music player is photographed from its own address, and only a music player (Little Amps' Spotify list, 2026-12-30).
+assert.equal(playerAddress('/frozen-opt/x/open.spotify.com/embed/playlist/03Tw?si=1', 'frozen-opt'), 'https://open.spotify.com/embed/playlist/03Tw?si=1');
+for (const u of ['/frozen-opt/x/open.spotify.com/user/x', '/frozen-opt/x/player.vimeo.com/video/1', '/embed/playlist/1']) assert.equal(playerAddress(u, 'frozen-opt'), null, u);
+assert.ok(MUSIC_PLAYER.test('https://w.soundcloud.com/player/?url=x') && MUSIC_PLAYER.test('http://localhost:80/frozen-opt/x/open.spotify.com/embed/track/1') && !MUSIC_PLAYER.test('https://a.example/?u=https://open.spotify.com/embed/1'));
 console.log('embed still: ok');

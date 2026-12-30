@@ -234,7 +234,10 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
     for (let i = 0; i < acts.length && out.menus < MAX_MENUS && !late(); i++) {
       const d = acts[i]; if (d.k !== 'c' || ((d.add || []).length && ruleOff('menuDrawn'))) continue;
       await page.evaluate((ids) => { const L = window.__pvLv; for (const id of ids) { const c = document.querySelector(`[data-pv-at="${id}"]`); if (c && !L.roots.some((x) => x.c === c)) L.roots.push({ c, par: c.parentElement, next: c.nextElementSibling }); } }, d.add || []);
-      const trig = await page.evaluate((id) => { const e = document.querySelector(`[data-pv-at="${id}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return r.width && r.top >= -5 && r.top < 220 && r.width < innerWidth * 0.5 ? window.__pvLv.ref(e) : null; }, d.t[0]);
+      // (A menu button is near the window's top, or further down where the header itself stands there: Little Amps' phone
+      // header is at the foot of the first screen, and its menu's "Shop" and "About" were dead; 2026-12-30.
+      // PRESERVE_OFF=levelsLowHeader)
+      const trig = await page.evaluate(([id, low]) => { const e = document.querySelector(`[data-pv-at="${id}"]`); if (!e) return null; const r = e.getBoundingClientRect(); return r.width && r.top >= -5 && (r.top < 220 || (low && r.bottom <= innerHeight && !!e.closest('header,[role=banner]') && /menu|burger|\bnav/i.test([e.className, e.id, e.getAttribute('aria-label'), e.getAttribute('aria-controls')].join(' ')))) && r.width < innerWidth * 0.5 ? window.__pvLv.ref(e) : null; }, [d.t[0], !ruleOff('levelsLowHeader')]);
       if (!trig) continue;
       await clear();
       let before = await showing();

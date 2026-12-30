@@ -76,3 +76,12 @@ export function stillHtml(s) {
   const place = s.fill ? `${over};object-fit:cover` : s.pin ? `position:${s.pin.pos};left:${s.pin.l}px;top:${s.pin.t}px;width:${s.w}px;height:${s.h}px;object-fit:cover` : `width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h}`;
   return `<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;${place}${s.refused ? '' : ';cursor:pointer'}" data-preserve-replica="1"${s.refused ? ' data-pv-film=""' : ''}>`;
 }
+
+// A music player's own frame (Spotify, SoundCloud), which the copy keeps as a picture of itself; also where our
+// capture's copy of the frame's page stands under our own address (/frozen-opt/x/<host>/...).
+export const MUSIC_PLAYER = /^(?:https?:\/\/[^/]+\/[\w-]+\/x\/|https?:\/\/)(?:open\.spotify\.com\/embed|w\.soundcloud\.com\/player)/i;
+// The player's own address for such a path in our copy; null for anything else.
+export function playerAddress(path, variant) {
+  const at = `/${variant}/x/`; if (!path.startsWith(at)) return null;
+  const u = `https://${path.slice(at.length)}`; return MUSIC_PLAYER.test(u) ? u : null;
+}
