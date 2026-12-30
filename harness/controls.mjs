@@ -136,6 +136,15 @@ const FIND = (start) => {
       const cls = String(e.getAttribute('class') || ''), sibs = e.parentElement ? [...e.parentElement.children].filter((x) => x !== e && x.tagName === e.tagName && String(x.getAttribute('class') || '').split(/\s+/)[0] === cls.split(/\s+/)[0]) : [];
       if (!sibs.length) continue;
     }
+    // A dot on a card that is pressed as a whole is the card's ornament: a ticket shop marks "3 left" with a dot and the
+    // level with three, 144 of them on one page, each with the hand its card gives it. Pressed, the card opens, and the
+    // copy was held for "pressing a dot does nothing" though its cards open as well (2026-12-30). Nothing of its own
+    // to press (no button, link, role or label), and the outermost box that gives it the hand holds a picture or a
+    // line of words and is no slideshow. PRESERVE_OFF=dotOnCard
+    if (kind === 'dot' && !window.__pvDotOnCard && !says && s.cursor === 'pointer' && !e.matches('button, a, [role], [aria-label], [tabindex], [onclick]')) {
+      let card = e; while (card.parentElement && card.parentElement !== document.body && getComputedStyle(card.parentElement).cursor === 'pointer') card = card.parentElement;
+      if (card !== e && !card.closest('[class*="slide" i], [class*="slick" i], [class*="swiper" i], [class*="carousel" i], [class*="gallery" i]') && (card.querySelector('img, picture, video') || card.textContent.trim().length > 20)) continue;
+    }
     // A slideshow's own pause button stops what moves: there is nothing to see happen after the press, and what the
     // pictures did show on the live page was the slideshow's next step falling into them, 61% of the window, against
     // a copy that happened to rest (Opro Mouthguards' "Pause slideshow", held by this alone, 2026-12-22). Not judged
@@ -278,6 +287,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (ruleOff('pressCheck')) await f.evaluate(() => { window.__pvNoPress = 1; }).catch(() => {});   // PRESERVE_OFF=pressCheck
       if (!otherPlatform() || ruleOff('slidesNotArrows')) await f.evaluate(() => { window.__pvSlideNames = 1; }).catch(() => {});
       if (ruleOff('mapControls')) await f.evaluate(() => { window.__pvMapCtl = 1; }).catch(() => {});   // PRESERVE_OFF=mapControls
+      if (ruleOff('dotOnCard')) await f.evaluate(() => { window.__pvDotOnCard = 1; }).catch(() => {});   // PRESERVE_OFF=dotOnCard
       if (ruleOff('loneDot')) await f.evaluate(() => { window.__pvLoneDot = 1; }).catch(() => {});   // PRESERVE_OFF=loneDot
       if (ruleOff('arrowBothSidesCheck')) await f.evaluate(() => { window.__pvNoArrowBoth = 1; }).catch(() => {});   // PRESERVE_OFF=arrowBothSidesCheck
       if (ruleOff('arrowLinkWords')) await f.evaluate(() => { window.__pvArrowLinkOk = 1; }).catch(() => {});   // PRESERVE_OFF=arrowLinkWords
