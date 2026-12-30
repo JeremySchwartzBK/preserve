@@ -8,7 +8,7 @@ import { deadRows, stuckRows, menuStays } from './menu-levels.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, firstScreenInTurn, probeGalleries, probeMotion, movesByItself, opensInView, probeStuck, probePhoneMenu, probeMenuRow, menuLostLinks, menuMisplaced, menuFootOff, countBrokenImages } from './check.mjs';
+import { check, diffPct, firstScreenInTurn, probeGalleries, probeMotion, screensOf, movesByItself, opensInView, probeStuck, probePhoneMenu, probeMenuRow, menuLostLinks, menuMisplaced, menuFootOff, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
@@ -568,7 +568,15 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         // each used to take its own, up to six more looks, and on long pages (Joby, Zipline: custom-site round 0,
         // 2026-12-21) a look takes minutes, so the check ran past its hour and the copy failed.
         let second = null;
-        const secondLook = () => (second ||= (async () => ({ live: await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds() })), copy: await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds() })) }))());
+        // (Over only the screens where the first look found something to confirm: parts held still, entrances lost, parts
+        // left blank. On a long page each look over the whole of it takes about five minutes, and Joby's check, with its
+        // four or more looks to a layout, ran past its hour every round; custom-built sites, round 13, 2026-12-28.
+        // Not when an entrance was lost: what reads as an entrance depends on how the page was scrolled to it, and a
+        // look over some screens found Betterment's phone entrance one row higher and the copy's own nearby, so a real
+        // finding dropped, however long it waited on the screens it passed over (2026-12-29). Those get the whole page.
+        // PRESERVE_OFF=secondLookScreens)
+        const toConfirm = ruleOff('secondLookScreens') || lostEntrances(liveM.__entrances || {}, copyM.__entrances || {}).length ? null : screensOf([...heldStill(liveM, copyM).map(([k]) => k), ...lostEntrances(liveM.__entrances || {}, copyM.__entrances || {}), ...Object.keys(liveM.__shown || {}).filter((k) => liveM.__shown[k] && copyM.__shown && copyM.__shown[k] === false)]);
+        const secondLook = () => (second ||= (async () => ({ live: await withBrowser((b) => probeMotion(b, url, prof, { focus: pinIds(), screens: toConfirm })), copy: await withBrowser((b) => probeMotion(b, `${base}/${id}/${prof}`, prof, { isCopy: true, focus: pinIds(), screens: toConfirm })) }))());
         let copy2 = {};
         if (frozen.length) {
           const { live: live2, copy } = await secondLook(); copy2 = copy;
