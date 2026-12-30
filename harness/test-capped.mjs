@@ -51,4 +51,13 @@ assert.equal((await run({ '': ['timedOut'] })).error, 'timedOut', 'and the submi
 assert.deepEqual((await run({ b: ['crashed', 'crashed'] })).dropped, ['b'], 'one that crashes twice is left out');
 { const r = await run({ '': ['crashed', 'crashed'], b: ['crashed'] }); assert.equal(r.error, 'crashed'); assert.equal(r.tries, 6, 'and once the submitted page is lost nothing more is tried'); }
 assert.deepEqual((await run({ b: ['crashed'] }, { again: false })).dropped, ['b'], 'rule off: as before');
+// Memory: with 12 GB and checks of 4 GB each, two run side by side and the third waits; with plenty, three; one always runs.
+{
+  const G = 2 ** 30, side = async (each, total, room) => { let now = 0, most = 0, done = 0; await checkPages(['', 'a', 'b', 'c', 'd'], { room, left: () => (total - now * each) * G, lost: () => {}, check: async () => { now++; most = Math.max(most, now); await new Promise((r) => setTimeout(r, 60)); now--; done++; } }); return [most, done]; };
+  const room = { free: 5 * G, settle: 5, every: 5 };
+  assert.deepEqual(await side(4, 12, room), [2, 5], 'two of the heavy ones');
+  assert.deepEqual(await side(2, 12, room), [3, 5], 'three of the light ones');
+  assert.deepEqual(await side(9, 4, room), [1, 5], 'one at a time on a full machine, and all are done');
+  assert.deepEqual(await side(4, 12, null), [3, 5], 'no limit given: as before');
+}
 console.log('capped, again: ok');

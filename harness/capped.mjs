@@ -7,12 +7,13 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 
 // What the machine had left, for a step that crashed: four checks of one job crashed within seconds of starting, with
 // nothing in the error to say why, and two more hung until their time ran out (Bon Vivant Cakes, 2026-12-29).
+const memoryLeft = () => { try { return +/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))[1] * 1024; } catch { return os.freemem(); } };
 function machineLeft() {
   const gb = (n) => (n / 2 ** 30).toFixed(1) + ' GB';
-  let disk = '', mem = os.freemem(), procs = '';
+  let disk = '', procs = '';
   try { const s = fs.statfsSync(os.tmpdir()); disk = `, disk ${gb(s.bavail * s.bsize)}`; } catch {}
-  try { mem = +/MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'))[1] * 1024; procs = `, ${fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x)).length} processes`; } catch {}
-  return `free: memory ${gb(mem)}${disk}${procs}`;
+  try { procs = `, ${fs.readdirSync('/proc').filter((x) => /^\d+$/.test(x)).length} processes`; } catch {}
+  return `free: memory ${gb(memoryLeft())}${disk}${procs}`;
 }
 
 // Resolves with what the command printed; its error output goes straight to ours (the job's log), and its last lines
@@ -48,14 +49,29 @@ export function runCapped(cmd, argv, timeoutMs, { cwd, label, env } = {}) {
 // submitted page first: when the machine runs short, every check started from then on crashes within seconds and the
 // ones under way hang until their time is up, and a whole copy was lost with pages nothing was wrong with
 // (2026-12-29). One that ran out of time is tried again only where another check crashed meanwhile.
-export async function checkPages(pages, { together = 3, check, lost, again = true, main = () => false, log = () => {} }) {
-  const waiting = [...pages], second = []; let crashes = 0, stopped = null;
+// `room`: { free, settle, every } holds a page's check back while others run and less than `free` bytes of memory are
+// left; a check takes a while to reach its size, so each start is given `settle` ms before the next is weighed. One
+// check always runs, however little is left.
+export async function checkPages(pages, { together = 3, check, lost, again = true, main = () => false, log = () => {}, room = null, left = memoryLeft }) {
+  const waiting = [...pages], second = []; let crashes = 0, stopped = null, running = 0, last = 0, turn = Promise.resolve();
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const place = () => (turn = turn.then(async () => {
+    let said = false;
+    while (room && running && waiting.length && !stopped && (Date.now() - last < room.settle || left() < room.free)) {
+      if (!said && Date.now() - last >= room.settle) { said = true; log('next check waits for memory', `${(left() / 2 ** 30).toFixed(1)} GB left, ${running} running`); }
+      await wait(room.every || 5000);
+    }
+    running++; last = Date.now();
+  }));
   const give = (p, e) => { try { lost(p, e); } catch (x) { stopped ||= x; } };
   // Every check that started is waited for, so none is left running behind a job that has already failed.
   await Promise.all(Array.from({ length: Math.min(together, waiting.length) }, async () => {
     while (waiting.length && !stopped) {
+      await place();
+      if (stopped || !waiting.length) { running--; break; }
       const p = waiting.shift();
       try { await check(p); } catch (e) { if (e.crashed) crashes++; if (again && (e.crashed || e.timedOut)) second.push([p, e]); else give(p, e); }
+      running--;
     }
   }));
   for (const [p, e] of second.sort((a, b) => main(b[0]) - main(a[0]))) {

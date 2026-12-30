@@ -68,6 +68,10 @@ const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 60;
 const CAPBUILD_CAP_MIN = +process.env.PRESERVE_CAPBUILD_CAP_MIN || 45;
 // How many pages of one copy are checked at the same time (1 = one after another, as before).
 const CHECK_TOGETHER = Math.max(1, +process.env.PRESERVE_CHECK_TOGETHER || 3);
+// And how much memory has to be free (GB) before another page's check starts beside one that is running: a film page's
+// check took 4 GB on its own (2026-12-30), three of those are more than the runner's 12, and once memory is gone every
+// check crashes or hangs. 0 = never wait.
+const CHECK_ROOM_GB = +(process.env.PRESERVE_CHECK_ROOM_GB ?? 4.5);
 function run(cmd, argv, timeoutMs) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, argv, { cwd: HERE, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -219,7 +223,7 @@ async function finish() {
     return JSON.parse(fs.readFileSync(path.join(p.siteDir, 'verdict.json'), 'utf8'));
   }, p.path); };
   // One that crashed is tried once more on a quiet machine (capped.mjs checkPages). PRESERVE_OFF=checkAgain
-  await checkPages(pages, { together: CHECK_TOGETHER, check: checkOne, again: !ruleOff('checkAgain'), main: (p) => p.path === '', log, lost: (p, e) => { if (p.path === '') throw e; drop(p, e.message); } });
+  await checkPages(pages, { together: CHECK_TOGETHER, check: checkOne, again: !ruleOff('checkAgain'), room: CHECK_ROOM_GB > 0 ? { free: CHECK_ROOM_GB * 2 ** 30, settle: 90e3 } : null, main: (p) => p.path === '', log, lost: (p, e) => { if (p.path === '') throw e; drop(p, e.message); } });
 }
 const writePagesFile = () => { const f = path.join(WORK, `${id}.pages.json`); fs.writeFileSync(f, JSON.stringify(pages.map((p) => ({ path: p.path, source_url: p.url, dir: p.stage })))); return f; };
 // The copy's verdict is its worst page's; findings keep which page they're on once there is more than one. Fonts are
