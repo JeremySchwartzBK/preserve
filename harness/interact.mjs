@@ -963,11 +963,12 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     await page.evaluate(() => {
       document.querySelectorAll('[data-preserve-ic]').forEach((e) => e.removeAttribute('data-preserve-ic')); document.querySelectorAll('[data-preserve-grp]').forEach((e) => e.removeAttribute('data-preserve-grp'));
       document.querySelectorAll('[data-preserve-busy]').forEach((e) => e.removeAttribute('data-preserve-busy'));
+      for (const [e, h] of window.__pvAlerts || []) if (e.isConnected && e.innerHTML !== h) e.innerHTML = h; window.__pvAlerts = null;
       if (window.__pvOpen) { window.open = window.__pvOpen; removeEventListener('click', window.__pvStopNav); removeEventListener('submit', window.__pvStopSub, true); }
     }).catch(() => {});
   }
   async function record() {
-  await page.evaluate((scriptHref) => {
+  await page.evaluate(([scriptHref, formAnswers]) => {
     window.__pvScriptHref = scriptHref;
     window.__pvOpen = window.open; window.open = () => { window.__pvNavs++; return null; };
     window.__pvNavs = 0;
@@ -978,10 +979,14 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // (Not a link whose address is a script, "javascript:void(0)": it goes nowhere. Gensler's phone menu button is one;
     // counted as leaving, it was left out, and the menu it opened stayed over the page and covered every control
     // after it; custom-built sites, round 6, 2026-12-24. PRESERVE_OFF=scriptHrefStays)
+    // A form's own answer to our press ("Invalid e-mail format" under Almada Label's newsletter box) is no part of the
+    // page: a message place in a form that stood empty is empty again once the presses are done (2026-12-30).
+    // Other platforms. PRESERVE_OFF=formAnswers
+    window.__pvAlerts = formAnswers ? [...document.querySelectorAll('[role="alert"],[role="status"],[aria-live]')].filter((e) => !e.textContent.trim() && !e.querySelector('img,svg,video') && (e.closest('form') || e.parentElement?.querySelector('form,input'))).map((e) => [e, e.innerHTML]) : [];
     window.__pvStopNav = (e) => { const a = e.target.closest && e.target.closest('a[href]'); const h = a ? (a.getAttribute('href') || '') : ''; if (a && !/^#/.test(h) && !(window.__pvScriptHref && /^\s*javascript:/i.test(h)) && !e.defaultPrevented) { window.__pvNavs++; e.preventDefault(); } };
     addEventListener('click', window.__pvStopNav);
     window.__pvStopSub = (e) => e.preventDefault(); addEventListener('submit', window.__pvStopSub, true);
-  }, otherPlatform() && !ruleOff('scriptHrefStays'));
+  }, [otherPlatform() && !ruleOff('scriptHrefStays'), otherPlatform() && !ruleOff('formAnswers')]);
   // A film a press opens in a window that was on the page all along: the page's code only adds the provider's player
   // (a frame) to it. Frames are otherwise left out of what a press adds, so the window came back empty in the copy
   // (Hikeep's "play" opens its YouTube film in a pop-up; Little Big Bikes' review films, Shopify, 2026-12-23). A frame

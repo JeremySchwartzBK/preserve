@@ -29,6 +29,14 @@ assert.deepEqual(await page(sheet('info', '<h2>Our hours</h2><p>8:30 to 5</p>' +
 assert.deepEqual(await page(sheet('chat', form)), [], 'a form with no way to close it');
 assert.deepEqual(await page(sheet('find', '<input type="search" placeholder="Search">' + close)), [], 'a search panel');
 assert.deepEqual(await page(sheet('chat', form + close), { sqs: true }), [], 'a Squarespace page is left as it was');
+// A theme's own sign-up window at a low layer (Cober Collective's, 30; 2026-12-30): taken for one when it covers the
+// window, asks for an address and can be closed; a cart, an account window and a Squarespace page are left alone.
+const low = (cls, inner) => `<div id="low" class="${cls}" style="position:fixed;inset:0;z-index:30;background:#fff">${inner}</div>`;
+assert.deepEqual(await page(low('drawer subscription-popup', '<input type="email">' + close)), ['low'], 'a sign-up window at layer 30');
+assert.deepEqual(await page(low('drawer cart-drawer', '<input type="email">' + close)), [], 'a cart');
+assert.deepEqual(await page(low('drawer', '<input type="email"><input type="password">' + close)), [], 'a sign-in window');
+assert.deepEqual(await page(low('drawer subscription-popup', '<input type="email">')), [], 'one that cannot be closed');
+assert.deepEqual(await page(low('drawer subscription-popup', '<input type="email">' + close), { sqs: true }), [], 'Squarespace as before');
 // "You seem to be in another country, go to our other site?" (Premiata, 2026-12-28): the addresses decide, not the words.
 {
   const at = async (bar, { off = false, sqs = false } = {}) => {

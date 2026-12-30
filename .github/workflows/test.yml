@@ -145,6 +145,12 @@ jobs:
       - name: Pictures of a slideshow are drawn together with their slide
         working-directory: harness
         run: node test-image-hints.mjs
+      - name: A slideshow of one slide keeps its row's width at every window size
+        working-directory: harness
+        run: node test-lone-slides.mjs
+      - name: A film's player state follows the film, not the scroll or the window
+        working-directory: harness
+        run: node test-film-states.mjs
       - name: Each copy records what our rules did, and rules can be switched off
         working-directory: harness
         run: node test-rules.mjs

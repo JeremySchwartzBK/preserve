@@ -817,7 +817,12 @@ export function markPromos() {
       // A sheet's layer may be set by the box that holds it rather than by itself (B1 Bank's chat form: "auto" on the
       // pinned box, the highest layer there is on its holder).
       const lift = (x) => { let z = 0; for (let a = x; a && a !== document.body; a = a.parentElement) z = Math.max(z, +getComputedStyle(a).zIndex || 0); return z; };
-      if ((!sealed.has(e) && !(+(inner.has(e) ? getComputedStyle(inner.get(e)) : s).zIndex >= 100) && !(sheet && lift(e) >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e) && !overDrop(e))))) continue;
+      // A theme's own sign-up window sits as low as it likes, there being nothing above it: 30 in the theme Cober
+      // Collective and Koiyu use, whose window opened five seconds in over every live picture taken at another width. One
+      // that takes every tap, asks for an e-mail address, can be closed and does not call itself a cart, a menu or an
+      // account is one at any height. Not on Squarespace. window.__pvNoLowLetter (2026-12-30)
+      const letter = !sqs && !window.__pvNoLowLetter && hits >= 7 && sheet && !!e.querySelector('input[type="email"],input[name*="email" i]') && !e.querySelector('input[type="password"]') && !/cart|menu|nav|search|account|login|filter/i.test(`${e.tagName} ${e.id} ${e.getAttribute('class') || ''}`);
+      if ((!letter && !sealed.has(e) && !(+(inner.has(e) ? getComputedStyle(inner.get(e)) : s).zIndex >= 100) && !(sheet && lift(e) >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e) && !overDrop(e))))) continue;
       const inside = e.querySelectorAll('*').length;
       // A window that tells the browser it is one (a dialog that takes the page over) may be up to half the page's
       // elements: the phone field of Mackage's sign-up window carries a list of every country, 1,263 elements of the
@@ -1047,12 +1052,19 @@ export function markPromos() {
       const unseen = s.visibility === 'hidden' || +s.opacity < 0.1; if (unseen && window.__pvNoAppBtnUnseen) continue;
       const addOn = e.closest('.shopify-app-block,[id^="shopify-block-"]');   // a hint that adds: the platform's own mark on an add-on's block
       if (e.hasAttribute('data-preserve-promo') || e.closest('[data-preserve-promo],[data-preserve-ui]') || (!addOn && (e.closest('header,#header,nav,main,footer') || inMenu(e)))) continue;
-      const r = e.getBoundingClientRect();
+      let r = e.getBoundingClientRect();
+      // A holder that takes no room of its own, its button laid out inside it: as large as what shows in it. And the
+      // field of a chat window still shut is none (Ivankyo's Messenger button, 2026-12-30). window.__pvNoAppBtnHolder
+      const showing = (x) => x.checkVisibility({ visibilityProperty: true, opacityProperty: true }), holder = addOn && !window.__pvNoAppBtnHolder;
+      if (holder && (r.width < 20 || r.height < 20)) {
+        const b = [...e.querySelectorAll('*')].slice(0, 400).filter((x) => showing(x)).map((x) => x.getBoundingClientRect()).filter((q) => q.width >= 20 && q.height >= 20);
+        if (b.length) { const l = Math.min(...b.map((q) => q.left)), t = Math.min(...b.map((q) => q.top)); r = new DOMRect(l, t, Math.max(...b.map((q) => q.right)) - l, Math.max(...b.map((q) => q.bottom)) - t); }
+      }
       if (r.width < 20 || r.height < 20 || r.width > 240 || r.height > 240 || r.width * r.height > innerWidth * innerHeight * 0.05) continue;
       if (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue;
       if (!(r.left < 48 || innerWidth - r.right < 48 || innerHeight - r.bottom < 48) || r.top + r.height / 2 < innerHeight * 0.3) continue;
       if ([...(e.matches('a[href]') ? [e] : []), ...e.querySelectorAll('a[href]')].some((a) => !/^(#|javascript:|$)/i.test(a.getAttribute('href').trim()))) continue;
-      if (e.querySelector('input,textarea,select,video,nav,form') || holdsSiteWays(e)) continue;
+      if ([...e.querySelectorAll('input,textarea,select,video,nav,form')].some((x) => !holder || showing(x)) || holdsSiteWays(e)) continue;
       if (!(e.matches('button,[role="button"]') || e.querySelector('button,[role="button"],svg,img,a') || s.cursor === 'pointer')) continue;
       let top = e; while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
       const ts = getComputedStyle(top);

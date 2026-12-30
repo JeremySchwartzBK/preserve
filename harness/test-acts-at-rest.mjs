@@ -101,5 +101,19 @@ document.getElementById('m').addEventListener('click',function(){q.value=Math.ma
   };
   assert.equal(await bag(), '1 $175.00', 'one bag at its price');
   assert.notEqual(await bag('numbersBack'), '1 $175.00', 'the rule off: more than one, as before');
+  // A form's late answer to our press is not the page's (Almada Label's "Invalid e-mail format", 2026-12-30).
+  const LETTER = `<!doctype html><style>body{margin:0;height:900px}#e:empty{display:none}button{width:120px;height:44px}</style><div id="f"><input name="email"><button type="button" id="go" aria-expanded="false">Sign up</button><p id="e" role="alert"></p><p id="n" role="alert">Weekly.</p></div>
+<script>document.getElementById('go').addEventListener('click',function(){setTimeout(function(){document.getElementById('e').textContent='Invalid e-mail format'},1500)});
+//# sourceURL=https://theme.example/letter.js
+</script>`;
+  const letter = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.desktop.context }); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.setContent(LETTER); await sleep(300);
+    await recordInteractions(page, 'desktop'); delete process.env.PRESERVE_OFF;
+    const at = await page.evaluate(() => document.getElementById('e').textContent + '|' + document.getElementById('n').textContent); await ctx.close(); return at;
+  };
+  assert.equal(await letter(), '|Weekly.', 'no answer is left under the form');
+  assert.equal(await letter('formAnswers'), 'Invalid e-mail format|Weekly.', 'the rule off: it is, as before');
   console.log('acts at rest: ok');
 } finally { await b.close(); }

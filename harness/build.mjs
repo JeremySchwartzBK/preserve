@@ -44,6 +44,48 @@ export const ROWS_AHEAD_SCRIPT = `<script>(function(){function go(){var rows=[].
 function bring(r){[].slice.call(r.querySelectorAll('img[loading="lazy"]')).filter(function(i){return i.getClientRects().length}).slice(0,24).forEach(function(i){i.decoding='sync';i.loading='eager'})}
 if(!window.IntersectionObserver)return;var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){o.unobserve(x.target);bring(x.target)}})},{rootMargin:'400px 0px'});rows.forEach(function(r){o.observe(r)})}
 function soon(){setTimeout(go,300)}if(document.readyState==='complete')soon();else addEventListener('load',soon)})();</script>`;
+// What a film's player says about itself (playing, paused, waiting) is the film's own doing: not where the page is
+// scrolled to, nor how wide the window is, though it changed while we did both. Almada Label's film plays in the copy as on
+// the live page, but its player was put back to "paused" at every scroll, and the site's still photo stayed over it
+// (held-back stores, 2026-12-30). A film that plays by itself says so. Other platforms. PRESERVE_OFF=filmStates
+const FILM_STATE = /(^|[-_])(playing|paused|waiting|seeking|buffering|has-started|ended|user-active|user-inactive)$/;
+export function filmStates($) {
+  let n = 0;
+  $('[data-pv-spy],[data-pv-ws],[class*="-paused"]').each((_, e) => {
+    const el = $(e), film = el.find('video'); if (film.length !== 1 || /\bplyr\b/.test(el.attr('class') || '')) return;
+    const keep = (l) => l.filter((c) => !FILM_STATE.test(c)); let hit = 0;
+    try {
+      const d = JSON.parse(el.attr('data-pv-spy')), v = keep(d.v);
+      if (v.length !== d.v.length) { hit = 1; if (!v.length) el.removeAttr('data-pv-spy'); else el.attr('data-pv-spy', JSON.stringify({ ...d, v, s0: keep(d.s0), b: d.b.map((x) => [x[0], x[1], keep(x[2]), ...x.slice(3)]) })); }
+    } catch { /* no such mark */ }
+    try {
+      const d = JSON.parse(el.attr('data-pv-ws')), out = Object.keys(d).filter((k) => k[0] === '.' && FILM_STATE.test(k.slice(1)));
+      if (out.length) { hit = 1; for (const k of out) delete d[k]; if (Object.keys(d).some((k) => k !== '~')) el.attr('data-pv-ws', JSON.stringify(d)); else el.removeAttr('data-pv-ws'); }
+    } catch { /* no such mark */ }
+    const p = (el.attr('class') || '').split(/\s+/).find((c) => /[a-z]-paused$/.test(c));
+    if (p && film.is('[autoplay]')) { hit = 1; el.removeClass(p).addClass(p.replace(/paused$/, 'playing')); }
+    n += hit;
+  });
+  return n;
+}
+// A slideshow of one slide: its library writes the slide's width and the row's height in pixels and keeps them up as the
+// window changes; our player has nothing to play there and left the recorded ones. Almada Label's big photo ended short of
+// a wider window's edge, and the one for narrow windows, recorded out of sight, had no height at all (held-back stores,
+// 2026-12-30). One slide to a row at every width is as wide as the row, and a row as tall as its slide needs no
+// number. Other platforms. PRESERVE_OFF=swiperOneSlide
+export function loneSlides($) {
+  let n = 0;
+  $('[data-pv-swiper]').each((_, e) => {
+    let c; try { c = JSON.parse($(e).attr('data-pv-swiper')); } catch { return; }
+    if (c.vert || (c.effect && c.effect !== 'slide') || ![c.spv, ...(c.bp ? [c.bp.base?.[0], ...(c.bp.at || []).map((x) => x[1])] : [])].every((x) => x === 1)) return;
+    const wr = $(e).find('.swiper-wrapper').first(), sl = wr.children().not('style,script,template'); if (sl.length !== 1 || !sl.is('.swiper-slide')) return;
+    const put = (x, f) => { const was = x.attr('style') || '', now = was.split(';').map((d) => d.trim()).filter(Boolean).map(f).filter(Boolean).join('; '); if (now !== was) x.attr('style', now); };
+    put(sl, (d) => (/^width\s*:\s*[\d.]+px$/i.test(d) ? 'width: 100%' : d));
+    if (c.autoHeight) put(wr, (d) => (/^height\s*:\s*[\d.]+px$/i.test(d) ? '' : d));
+    n++;
+  });
+  return n;
+}
 // Gallery arrows as they looked when the page opened (capture.mjs recordGalleriesInPage notes it in data-pv-arrow0
 // when our presses left them switched off). Classes our pipeline added are kept. PRESERVE_OFF=arrowsRestLook
 export function arrowsAtOpen($) {
@@ -589,7 +631,10 @@ function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"
 function mineToo(e){var c=e.getAttribute('aria-controls'),t=c&&document.getElementById(c);if(t&&!t.contains(sw)&&!sw.contains(t))return false;var r=e.getBoundingClientRect(),s=sw.getBoundingClientRect();if(!(r.width*r.height)||!(s.width*s.height))return true;return Math.max(0,r.top-s.bottom,s.top-r.bottom)<=Math.max(300,s.height)}
 function near(sel){for(var a=sw.parentElement,k=0;a&&k<4&&a!==document.body;a=a.parentElement,k++){if(a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length>1)return null;var e=[].filter.call(a.querySelectorAll(sel),mineToo)[0];if(e)return e}return null}
 var nb=mine('data-pv-swiper-next')||find('.swiper-button-next')||near('[role="button"][aria-label*="next" i],button[aria-label*="next" i]'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev')||near('[role="button"][aria-label*="prev" i],button[aria-label*="prev" i]');
-function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
+// (A row that plays by itself and stops at its ends greys its arrows there as well: known by an arrow saved greyed.
+// Robags' hero kept a dead, faint "back" arrow on every slide; held-back stores, 2026-12-30.)
+var endsToo=!!cfg.off||[pb,nb].some(function(b){return b&&b.classList.contains('swiper-button-disabled')});
+function ends(){if(loop||(cfg.autoplay&&!endsToo))return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
 // Every arrow the site handed this row moves it, and an arrow shared with another row (data-pv-swiper-next-too, see
 // capture.mjs snapshotDom) moves each of them: such an arrow's press goes on to whatever else listens on it. (It was
 // kept from the page beyond the arrow at first, and with it from the site's own Swiper where the copy keeps the
@@ -2843,12 +2888,16 @@ export const SHADOW_SCRIPT = `<script id="preserve-shadow">(function(){[].forEac
 export const MEASURED_VARS_SCRIPT = `<script id="preserve-measured-vars">(function(){
 var R=document.documentElement,L;try{L=JSON.parse(R.getAttribute('data-pv-mvars'))}catch(e){}L=L||[];var H=[].slice.call(document.querySelectorAll('[data-pv-mh]'));if(!L.length&&!H.length)return;
 function part(id){var e=document.querySelector('[data-pv-mv="'+id+'"]');if(!e||getComputedStyle(e).display==='none')return 0;return e.getBoundingClientRect().height}
-function fit(){L.forEach(function(b){var t=b.o==='b'?document.body:R;if(!t||(window.__pvHeldVars||{})[b.n])return;if(b.t==='s'){t.style.setProperty(b.n,b.v);return}
+// Where our stylesheet names one of these heights (own-css-engine.js measuredNames), it holds the number for the width it
+// was made at; at any other width it is measured here, once the page has settled and not again as the header changes.
+function wide(){var W=+R.getAttribute('data-pv-mw');if(!W)return;L.forEach(function(b){if(b.t!=='e')return;var n='--pvm'+b.n.slice(1);
+if(Math.abs(innerWidth-W)<2)R.style.removeProperty(n);else R.style.setProperty(n,(Math.round(b.ids.reduce(function(s,id){return s+part(id)},0)*100)/100)+'px')})}
+var due=1;function fit(m){if(m!==true)due=1;if(due||document.readyState!=='complete'){wide();due=0}L.forEach(function(b){var t=b.o==='b'?document.body:R;if(!t||(window.__pvHeldVars||{})[b.n])return;if(b.t==='s'){t.style.setProperty(b.n,b.v);return}
 var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')});
 H.forEach(function(e){e.getAttribute('data-pv-mh').split(';').forEach(function(x){var a=x.split(':'),v=innerHeight*a[1]-a[2];if(v>0)e.style.setProperty(a[0],(Math.round(v*100)/100)+'px')})})}
-var t,w0=innerWidth;addEventListener('resize',function(){if(innerWidth===w0)return;w0=innerWidth;clearTimeout(t);t=setTimeout(fit,60)});
-var late=0;function top(){if((window.scrollY||0)>2){late=1;return}late=0;fit()}addEventListener('scroll',function(){if(late&&(window.scrollY||0)<=2)top()},{passive:true});
-if(window.ResizeObserver){var ro=new ResizeObserver(function(){top()});[].forEach.call(document.querySelectorAll('[data-pv-mv]'),function(e){ro.observe(e)})}
+var t,w0=innerWidth;addEventListener('resize',function(){if(innerWidth===w0)return;w0=innerWidth;clearTimeout(t);t=setTimeout(function(){fit()},60)});
+var late=0;function top(m){if(m!==true)due=1;if((window.scrollY||0)>2){late=1;return}late=0;fit(m===true)}addEventListener('scroll',function(){if(late&&(window.scrollY||0)<=2)top(true)},{passive:true});
+if(window.ResizeObserver){var ro=new ResizeObserver(function(){top(true)});[].forEach.call(document.querySelectorAll('[data-pv-mv]'),function(e){ro.observe(e)})}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(top);addEventListener('load',top);fit();
 })();</script>`;
 
@@ -3677,6 +3726,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (!ruleOff('loopInOrder')) loopInOrder($);
       openOnFirst($);
       if (otherPlatform() && !ruleOff('swiperSavedAtStart')) markSavedPlace($);
+      if (otherPlatform() && !ruleOff('swiperOneSlide')) loneSlides($);
       if (ruleOff('swiperFan')) $('[data-pv-swiper]').attr('data-pv-nofan', '');
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(galleryScript());
@@ -3733,6 +3783,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // (Not inside a carousel we replay: its slides' marks are the player's to set. Girlfriend Collective's press
       // quotes are mounted only while in the window, and every slide's place in the row came up as such a mark.)
       $('[data-pv-iv]').each((_, el) => { try { const d = $(el).parent().closest('[data-pv-gal],[data-pv-swiper]').length ? {} : JSON.parse($(el).attr('data-pv-iv')); for (const k in d.a || {}) $(el).attr(k, d.a[k]); for (const c of d.c || []) $(el).addClass(c); for (const c of d.x || []) $(el).removeClass(c); for (const k of d.ax || []) $(el).removeAttr(k); } catch {} $(el).removeAttr('data-pv-iv'); });
+      if (otherPlatform() && !ruleOff('filmStates')) filmStates($);
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
       if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);

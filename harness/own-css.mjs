@@ -516,6 +516,7 @@ async function layoutCss(base, stage, layout, report) {
       for (const [i, deep] of got) { const g = gone.find((x) => x.i === i); adopted.push({ ...g, sub: deep ? g.sub.map(([j, tag]) => ({ j, tag, cls: ($m(els[j]).attr('class') || '').split(/\s+/).filter(Boolean) })) : [] }); }
       if (adopted.length) report.adopted = adopted.length;
     }
+    await page.evaluate((on) => { window.__pvMeasuredKept = on; }, otherPlatform() && !ruleOff('measuredKept'));
     report.collected = await page.evaluate(() => window.__oc.collect());
     // The class names each stand-in carries at the moment its look is read, taken in the same step as the looks. The
     // saved element's names are not the stand-in's: the owner's code moves a name such as "on" from one piece to the
@@ -938,7 +939,7 @@ async function layoutCss(base, stage, layout, report) {
         // numbers ("8.44px * 100 - 106px"): its first part is this window, so it is written as any window's. Other platforms. PRESERVE_OFF=actsWindowTall
         if (otherPlatform() && !ruleOff('actsWindowTall')) {
           const TALL = /^calc\(100dvh - \(?([\d.]+)px\)?\)$/, OWN = /^calc\(\(?(?:([\d.]+)px ?\* ?100|100 ?\* ?([\d.]+)px|([\d.]+)px)\)? - \(?([\d.]+)px\)?\)$/;
-          const lessThan = ([pk, pv]) => (pk !== 'height' ? null : TALL.test(pv) ? +TALL.exec(pv)[1] : ((m) => (m && Math.abs((m[1] ?? m[2] ? 100 * (m[1] ?? m[2]) : +m[3]) - H) <= 1 ? +m[4] : null))(OWN.exec(pv)));
+          const lessThan = ([pk, pv0], pv = String(pv0).replace(/var\(--[\w-]+, ([^()]+)\)/g, '$1')) => (pk !== 'height' ? null : TALL.test(pv) ? +TALL.exec(pv)[1] : ((m) => (m && Math.abs((m[1] ?? m[2] ? 100 * (m[1] ?? m[2]) : +m[3]) - H) <= 1 ? +m[4] : null))(OWN.exec(pv)));
           const cand = Object.keys(dd).flatMap((k) => (dd[k][''] || []).filter((x) => lessThan(x) !== null).map((x) => [k, lessThan(x), !TALL.test(x[1])]));
           const less = cand.length ? await page.evaluate(([i, cand]) => {
             const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} }, out = {};
@@ -1740,6 +1741,7 @@ async function layoutCss(base, stage, layout, report) {
     $('*').contents().add($.root().contents()).filter((_, n) => n.type === 'comment').remove();
     if (Object.keys(actTall).length) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); for (const i in actTall) for (const id in actTall[i]) for (const n in actTall[i][id]) if (d[i]?.ch?.[id]?.s?.[n]) d[i].ch[id].s[n][1] = actTall[i][id][n]; $(el).text(JSON.stringify(d)); });
     if (dropActs.size) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); $(el).text(JSON.stringify(d.filter((_, i) => !dropActs.has(i)))); });
+    if (css.includes('var(--pvm-')) $('html').attr('data-pv-mw', String(PROFILES[layout].context.viewport.width));
     $('head').append(`<style id="pv-css">${css}</style>`);
     let out = $.html();
     // Markup the element walk doesn't reach (template and noscript contents): same renames.

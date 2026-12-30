@@ -24,5 +24,15 @@ assert.equal((await look('own'))[1], -540, 'then by the second, narrower one');
 await p.locator('.own .swiper-button-next').click(); await p.waitForTimeout(200);
 assert.equal((await look('own'))[1], -780, 'and stops when the last slide\'s far edge reaches the row\'s');
 assert.ok(await p.evaluate(() => document.querySelector('.own .swiper-button-next').classList.contains('swiper-button-disabled')), '"next" goes off there');
+// A row that plays by itself and was saved with its "back" arrow greyed (Robags' hero, 2026-12-30): the arrow comes on as
+// the row moves off its first slide. One saved with neither greyed (it goes round) never greys them.
+const plays = (cls, off) => sw(cls, 1, cls).replace('"autoplay":0', '"autoplay":60000').replace('<div class="swiper-button-next">', `<div class="swiper-button-prev${off ? ' swiper-button-disabled' : ''}"></div><div class="swiper-button-next">`);
+await p.setContent(page.replace('<body>', '<body>' + plays('ends', true) + plays('round', false))); await p.waitForTimeout(300);
+const greyed = (c) => p.evaluate((c) => ['prev', 'next'].map((w) => document.querySelector(`.${c} .swiper-button-${w}`).classList.contains('swiper-button-disabled')), c);
+assert.deepEqual([await greyed('ends'), await greyed('round')], [[true, false], [false, false]], 'as saved');
+for (const c of ['ends', 'round']) await p.locator(`.${c} .swiper-button-next`).click(); await p.waitForTimeout(200);
+assert.deepEqual(await greyed('ends'), [false, false], 'off the first slide "back" is on');
+for (let i = 0; i < 3; i++) for (const c of ['ends', 'round']) await p.locator(`.${c} .swiper-button-next`).click(); await p.waitForTimeout(200);
+assert.deepEqual([await greyed('ends'), await greyed('round')], [[false, true], [false, false]], 'at the last slide "next" goes off, but not in the row that goes round');
 await browser.close();
 console.log('swiper-auto: ok');
