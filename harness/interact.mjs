@@ -1886,12 +1886,16 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // noted as it stands open; shut, it is not drawn, and was left out of the saved page: Mackage's phone menu and
     // "Choose options" panel opened with no box, on top of the page (2026-12-27). capture.mjs shadowStills keeps it.
     // PRESERVE_OFF=shadowOpened
-    if (keep && SHOP && c.k === 'c' && !ruleOff('shadowOpened')) await page.evaluate(slottedHelper).then(() => page.evaluate(() => {
+    // Nor one with no piece of 40 px: Shopify's account button as a plain 20 px icon at the top of Dos Foxes' phone
+    // menu lost the 8 px round it, and stood nearer its neighbours (eleven stores have it, 2026-12-30). PRESERVE_OFF=shadowSmall
+    if (keep && SHOP && c.k === 'c' && !ruleOff('shadowOpened')) await page.evaluate(slottedHelper).then(() => page.evaluate((small) => {
       for (const e of document.querySelectorAll('*')) {
         const sr = e.shadowRoot; if (!sr || !sr.querySelector('slot') || getComputedStyle(e).display === 'none') continue;
         if ([...sr.querySelectorAll('*')].some((x) => { const r = x.getBoundingClientRect(); return r.width >= 40 && r.height >= 40 && x.checkVisibility({ visibilityProperty: true, opacityProperty: true }); })) { e.__pvShOpen = sr.innerHTML; e.__pvShByOpen = e.hasAttribute('open'); if (!e.hasAttribute('open')) e.__pvSlotOpen = window.__pvSlotted(e); }
+        // One smaller than that, with no window to keep: only how its content stands (shadowSmall below).
+        else if (small && !e.hasAttribute('open') && e.getBoundingClientRect().width >= 8) e.__pvSlotOpen = window.__pvSlotted(e);
       }
-    })).catch(() => {});
+    }, !ruleOff('shadowSmall'))).catch(() => {});
     const findClose = () => page.evaluate(([i, shop, sticky, menu, px, py, words]) => {
             const CLOSES = /(^|\s)(chiud(i|ere)|ferme(r|z)|schlie(ß|ss)en|cerrar|cierra|fechar|sluit(en)?|luk|lukk|stäng|sulje|zamknij|zavřít|zatvoriť|bezárás|închide|kapat|закрыть|закрити|κλείσιμο|閉じる|닫기|关闭|關閉|إغلاق|סגור|סגירה)(?![a-zà-ÿ])/i;
             const L = window.__pvLast, roots = [...L.fresh, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);

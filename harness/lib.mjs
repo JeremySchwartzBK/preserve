@@ -1594,8 +1594,10 @@ export function slottedHelper() {
       return false;
     };
     if (own(sr) || !shown.length) return null;
+    // The element's own display is often set in there too (:host{display:inline-block}); a page rule still wins over it.
+    const host = getComputedStyle(el).display, self = /^(inline-block|inline-flex|flex|grid|inline-grid|block)$/.test(host) ? `<style>:host{display:${host}}</style>` : '';
     const P = ['display', 'flex-direction', 'align-items', 'justify-content', 'gap', 'padding', 'margin', 'border', 'border-radius', 'background-color', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-transform', 'text-align', 'white-space', 'cursor'];
-    return shown.map((sl) => {
+    return self + shown.map((sl) => {
       const box = sl.parentElement, slot = `<slot${sl.name ? ` name="${sl.name.replace(/[&"<]/g, '')}"` : ''}></slot>`; if (!box) return slot;
       const cs = getComputedStyle(box), r = box.getBoundingClientRect();
       return `<div style="${P.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(';').replace(/"/g, "'")};box-sizing:border-box;min-width:${+r.width.toFixed(2)}px;min-height:${+r.height.toFixed(2)}px">${slot}</div>`;

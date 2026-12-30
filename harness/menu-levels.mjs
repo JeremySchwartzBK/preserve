@@ -155,6 +155,9 @@ export const LEVELS_INIT = () => {
       const arrows = ids.map((k) => { const e = L.els.get(k); return e && e.isConnected && shows(e) && (e.localName === 'li' || e.localName === 'a') ? L.arrow(e) : null; }).filter(Boolean).map((e) => L.ref(e));
       const plain = ids.filter((k) => { const e = L.els.get(k); if (!e || !e.isConnected || !shows(e) || (e.localName === 'li' && L.arrow(e))) return false;
         const n = [text(e), e.getAttribute('aria-label'), e.id, e.getAttribute('class'), e.getAttribute('aria-controls')].join(' ');
+        // (The opener of a country or language picker is a row like another: its list folds out under it. Dos Foxes' "EN" and
+        // "USD $" opened nothing in the copy, 2026-12-30. The choices in the list, which send the form, are not pressed.)
+        if (!window.__pvNoLvPick && e.closest('form[action*="/localization"]')) return e.matches('summary,button[type="button"][aria-controls],button[type="button"][aria-expanded]');
         if (/close|cart|search|\bbag\b|log ?in|account|country|currency|language|locali[sz]|subscribe|sign ?up|wishlist|(?<![a-z])back/i.test(n)) return false;
         // Every row that says it holds more, a bare button, a link to nowhere, or a link whose list item holds a list.
         if (e.matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]') || ((homemade(e) || title(e)) && text(e))) return true;
@@ -192,6 +195,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
   if (ruleOff('levelsFlatButton')) await page.evaluate(() => { window.__pvNoLvFlat = 1; });
   if (ruleOff('levelsTitles')) await page.evaluate(() => { window.__pvNoLvTitles = 1; });
   if (ruleOff('levelsRowLink')) await page.evaluate(() => { window.__pvNoLvLink = 1; });
+  if (ruleOff('levelsPicker')) await page.evaluate(() => { window.__pvNoLvPick = 1; });
   if (ruleOff('levelsSharedBack')) await page.evaluate(() => { window.__pvNoShared = 1; });
   if (ruleOff('levelWords')) await page.evaluate(() => { window.__pvNoLvWords = 1; });
   if (popups) await page.evaluate((sel) => { const st = document.createElement('style'); st.id = 'pv-levels-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}'; document.head.appendChild(st); }, OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']).join(',')).catch(() => {});

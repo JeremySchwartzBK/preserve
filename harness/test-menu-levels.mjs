@@ -185,6 +185,18 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
     assert.equal(await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1).filter((d) => document.querySelector(`[data-pv-at="${d.u.by}"]`)?.innerText === 'Back').length), off ? 0 : 2, off + ' ways back at an address of their own');
     await p.context().close();
   }
+  // The menu's language and currency rows: their openers are rows, the choices, which send the form, are never pressed (Dos Foxes).
+  for (const off of ['', 'levelsPicker']) {
+    const pick = (n, l) => `<form action="/localization" method="post"><button type="button" class="t disclosure__button localization-form__select" aria-expanded="false" aria-controls="l${n}">${n}</button><ul id="l${n}" class="list">${l.map((x) => `<li><a href="#" data-value="${x}" onclick="window.sent=1;location.href='/sent'">${x}</a></li>`).join('')}</ul></form>`;
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}ul{list-style:none;margin:0;padding:0}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}.list{display:none}.list.on{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><a href="/a">Home</a><a href="/b">Coffee</a><a href="/n">News</a><a href="/c">Contact</a>${pick('en', ['English', 'Español'])}${pick('USD', ['Mexico', 'United States'])}</div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');document.querySelectorAll('.t').forEach((b)=>b.onclick=()=>b.setAttribute('aria-expanded',String(b.nextElementSibling.classList.toggle('on'))))</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF; let sent = 0;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://pick.test/**', (r) => { if (/sent/.test(r.request().url())) sent++; return r.fulfill({ contentType: 'text/html', body: src }); }); await p.goto('http://pick.test/');
+    const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; assert.equal(out.kept, off ? 0 : 2, off + JSON.stringify(out)); assert.equal(sent, 0, off + ' no choice is pressed');
+    await p.context().close();
+  }
   // Tabs over a menu's lists, with a heading that says which one is out (Penny Skateboards): one takes the other's place,
   // the first can be gone back to, and the heading starts on the first one's words.
   for (const off of ['', 'levelsTabs', 'levelsTabs,levelsWordsBack']) {

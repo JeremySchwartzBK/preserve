@@ -134,5 +134,27 @@ document.getElementById('b').addEventListener('click',()=>d.hasAttribute('open')
   assert.deepEqual((await less()).slice(0, 2), ['shut', 'in its box'], 'a value written by the press sizes the piece');
   assert.deepEqual((await less('shadowPartsLive')).slice(0, 2), ['shut', 'no box'], 'that rule off: twice as tall');
   assert.deepEqual(await drawer('shadowOpened'), ['shut', 'no box'], 'that rule off: the content opens with no box, as before');
+  // A small sealed icon in a shut menu, Shopify's account button beside a cart (Dos Foxes' phone menu, 2026-12-30):
+  // the room its sealed part leaves round it, and its own display, are kept, so the cart stands where it did.
+  const ICON = `<!doctype html><body style="margin:0;height:1500px;background:#cde"><header><button id="b" aria-expanded="false" aria-controls="n" style="width:60px;height:40px">Menu</button></header><main style="height:900px">Page</main>
+<div id="n" style="display:none;position:fixed;top:60px;left:0;width:400px;height:500px;background:#fff"><ul style="margin:0;padding:0;font-size:0"><li style="display:inline"><acct-icon id="i"><i slot="avatar" style="display:block;width:20px;height:20px;background:#000"></i></acct-icon></li><li style="display:inline"><a id="cart" href="/cart" style="display:inline-block;width:20px;height:20px;background:#c00"></a></li></ul><a href="/a" style="display:block;height:60px;font-size:20px">Shop</a></div><script>
+class F extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<form><input></form>'}}customElements.define('acct-form',F);
+class I extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<style>:host{display:inline-block}button{display:block;padding:0 8px;border:0;background:none}dialog{display:block;visibility:hidden;position:fixed}</style><button><slot name="avatar"></slot></button><dialog><acct-form></acct-form></dialog>'}}customElements.define('acct-icon',I);
+document.getElementById('b').addEventListener('click',()=>{const o=n.style.display==='none';n.style.display=o?'block':'none';b.setAttribute('aria-expanded',String(o))});
+//# sourceURL=https://theme.example/x.js
+</script></body>`;
+  const icon = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off;
+    const ctx = await b.newContext({ viewport: { width: 800, height: 600 } }); await ctx.addInitScript(LISTEN_INIT);
+    await ctx.route('http://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: ICON }));
+    const p = await ctx.newPage(); await p.goto('http://shop.test/'); await p.waitForTimeout(300);
+    await recordInteractions(p, 'desktop'); await shadowStills(p, out, 'desktop', {}); delete process.env.PRESERVE_OFF;
+    const saved = await p.evaluate(() => { document.querySelectorAll('script:not([type])').forEach((x) => x.remove()); return '<!doctype html>' + document.documentElement.outerHTML; });
+    const c = await ctx.newPage(); await c.setContent(saved.replace('</body>', SHADOW_SCRIPT + ACT_SCRIPT + '</body>')); await c.waitForTimeout(200);
+    await c.mouse.click(30, 20); await c.waitForTimeout(300);
+    return c.evaluate(() => { const l = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.top].map(Math.round).join(); }; return [l('#i i'), l('#cart')]; });
+  };
+  assert.deepEqual(await icon(), ['8,60', '36,60'], 'the icon keeps the room round it, the cart its place');
+  assert.notDeepEqual(await icon('shadowSmall'), ['8,60', '36,60'], 'that rule off: they stand closer');
   console.log('capture shadow kept: ok');
 } finally { await b.close(); fs.rmSync(out, { recursive: true, force: true }); }
