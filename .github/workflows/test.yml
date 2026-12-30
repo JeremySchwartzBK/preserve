@@ -145,6 +145,9 @@ jobs:
       - name: Pictures of a slideshow are drawn together with their slide
         working-directory: harness
         run: node test-image-hints.mjs
+      - name: A scroll effect reaches its turning points between two recorded stops
+        working-directory: harness
+        run: node test-scroll-corners.mjs
       - name: Each copy records what our rules did, and rules can be switched off
         working-directory: harness
         run: node test-rules.mjs

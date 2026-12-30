@@ -20,6 +20,7 @@ import { recordCompareDrag } from './compare-drag.mjs';
 import { recordRowDots } from './row-dots.mjs';
 import { recordSwiperCounts } from './swiper-count.mjs';
 import { ruleOff } from './rules.mjs';
+import { scrollCorners } from './scroll-corners.mjs';
 import { boxFilms } from './box-films.mjs';
 import { plays } from './plays.mjs';
 import { drawnAnimations } from './lottie.mjs';
@@ -4158,6 +4159,7 @@ export function markSettingsScroll() {
 }
 
 export async function scrollLinked(page) {
+  await page.evaluate(`window.__pvCorners = ${ruleOff('scrollCorners') ? 'null' : scrollCorners}`).catch(() => {});
   if (ruleOff('trackRuleBox')) await page.evaluate(() => { window.__pvNoRuleBox = 1; }).catch(() => {});
   if (ruleOff('scrollWidthHeight')) await page.evaluate(() => { window.__pvNoScrollBoth = 1; }).catch(() => {});
   if (ruleOff('scrollClipShare')) await page.evaluate(() => { window.__pvNoClipShare = 1; }).catch(() => {});
@@ -4650,7 +4652,7 @@ export async function scrollLinked(page) {
       // record's other halves (the cut-down box, the hidden mark, a written translate) have something to say. Not on
       // Squarespace until a site check. PRESERVE_OFF=scrollFlatDropped
       if (noFlat && pts.length && pts.every((q) => q.slice(1).join('|') === pts[0].slice(1).join('|')) && !(samples.some((s) => s[i][6] !== samples[0][i][6]) && samples.every((s) => s[i][6])) && !e.hasAttribute('data-preserve-slv') && !e.hasAttribute('data-preserve-slt') && !e.hasAttribute('data-preserve-sll')) continue;
-      e.setAttribute('data-pv-scroll', JSON.stringify(pts));
+      e.setAttribute('data-pv-scroll', JSON.stringify(window.__pvCorners ? window.__pvCorners(pts) : pts));
       // What the box is cut down to at each place, where that changes down the page (read above); the stand-in cuts
       // it the same way in between. And the two marks from the reading: hidden where see-through, and the move that
       // was written as "translate", now part of the transform the stand-in writes.
