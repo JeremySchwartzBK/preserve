@@ -119,5 +119,26 @@ lay();addEventListener('resize',lay);</script></body>`;
   assert.equal(w1.icon, '40px', 'a picture with a width of its own keeps it');
   const w0 = await wall('wsFullMeasured');
   assert.ok(w0.imgs.some((v) => /px$/.test(v)), 'with the rule off some stay in pixels, as before: ' + JSON.stringify(w0.imgs));
+
+  // A photo a loader fits to its box in pixels. At 1440 it matches the box across, which says nothing of where it is
+  // held; at 1024 it is wider than the box and held at its left edge (#left) or its middle (#mid). The saved mark takes
+  // the cut from there. PRESERVE_OFF=fitSeen
+  const FIT = `<!doctype html><body><style>body{margin:0}.b{position:relative;overflow:hidden;height:700px;width:100%}</style>
+<div class="b"><img id="left"></div><div class="b"><img id="mid"></div><script>
+function fit(){var w=document.documentElement.clientWidth,s=Math.max(w/1440,.8);['left','mid'].forEach(function(id){var e=document.getElementById(id),iw=1440*s;
+e.style.cssText='position:relative;left:'+(id==='mid'?(w-iw)/2:0)+'px;top:0px;width:'+iw+'px;height:'+960*s+'px'})}
+fit();addEventListener('resize',fit);</script></body>`;
+  const { snapshotDom } = await import('./capture.mjs');
+  const cut = async (off) => {
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await pg.route('https://fit.test/**', (r) => r.fulfill({ contentType: 'text/html', body: FIT }));
+    await pg.goto('https://fit.test/'); await sleep(200);
+    await widthSizes(pg, 'desktop');
+    if (off) await pg.evaluate(() => { window.__pvNoFitSeen = 1; });
+    await pg.evaluate(snapshotDom);
+    const out = await pg.evaluate(() => ['left', 'mid'].map((id) => document.getElementById(id).getAttribute('data-pv-fit'))); await pg.close(); return out;
+  };
+  assert.deepEqual(await cut(), ['cover 0% 0%', 'cover 50% 0%'], 'cut where the narrower window showed it');
+  assert.deepEqual(await cut(true), ['cover 50% 0%', 'cover 50% 0%'], 'with the rule off both are taken as centred');
 } finally { await browser.close(); }
 console.log('width sizes: ok');

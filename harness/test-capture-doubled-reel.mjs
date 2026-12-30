@@ -56,6 +56,26 @@ await page.click('[data-pv-gal-next]'); await page.waitForTimeout(120);
 const coming = await page.evaluate(() => [...document.querySelectorAll('.pic')].findIndex((e) => { const x = e.getBoundingClientRect().left; return x >= 397 && x < 600; }));
 assert.equal(coming, 0, 'mid-move the slide coming to the middle is the first copy, not its twin: ' + coming);
 await page.waitForTimeout(900); assert.equal(await mid(), 0, 'press 4 rests on slide 0');
+
+// A row of thirty that plays by itself, watched for five turns only: it does not end where the watch did.
+// PRESERVE_OFF=timerGoesOn
+const long = `<!doctype html><body style="margin:0"><div class="gallery-reel" style="position:relative;width:1000px;height:300px;overflow:hidden"><div class="line" style="position:relative;width:1000px;height:300px">
+${Array.from({ length: 30 }, (_, j) => `<figure class="pic" style="position:absolute;left:0;top:0;margin:0;width:200px;height:300px"><img src="${pic(cols[j % 4])}" style="display:block;width:100%;height:100%"></figure>`).join('')}
+</div></div><script>
+var figs = [].slice.call(document.querySelectorAll('.pic')), N = 30, cur = 0;
+function place(p) { figs.forEach(function (f, j) { var d = ((j - p) % N + N) % N, x = d <= 6 ? d * 200 : -9999; f.style.transform = 'matrix(1, 0, 0, 1, ' + x + ', 0)'; }); }
+place(0); setInterval(function () { var t0 = performance.now(), from = cur; cur = (cur + 1) % N;
+  (function step(t) { var k = Math.max(0, Math.min(1, (t - t0) / 250)); place(from + k); if (k < 1) requestAnimationFrame(step); else place(cur); })(t0); }, 1500);
+</script></body>`;
+const row = async (off) => {
+  if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+  const p = await browser.newPage({ viewport: { width: 1200, height: 700 } }); await p.setContent(long);
+  const o = await recordGalleries(p, { watchMs: 4000, maxSteps: 6, maxMs: 30000 }), r = o.find((x) => x.kind === 'gallery-reel');
+  delete process.env.PRESERVE_OFF; await p.close(); return r;
+};
+const on = await row(); assert.ok(on?.strip && on.how === 'timer' && on.steps < 30, 'a self-playing strip, part of it watched: ' + JSON.stringify(on));
+assert.equal(on.strip.endless, true, 'it goes on');
+assert.equal((await row('timerGoesOn')).strip.endless, false, 'with the rule off it ends where the watch did');
 await browser.close();
 console.log('capture doubled reel: ok');
 process.exit(0);

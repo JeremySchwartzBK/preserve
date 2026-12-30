@@ -1010,8 +1010,10 @@ export function snapshotDom() {
     const holds = Math.abs(p.clientWidth - pw) < 1 && Math.abs(p.clientHeight - ph) < 1;
     st.display = d;
     if (!holds) continue;
-    const at = (o, box, size) => (Math.abs(box - size) < 1.5 ? 50 : Math.max(0, Math.min(100, Math.round(o / (box - size) * 1000) / 10)));
-    img.setAttribute('data-pv-fit', `${fit} ${at(l, pw, w)}% ${at(t, ph, h)}%`);
+    // (A side that matches the box here is cut where the other window widths showed it cut, if they agree: widthSizes.)
+    const seen = (k) => { const L = (!window.__pvNoFitSeen && img.__pvFitAt?.[k]) || []; return L.length && Math.max(...L) - Math.min(...L) <= 3 ? L[0] : 50; };
+    const at = (o, box, size, k) => (Math.abs(box - size) < 1.5 ? seen(k) : Math.max(0, Math.min(100, Math.round(o / (box - size) * 1000) / 10)));
+    img.setAttribute('data-pv-fit', `${fit} ${at(l, pw, w, 'x')}% ${at(t, ph, h, 'y')}%`);
     if (ps.position === 'static') p.setAttribute('data-pv-fitbox', '');
   }
   // The same for a box the loader fitted (a video's frame inside its grid cell, dreamsake): placed and sized in pixels
@@ -1416,6 +1418,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
+  if (ruleOff('timerGoesOn')) await page.evaluate(() => { window.__pvNoGoesOn = 1; }).catch(() => {});
   return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest, markFirst, boxArrows, markTurns, turnEntrances, picksMarked]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -2412,7 +2415,11 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const round = per < cur.length && per * by < N ? per * by : 0;
         if (per < cur.length) cur = cur.slice(0, per);
         if (!by || cur.some((c, k) => k && ((c - cur[k - 1]) % N + N) % N !== by)) return null;
-        const prev = (c0 + N - 1) % N, inf = per < states.length || res.stop === 'back to the first slide' || (!far(X[0][prev]) && X[0][prev] < x0) || cur.some((c, k) => k && c < cur[k - 1]);
+        // (A row that moves by its own timer and was still going when our watch ran out had slides left to show: it does not
+        // end where we stopped looking. Eleven of a row's 35 slides were seen, the copy took the eleventh for the last, and
+        // the row stood still there for good, whichever way it was swiped, 2026-12-30.)
+        const goesOn = !window.__pvNoGoesOn && res.how === 'timer' && !res.stop && cur.length * by < N;
+        const prev = (c0 + N - 1) % N, inf = goesOn || per < states.length || res.stop === 'back to the first slide' || (!far(X[0][prev]) && X[0][prev] < x0) || cur.some((c, k) => k && c < cur[k - 1]);
         // A size written on the slide (reels: each picture's width for the strip's height) follows the strip's height.
         const ph = par.getBoundingClientRect().height || 1;
         const sized = sl.map((i) => { const e = els[i], w = parseFloat(e.style.width), h = parseFloat(e.style.height); return /px/.test(e.style.width) && /px/.test(e.style.height) && w > 0 && h > 0 ? [Math.round(w / h * 1e4) / 1e4, Math.round(h / ph * 1e3) / 1e3] : null; });
@@ -7081,6 +7088,15 @@ const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns, autoFade]) => {
   const first = !window.__pvWsSeen; window.__pvWsSeen = 1;
   for (const e of document.body.getElementsByTagName('*')) {
     const svg = e instanceof SVGElement;
+    // Where a photo fitted in pixels is cut, seen at the widths where it is larger or smaller than its box: at the width
+    // we save it may match the box exactly on one side, and that says nothing of where the site holds it. A hero photo
+    // the live page holds at its left edge was centred in the copy, and sat 0 px off at our width and a sixth off in a
+    // window 1024 wide (an insurance office, 2026-12-30). Read when the picture is marked (data-pv-fit).
+    if (e.tagName === 'IMG' && e.parentElement && /px$/.test(e.style.width) && /px$/.test(e.style.height) && (e.style.left || e.style.top)) {
+      const q = e.parentElement, F = (e.__pvFitAt ||= {});
+      for (const [k, o, box, size] of [['x', parseFloat(e.style.left) || 0, q.clientWidth, parseFloat(e.style.width)], ['y', parseFloat(e.style.top) || 0, q.clientHeight, parseFloat(e.style.height)]])
+        if (box > 8 && Math.abs(box - size) > 20) (F[k] ||= []).push(Math.max(0, Math.min(100, Math.round(o / (box - size) * 1000) / 10)));
+    }
     // Class names the site's script gives a part for the room it has (a film player marked "medium" from a certain
     // width up, with a bigger play button): each name that comes or goes on a part that was there from the start is
     // read like a written value, '1' with the name and '' without, under the name with a dot before it.
@@ -8543,6 +8559,7 @@ export async function capture(url, outDir, opts = {}) {
     if (ruleOff('selectShown')) await page.evaluate(() => { window.__pvNoSelects = 1; }).catch(() => {}); else await page.evaluate(noteSelects).catch(() => {});
     // …and every half second from here on: one that loops is running only until our own steps hold the page still.
     if (!ruleOff('scriptRunAnims')) await page.evaluate(`(${noteScriptRun})(); if (!window.__pvRunIv) window.__pvRunIv = setInterval(${noteScriptRun}, 500);`).catch(() => {});
+    if (ruleOff('fitSeen')) await page.evaluate(() => { window.__pvNoFitSeen = 1; }).catch(() => {});   // PRESERVE_OFF=fitSeen: a photo's cut on a side that matches its box is taken as centred
     if (ruleOff('promoHides')) await page.evaluate(() => { window.__pvNoPromoHides = 1; }).catch(() => {});
     if (ruleOff('chatWindow')) await page.evaluate(() => { window.__pvNoChatWin = 1; }).catch(() => {});
     if (ruleOff('chatBubble')) await page.evaluate(() => { window.__pvNoChat = 1; }).catch(() => {});   // PRESERVE_OFF=chatBubble: the copy keeps a chat bubble
