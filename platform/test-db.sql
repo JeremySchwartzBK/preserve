@@ -821,4 +821,28 @@ update copy set live_version = 1, status = 'ready' where id = 'add00001';
 set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000a1');
 select t.fails($$select add_copy_pages('add00001', array['https://add-site.com/last'])$$, 'accepted');
 reset role;
+-- "Your new pages are ready" (schema-pages-later.sql): one per pages job, after the ready email, off until switched on.
+insert into copy (id, studio_id, source_url, status, ready_emailed_at) values ('add00201', (select s from adds), 'https://pages-mail.com/', 'review', now() - interval '1 hour');
+insert into copy_page (copy_id, page_id, path, source_url, title) values ('add00201', 'pm01', 'about', 'https://pages-mail.com/about', 'About us'), ('add00201', 'pm02', 'work', 'https://pages-mail.com/work', null);
+insert into copy_job (copy_id, attempt, url, kind, state, finished_at, verdict, pages_left_out) values ('add00201', 0, 'https://pages-mail.com/', 'pages', 'ready', now(), '{"added":[{"path":"about"},{"path":"work"}]}', '{shop}');
+select t.is((select count(*)::int from pages_email_outbox() where copy_id = 'add00201'), 0, 'pages email: off until switched on');
+update email_settings set pages_emails_from = now() - interval '1 day';
+select t.is((select array_to_string(made, ',') || ' / ' || array_to_string(dropped, ',') || ' ' || kind from pages_email_outbox() where copy_id = 'add00201'), 'About us,work / shop ready', 'pages email: made and dropped pages');
+update copy set ready_emailed_at = null where id = 'add00201';
+select t.is((select count(*)::int from pages_email_outbox() where copy_id = 'add00201'), 0, 'pages email: never before the ready email');
+update copy set ready_emailed_at = now() - interval '1 hour' where id = 'add00201';
+update copy_page set waiting = true where copy_id = 'add00201' and page_id = 'pm02';
+select t.is(copy_pages_waiting('add00201'), 1, 'pages still being made');
+select mark_pages_emailed((select id from copy_job where copy_id = 'add00201' and kind = 'pages'));
+select t.is((select count(*)::int from pages_email_outbox() where copy_id = 'add00201'), 0, 'pages email: once per job');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000a1');
+select t.fails($$select * from pages_email_outbox()$$, 'permission denied');
+reset role;
+-- Homepage first (schema-pages-later.sql): off until switched on, then only for Preserves started after.
+select t.is(home_first('add00201'), false, 'homepage first: off');
+update pages_settings set home_first_from = now() - interval '1 minute';
+update copy set created_at = now() - interval '1 hour' where id = 'add00201';
+select t.is(home_first('add00201'), false, 'homepage first: not for Preserves started before');
+update copy set created_at = now() where id = 'add00201';
+select t.is(home_first('add00201'), true, 'homepage first: on');
 \echo database rules: all checks pass
