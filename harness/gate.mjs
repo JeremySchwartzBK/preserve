@@ -3,7 +3,8 @@
 //   ship-with-note  only known limitations that known-limitations.md marks "Ship with note" (the note names them)
 //   fail            any failed visual/content check, any "Fail" limitation, or anything we can't account for
 // There is no "close enough" score: every threshold below guards one specific kind of breakage.
-import { deadRows } from './menu-levels.mjs';
+import { probeFoldRows, foldRowFaults } from './fold-rows.mjs';
+import { deadRows, stuckRows, menuStays } from './menu-levels.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -112,7 +113,10 @@ const BEHAVIOR_TEXT = {
   'dropdown-broken': 'a header menu that opens on the live page doesn\u2019t open',
   'menu-misplaced': 'a header menu opens in another place than on the live page',
   'menu-height-off': 'the opened phone menu ends at another height than on the live page',
+  'row-dead': 'a fold-out row of the phone page opens on the live page, and nothing here',
+  'row-stays-open': 'a fold-out row of the phone page shuts on a second tap on the live page, and stays open here',
   'menu-row-dead': 'a row of the opened phone menu opens more on the live page, and nothing here',
+  'menu-stays-open': 'the close button of the opened phone menu shuts it on the live page, and does nothing here',
   'top-bar-missing': 'the header shows as the live page opens, and not here',
   'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
   'top-bar-stays': 'a bar stays at the top of the window as the page scrolls down here, and goes away on the live page',
@@ -162,7 +166,7 @@ export async function liveSelfDiff(url, siteDir, lap = () => {}, addTime = null)
       try {
         lap(null); await settle(page); lap(`live ${prof}: open and settle`);
         await page.screenshot({ path: path.join(siteDir, `live2-${prof}.png`) });
-        await fullPageShot(page, { path: path.join(siteDir, `live2-full-${prof}.png`) });
+        await fullPageShot(page, { path: path.join(siteDir, `live2-full-${prof}.png`), still: true });
         if (loadPins().length) await shootPins(page, prof, siteDir, 'live');
         out[prof] = { firstScreen: await diffPct(path.join(siteDir, `ref-${prof}.png`), path.join(siteDir, `live2-${prof}.png`)), fullPage: await diffPct(path.join(siteDir, `ref-full-${prof}.png`), path.join(siteDir, `live2-full-${prof}.png`)) };
         // Pictures the live page itself cannot show (an address the owner's site no longer has a file for): the copy
@@ -182,7 +186,7 @@ export async function liveSelfDiff(url, siteDir, lap = () => {}, addTime = null)
         try {
           await settle(sp);
           await sp.screenshot({ path: path.join(siteDir, `live-sub-${prof}.png`) });
-          await fullPageShot(sp, { path: path.join(siteDir, `live-sub-full-${prof}.png`) });
+          await fullPageShot(sp, { path: path.join(siteDir, `live-sub-full-${prof}.png`), still: true });
           out[prof].substitutes = Object.keys(swaps).length;
           // Fonts alone change a modest share of the page (12% of Not Work Related's phone first screen). Far more means
           // the page itself changed between the two visits (a late pop-up, a slideshow on another slide): the copy is then
@@ -501,11 +505,30 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         const side = (u, rows) => withBrowser((b) => Promise.all(rows.map((r) => (typeof r === 'number' ? probeMenuRow(b, u, r) : probeMenuRow(b, u, r.name, r.inner?.name ?? false))))).catch(() => []);
         const live = await side(url, [0, 1]), want = live.filter((r) => r.state === 'pressed' && r.opened >= 2);
         if (want.length) {
-          const copy = await side(`${base}/${id}/mobile`, want); let dead = deadRows(live, copy);
+          const copy = await side(`${base}/${id}/mobile`, want); let dead = deadRows(live, copy), stuck = stuckRows(live, copy);
           if (dead.length) { const l2 = want.filter((r) => dead.some((d) => d === r.name || d.startsWith(r.name + ' \u203a '))); dead = deadRows(l2, await side(`${base}/${id}/mobile`, l2)); }
-          info.menuRows = { live, copy, dead };
+          if (stuck.length) { const l3 = want.filter((r) => stuck.includes(r.name)); stuck = stuckRows(l3, await side(`${base}/${id}/mobile`, l3)); }
+          info.menuRows = { live, copy, dead, stuck };
           if (dead.length) fail('menu-row-dead', L(`in the opened menu, \u201c${dead[0]}\u201d opens more on the live page and nothing here`));
+          if (stuck.length) fail('row-stays-open', L(`in the opened menu, \u201c${stuck[0]}\u201d opens, and a second tap shuts it on the live page, not here`));
         } else info.menuRows = { live };
+      }
+      // …and shuts by what shuts it there, on a screen with no Escape key. Seen twice before it holds. PRESERVE_OFF=menuShutsThere
+      if (prof === 'mobile' && otherPlatform() && !ruleOff('menuShutsThere') && info.phoneMenu?.copy !== 'fail') {
+        const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'shut'), probeMenuRow(b, `${base}/${id}/mobile`, 'shut')])).catch(() => []); return { live, copy, stays: menuStays(live, copy) }; };
+        let m = await look(); if (m.stays) m = await look();
+        info.menuShut = m; if (m.stays) fail('menu-stays-open', L('the opened menu\u2019s own close button shuts it on the live page, not here'));
+      }
+      // The page's fold-out rows, tapped twice on both pages (fold-rows.mjs): what opens and shuts there does so here. A
+      // fault is looked at a second time before it holds. PRESERVE_OFF=foldRowsCheck
+      if (prof === 'mobile' && otherPlatform() && !ruleOff('foldRowsCheck')) {
+        const side = (u) => withBrowser((b) => probeFoldRows(b, u)).catch(() => []);
+        const look = async () => { const [live, copy] = await Promise.all([side(url), side(`${base}/${id}/mobile`)]); return { live, copy, ...foldRowFaults(live, copy) }; };
+        let f = await look();
+        if (f.dead.length || f.stays.length) { const g = await look(); f = { ...g, dead: g.dead.filter((n) => f.dead.includes(n)), stays: g.stays.filter((n) => f.stays.includes(n)) }; }
+        info.foldRows = f;
+        if (f.dead.length) fail('row-dead', L(`\u201c${f.dead[0]}\u201d opens on the live page and does nothing here`));
+        if (f.stays.length) fail('row-stays-open', L(`\u201c${f.stays[0]}\u201d opens, and a second tap shuts it on the live page, not here`));
       }
       if (c.dropdown === 'fail') fail('dropdown-broken', L('folder dropdown does not open'));
       if (c.replicaNotice === 'fail') fail('replica-notice-missing', L('a link navigated away instead of showing the preview notice'));

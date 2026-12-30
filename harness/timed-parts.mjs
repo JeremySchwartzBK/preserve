@@ -20,6 +20,7 @@
 // which alt text it has at each stop.
 
 import { ruleOff } from './rules.mjs';
+import { otherPlatform } from './lib.mjs';
 
 // Inside these a player of ours, or the part's own kind, already moves things on a timer.
 export const TP_SKIP = 'svg, video, iframe, canvas, .swiper, .swiper-container, .w-slider, .slick-slider, .splide, .flickity-enabled, .glide, .keen-slider, .owl-carousel, [data-pv-gal], [data-pv-swiper], [data-pv-scr], [data-pv-cycle], [data-pv-tick], [data-pv-lottie], [data-pv-htrack], [aria-roledescription="carousel"]';
@@ -31,8 +32,8 @@ export function timedPartsArm(skip) {
   tp.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class', 'src', 'alt'], childList: true, characterData: true });
 }
 
-export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs = 40000, several = !ruleOff('timedRounds'), long = !ruleOff('timedLongRounds'), tabPlaces = !ruleOff('timedTabPlaces'), fills = !ruleOff('timedFills') } = {}) {
-  return page.evaluate(async ([quietMs, maxMs, SKIP, several, moreMs, long, tabPlaces, fills]) => {
+export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs = 40000, several = !ruleOff('timedRounds'), long = !ruleOff('timedLongRounds'), tabPlaces = !ruleOff('timedTabPlaces'), fills = !ruleOff('timedFills'), ownTimes = otherPlatform() && !ruleOff('timedOwnTimes') } = {}) {
+  return page.evaluate(async ([quietMs, maxMs, SKIP, several, moreMs, long, tabPlaces, fills, ownTimes]) => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const tp = window.__pvTP;
     // Nothing changed twice since the page opened: no round to find.
@@ -110,7 +111,10 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
       for (let b = 0; b < bursts.length; b++) { const g = sig(b, L); if (!Q.length ? g !== g0 : Q[Q.length - 1][0] !== g) Q.push([g, b]); } return Q; };
     // When a burst began: for one place's parts, when the first of them changed in it (two clocks' changes can fall
     // into one burst).
-    const when = (b, G) => { if (!G) return bursts[b][0]; let t = Infinity; for (const e of G) { const p = P.get(e); if (p) for (const x of p.ev) if (x[0] === b && x[5] < t) t = x[5]; } return t === Infinity ? bursts[b][0] : t; };
+    // (The page's round is timed by its parts too, not by the burst: a clock elsewhere that ticked just before a stop
+    // began the burst, the page's round came out 200 ms off the 3 s its parts take, and one round was read as four;
+    // on a busy machine, 2026-12-29. Other platforms. PRESERVE_OFF=timedOwnTimes)
+    const when = (b, G) => { if (!G && ownTimes) G = parts().map((x) => x[0]); if (!G) return bursts[b][0]; let t = Infinity; for (const e of G) { const p = P.get(e); if (p) for (const x of p.ev) if (x[0] === b && x[5] < t) t = x[5]; } return t === Infinity ? bursts[b][0] : t; };
     // Once round and two stops more, each the same as a round before (as classCycles reads the root).
     const round = (G) => { const Q = stops(G), S = Q.map((x) => x[0]); if (S.length < 4) return null;
       // (Up to sixteen stops: a line of six phrases that each leave in two steps, "is-out" and then off, is a round of
@@ -129,8 +133,8 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
       let lca = L[0].parentElement; while (lca && !L.every((e) => lca.contains(e))) lca = lca.parentElement; if (!lca) return [];
       const M = new Map(); for (const e of L) { let k = e; while (k.parentElement && k.parentElement !== lca) k = k.parentElement; if (k.parentElement !== lca) return []; if (!M.has(k)) M.set(k, new Set()); M.get(k).add(e); }
       return M.size >= 2 && M.size <= 6 ? [...M.values()] : []; };
-    const span = (h) => bursts[h[2][h[1] + h[0]]][0] - bursts[h[2][h[1]]][0];
-    const fits = (H, R) => R.every((r) => { const q = span(H) / Math.max(1, span(r)); return q > 0.9 && Math.abs(q - Math.round(q)) < 0.06 * Math.max(1, Math.round(q)); });
+    const span = (h, G) => (ownTimes ? when(h[2][h[1] + h[0]], G) - when(h[2][h[1]], G) : bursts[h[2][h[1] + h[0]]][0] - bursts[h[2][h[1]]][0]);
+    const fits = (H, R, Gs) => R.every((r, i) => { const q = span(H) / Math.max(1, span(r, Gs[i])); return q > 0.9 && Math.abs(q - Math.round(q)) < 0.06 * Math.max(1, Math.round(q)); });
     let t0 = performance.now(), hit = null, multi = null, more = 0, place = 0;
     const watch = async () => {
     while (performance.now() - t0 < maxMs + more && bursts.length < 120 && !over) {
@@ -145,7 +149,7 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
       // Every place has its round. They are one round where the page's is a whole number of each of theirs (a place
       // may go round twice while another goes once); otherwise what looked like the page's round was two clocks
       // falling together for a moment.
-      if (R.every(Boolean)) { if (H && fits(H, R)) hit = H; else multi = G.map((g, i) => [g, R[i]]); break; }
+      if (R.every(Boolean)) { if (H && fits(H, R, G)) hit = H; else multi = G.map((g, i) => [g, R[i]]); break; }
       // One place has its round and another is still on its way round: a while longer for that one.
       if (R.some(Boolean)) more = moreMs;
     }
@@ -169,7 +173,7 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
     if (place) scrollTo({ top: y0, behavior: 'instant' });
     if (over) return { found: 0, why: 'too many parts change' };
     if (!hit && !multi) { const H = round(), some = groups().map((g) => [g, round(g)]).filter((x) => x[1]);
-      if (H && (!some.length || fits(H, some.map((x) => x[1])))) hit = H; else if (some.length) multi = some; else hit = H; }
+      if (H && (!some.length || fits(H, some.map((x) => x[1]), some.map((x) => x[0])))) hit = H; else if (some.length) multi = some; else hit = H; }
     if (!hit && !multi) return { found: 0, why: bursts.length ? 'no round in ' + bursts.length + ' changes' : 'no change at rest' };
     // One round's parts marked: its number on each part (g) where it is not the first.
     const mark = (hit, G, gi) => {
@@ -245,7 +249,7 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
     const head = done[0], rest = done.slice(1).map((r) => ({ n: r.n, dt: r.dt, cur: r.cur }));
     document.documentElement.setAttribute('data-pv-tparts', JSON.stringify({ n: head.n, dt: head.dt, cur: head.cur, ...(rest.length ? { more: rest } : {}) }));
     return { ...(place ? { place: 'tabs' } : {}), found: done.length, stops: head.n, dt: head.dt, parts: done.reduce((t, r) => t + r.parts, 0), words: done.reduce((t, r) => t + r.words, 0), pictures: done.reduce((t, r) => t + r.pictures, 0), ...(done.some((r) => r.fills) ? { fills: done.reduce((t, r) => t + (r.fills || 0), 0) } : {}), cur: head.cur, ...(why ? { left: why } : {}), ...(rest.length ? { rounds: done.map((r) => ({ stops: r.n, dt: r.dt, parts: r.parts })) } : {}) };
-  }, [quietMs, maxMs, TP_SKIP, several, moreMs, long, tabPlaces, fills]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [quietMs, maxMs, TP_SKIP, several, moreMs, long, tabPlaces, fills, ownTimes]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Where the parts of a recorded round show in the copy, in page coordinates: the live page is at whichever stop it has

@@ -16,8 +16,8 @@ const page0 = (off) => `<!doctype html><html><body style="margin:0;height:1500px
 <script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(acts)}</script>${off ? '<script>window.__pvNoShutBox=1</script>' : ''}${ACT_SCRIPT}</body></html>`;
 const browser = await launch();
 try {
-  const run = async (off) => {
-    const p = await browser.newPage({ viewport: { width: 800, height: 600 } }); await p.setContent(page0(off)); await p.waitForTimeout(300);
+  const run = async (off, change = (h) => h) => {
+    const p = await browser.newPage({ viewport: { width: 800, height: 600 } }); await p.setContent(change(page0(off))); await p.waitForTimeout(300);
     const open = () => p.evaluate(() => getComputedStyle(document.getElementById('w')).opacity === '1');
     const out = [await open()];
     await p.mouse.click(80, 40); await p.waitForTimeout(400); out.push(await open());
@@ -27,6 +27,10 @@ try {
   };
   assert.deepEqual(await run(false), [false, true, true, false], 'the press opens the window, a press on its content leaves it open, the box named as its close control closes it');
   assert.deepEqual(await run(true), [false, true, true, true], 'with the rule off the box does nothing, as before');
+  // Named in one word, "closeMenu" (Rawls' phone menu, 2026-12-30).
+  const one = (h) => h.replace('class="close_modal"', 'class="closeMenu scheme-2"').replace('class="close_modal--icon"', 'class="drawn"');
+  assert.deepEqual(await run(false, one), [false, true, true, false], 'a box named in one word closes it too');
+  assert.deepEqual(await run(false, (h) => one(h).replace('<script type', '<script>window.__pvNoShutOneWord=1</script><script type')), [false, true, true, true], 'and does nothing with that rule off');
   console.log('ok: a plain box the site named as a window\'s close control closes it in the copy');
 } finally { await browser.close(); }
 process.exit(0);

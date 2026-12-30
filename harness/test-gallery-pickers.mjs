@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
 import { recordGalleries } from './capture.mjs';
-import { GALLERY_SCRIPT } from './build.mjs';
+import { GALLERY_SCRIPT, galleryScript } from './build.mjs';
 
 const N = 3;
 const SITE = `<script id="site">
@@ -61,6 +61,22 @@ for (const off of ['', 'pickersInFrame,plainPickers']) {
   const p = await b.newPage({ viewport: { width: 1100, height: 700 } }); await p.setContent(framed); await p.waitForTimeout(300);
   const r = await recordGalleries(p, { watchMs: 1500, maxSteps: 8, maxMs: 20000 }); delete process.env.PRESERVE_OFF; await p.close();
   assert.deepEqual(r.find((x) => x.pick)?.pick, off ? undefined : [0, 1, 2], off + JSON.stringify(r));
+}
+// Our stylesheet's shared names stay with their dot where the site has a mark of its own: the current dot is the long one
+// all the way round (Sharge, Shopify 2026-12-30).
+{
+  const DOTS = [0, 1, 2].map((k) => `<button class="dot ${k === 1 ? 'z82' : 'z85'} u${k}" data-pv-gal-pick="7:${k}" data-pv-gi="${k}" aria-current="${!k}"></button>`).join('');
+  const css = '.dot{height:8px;padding:0;border:0}.z85{width:32px}.z82{width:80px}.u1[aria-current="false"]{width:32px}.u0[aria-current="true"],.u2[aria-current="true"]{width:80px}';
+  const cfg = JSON.stringify({ id: 7, pick: [0, 1, 2], steps: [0, 1, 2].map((i) => [0, 1, 2].map((k) => [`dot`, '', `aria-current=${i === k}`])) }).replace(/"/g, '&quot;');
+  for (const off of ['', 'sharedNamesStay']) {
+    if (off) process.env.PRESERVE_OFF = off;
+    const p = await b.newPage({ viewport: { width: 1100, height: 700 } }), wrong = []; p.on('pageerror', (e) => wrong.push(e.message));
+    await p.setContent(`<style>${css}</style><div data-pv-gal="${cfg}" style="height:300px">${DOTS}</div>${galleryScript()}`); await p.waitForTimeout(300);
+    const seen = []; for (const k of [1, 2, 0]) { await p.click(`.dot >> nth=${k}`); await p.waitForTimeout(250); seen.push(await p.evaluate(() => [...document.querySelectorAll('.dot')].map((e) => (e.getAttribute('aria-current') === 'true' ? '*' : '') + e.offsetWidth).join(' '))); }
+    delete process.env.PRESERVE_OFF; await p.close(); assert.deepEqual(wrong, []);
+    const right = ['32 *80 32', '32 32 *80', '*80 32 32'];
+    if (off) assert.notDeepEqual(seen, right, 'with the rule off the lengths swap'); else assert.deepEqual(seen, right, 'the current dot is the long one');
+  }
 }
 await b.close();
 console.log('gallery pickers: ok');

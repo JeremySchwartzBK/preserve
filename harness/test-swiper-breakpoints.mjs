@@ -18,6 +18,10 @@ try {
   await live.evaluate(snapshotDom);
   const cfg = JSON.parse(await live.evaluate(() => document.querySelector('.swiper').getAttribute('data-pv-swiper')));
   assert.deepEqual(cfg.bp, { base: [2, 10], at: [[750, 4, '-'], [1200, 5, 20]] }, 'the widths the site set up are noted');
+  // The space written as text is the number Swiper takes it for (Mini Mad Things' cards, 2026-12-29).
+  const asText = (on) => live.evaluate(`(() => { window.__pvSwGapText = ${on}; const e = document.querySelector('.swiper'); e.removeAttribute('data-pv-swiper'); e.swiper = { params: { effect: 'slide', speed: 0, slidesPerView: 3.5, spaceBetween: '20', breakpoints: { 768: { slidesPerView: 3.5, spaceBetween: '20px' } } }, originalParams: { slidesPerView: 1, spaceBetween: '8' } }; (${snapshotDom})(); const c = JSON.parse(e.getAttribute('data-pv-swiper')); return [c.gap, c.bp]; })()`);
+  assert.deepEqual(await asText(1), [20, { base: [1, 8], at: [[768, 3.5, 20]] }], 'a space written as text');
+  assert.deepEqual(await asText(0), [null, { base: [1, 0], at: [[768, 3.5, '-']] }], 'without the rule it was lost');
   await live.close();
   // What the copy does with them.
   const page = await browser.newPage({ viewport: { width: 1300, height: 600 } });

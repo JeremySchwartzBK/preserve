@@ -8,8 +8,7 @@ const { launch } = await import('./lib.mjs');
 const { recordGalleries } = await import('./capture.mjs');
 const { GALLERY_SCRIPT } = await import('./build.mjs');
 
-const N = 3;
-const SITE = `<script id="site">
+const site = (N) => `<script id="site">
 var i = 0, sl = [].slice.call(document.querySelectorAll('.slide')), dots = [].slice.call(document.querySelectorAll('.slideDot'));
 function show(k) { i = (k + ${N}) % ${N}; sl.forEach(function (e, j) { if (j === i) e.setAttribute('data-seen', ''); e.className = 'slide' + (j === i ? ' sqs-active-slide' : '') + (e.hasAttribute('data-seen') ? ' seen' : ''); e.style.opacity = j === i ? '1' : '0'; }); }
 document.querySelector('[data-next]').onclick = function () { show(i + 1); };
@@ -17,13 +16,15 @@ document.querySelector('[data-previous]').onclick = function () { show(i - 1); }
 dots.forEach(function (d, k) { d.onclick = function () { show(k); }; });
 setInterval(function () { dots.forEach(function (d, k) { d.classList.toggle('active-slide', k === i); }); }, 50);
 </script>`;
-const html = `<!doctype html><body style="margin:0"><div id="block-hero" class="sqs-block" style="position:relative;width:900px">
+const N = 3, SITE = site(N);
+const doc = (N) => `<!doctype html><body style="margin:0"><div id="block-hero" class="sqs-block" style="position:relative;width:900px">
 <div class="sqs-gallery-container" style="position:relative;width:900px;height:400px">
 ${Array.from({ length: N }, (_, j) => `<div class="slide${j ? '' : ' sqs-active-slide'}" style="position:absolute;inset:0;opacity:${j ? 0 : 1};background:hsl(${j * 90},50%,60%)"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="10" height="10">Slide ${j + 1}</div>`).join('')}
 <button data-previous style="position:absolute;left:0;bottom:0">Prev</button><button data-next style="position:absolute;right:0;bottom:0">Next</button>
 </div>
 <div class="customSlideButtons">${Array.from({ length: N }, (_, j) => `<button class="slideDot${j ? '' : ' active-slide'}" data-slideindex="${j}" aria-label="Slide ${j + 1}" style="width:20px;height:20px">·</button>`).join('')}</div>
-</div><style>.slideDot.active-slide{background:gold}</style>${SITE}</body>`;
+</div><style>.slideDot.active-slide{background:gold}</style>${site(N)}</body>`;
+const html = doc(N);
 
 const b = await launch();
 const page = await b.newPage({ viewport: { width: 1100, height: 700 } });
@@ -54,8 +55,11 @@ assert.ok(!o2.some((r) => r.pick), 'rule off: as before');
 // current: the round is the last lap by that mark, and each dot is read by it (rule pickByMark; the same store on a busy
 // machine, 2026-12-28).
 {
+  const lapping = (SITE, html) => {
   const site2 = SITE.replace('setInterval(', "var laps = 0, show0 = show; show = function (k) { show0(k); laps++; sl[i].setAttribute('class', sl[i].className + ' lap-' + laps); dots.forEach(function (d, j) { d.setAttribute('aria-current', j === i ? 'true' : 'false'); }); };\nsetInterval(");
   const html2 = html.replace(SITE, site2).replace('Next</button>\n</div>\n', 'Next</button>\n').replace('</div>\n</div><style>', '</div>\n</div></div><style>').replace('<div class="customSlideButtons">', '<div class="customSlideButtons" style="position:absolute;left:200px;bottom:0;z-index:9">').replace(/class="slideDot( active-slide)?"/g, (m, a) => m + ` aria-current="${a ? 'true' : 'false'}"`);
+  return html2; };
+  const html2 = lapping(SITE, html);
   for (const off of ['', 'pickByMark']) {
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const p = await b.newPage({ viewport: { width: 1100, height: 700 } }); await p.setContent(html2); await p.waitForTimeout(300);
@@ -67,6 +71,10 @@ assert.ok(!o2.some((r) => r.pick), 'rule off: as before');
     await p.close();
   }
   delete process.env.PRESERVE_OFF;
+  // A long round stopped by the count before its second lap was over: eight slides, fourteen states.
+  const p = await b.newPage({ viewport: { width: 1100, height: 700 } }); await p.setContent(lapping(site(8), doc(8))); await p.waitForTimeout(300);
+  const r = (await recordGalleries(p, { watchMs: 1500, maxSteps: 14, maxMs: 60000 })).find((x) => x.steps);
+  assert.deepEqual([r.stop, r.join, r.pick], ['round by its own mark', 6, [8, 9, 10, 11, 12, 13, 6, 7]], JSON.stringify(r));
 }
 await b.close();
 console.log('gallery pickers, one per slide of the round: ok');

@@ -16,6 +16,7 @@
 //   --no-own-css  (or PRESERVE_OWN_CSS=0) keep Squarespace's stylesheets instead of our own (own-css.mjs). Our own is
 //              the default for new copies since Jeremy's go-ahead 2026-10-19; turning it off is the rollback.
 // Exit code: 0 copy ready (pass or ship-with-note), 2 ready but the check found problems (needs-review), 1 couldn't copy.
+import { onceMoreIfStuck } from './page-watch.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -171,7 +172,7 @@ async function checkUrl(p) {
 // files for a static host.
 async function pageTask(p) {
   // Stopped at its limit, it says how far the capture had got, so a site that never finishes says where it sat.
-  await step('capture-and-build', () => run('node', ['capbuild.mjs', path.basename(p.siteDir), p.url, WORK], CAPBUILD_CAP_MIN * 60e3)
+  await step('capture-and-build', () => onceMoreIfStuck(() => run('node', ['capbuild.mjs', path.basename(p.siteDir), p.url, WORK], CAPBUILD_CAP_MIN * 60e3), (e) => { job.captureAgain = String(e.message).slice(0, 300); log('capture-again', job.captureAgain); })
     .catch((e) => { if (/timed out/.test(e.message)) e.message += ` (${captureProgress(p.siteDir)})`; throw e; }));
   fs.rmSync(p.stage, { recursive: true, force: true });
   p.exportReport = await step('export', async () => { const o = await run('node', ['export-static.mjs', p.siteDir, path.basename(p.stage), path.dirname(p.stage)], 15 * 60e3); const r = JSON.parse(o.slice(o.indexOf('{'))); fs.writeFileSync(path.join(p.siteDir, 'export-report.json'), JSON.stringify(r, null, 1)); return r; });

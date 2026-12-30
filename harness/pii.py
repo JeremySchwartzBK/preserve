@@ -19,7 +19,7 @@ PHONE = re.compile(r'(?<![\w/#.=-])(\+?1[\s.\-]?)?\(?([2-9]\d{2})\)?([\s.\- ]{0
 NATIONAL_PHONE = re.compile(r'(?<![\w/#.=:,+-])\(?0\d{1,4}\)?(?:[\s.\- ]\d{2,8}){1,4}(?![\w-]|[.,]\d)')
 # A number the page itself calls one ("Cellulare: 379 2271525", "Mob. 612 34 56 78"), whatever its country's way of writing
 # it: 7 to 12 digits right after the word. An Italian store's mobile number stayed beside its replaced landline (2026-12-28).
-NAMED_PHONE = re.compile(r'((?<![A-Za-z])(?:tel(?:e(?:fono|fon|foon|phone))?|t[ée]l(?:[ée]phone)?|phone|call(?: us)?(?: on| at)?|cell(?:ulare|phone)?|cel(?:ular)?|mob(?:ile?)?|m[óo]vil|portable|handy|gsm|fax|whats ?app)\s*(?:no\.?|number)?\s*[.:]?\s*)(\(?\d[\d()]*(?:[\s.\-/]{1,2}\(?\d[\d()]*){0,5})(?![\w-]|[.,]\d)', re.I)
+NAMED_PHONE = re.compile(r'((?<![A-Za-z])(?:tel(?:e(?:fono|fon|foon|phone))?|t[ée]l(?:[ée]phone)?|phone|call(?: us)?(?: on| at)?|cell(?:ulare|phone)?|cel(?:ular)?|mob(?:ile?)?|m[óo]vil|portable|handy|gsm|fax|whats ?app|viber)\s*(?:no\.?|number)?\s*[.:]?\s*)(\(?\d[\d()]*(?:[\s.\-/]{1,2}\(?\d[\d()]*){0,5})(?![\w-]|[.,]\d)', re.I)
 INTL_PHONE = re.compile(r'(?<![\w/#.=-])\+(?!1\b)(\d{1,3})((?:[\s.\- ]?\(?\d{1,5}\)?){2,6})(?![\w-])')
 SUFFIX = r'(?:St|Street|Ave|Av|Avenue|Rd|Road|Blvd|Boulevard|Dr|Drive|Ln|Lane|Way|Pl|Place|Ct|Court|Ter|Terrace|Cir|Circle|Pkwy|Parkway|Hwy|Highway|Sq|Square|Plaza|Broadway|Bowery|Row|Trail|Pike|Alley|Loop|Yard|Mews|Close|Gardens|Crescent|Grove|Walk|Rise|Wharf|Quay|Parade|Gate)'
 STREET = re.compile(r'\b\d{1,6}[A-Za-z]?(?:-\d{1,5})?\s+(?:[NSEW]\.?\s+|North\s+|South\s+|East\s+|West\s+)?(?:(?:[A-Z0-9][\w\'.-]*\s+){1,4}' + SUFFIX + r'|Broadway|Bowery)\b\.?(?:\s*(?:,\s*)?(?:#|Apt\.?|Suite|Ste\.?|Unit|Fl\.?|Floor|Rm\.?|Room)\s*[\w-]+)?(?:\s+(?:N|S|E|W|NE|NW|SE|SW)\b\.?)?')

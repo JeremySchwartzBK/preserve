@@ -29,8 +29,30 @@ assert.equal(openedFilms($2), 1, 'a frame that is itself what the press adds');
 assert.deepEqual(JSON.parse($2('#in > div').attr('data-pv-embed')), { p: 'youtube', id: 'k76cbAPwj8k' });
 assert.equal($2('#in > div').attr('data-pv-at'), '7');
 
+// A theme that hides every empty box (div:empty{display:none}, Shopify's Dawn; Hikeep, 2026-12-29): the player's box is
+// empty until the player starts, and must show all the same. Other platforms only.
+const emptyHidden = (off) => {
+  process.env.PRESERVE_PLATFORM = 'shopify'; if (off) process.env.PRESERVE_OFF = 'filmBoxShown';
+  const d = cheerio.load(`<!doctype html><head><style>div:empty{display:none}</style></head><body><button data-pv-at="0">Play video</button>
+<div id="pop" style="display:none"><div id="in" style="width:320px;height:180px"><iframe data-pv-at="7" src="https://www.youtube.com/embed/k76cbAPwj8k?autoplay=1"></iframe></div></div>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['0'], ch: {}, add: ['7'] }])}</script></body>`);
+  openedFilms(d); delete process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_OFF; return d;
+};
+const $3 = emptyHidden(false), $4 = emptyHidden(true);
+assert.equal($3('#in > div').attr('data-pv-hide'), 'block', 'the script that opens the window shows the box as a box');
+
 const b = await launch();
 try {
+  for (const [d, want] of [[$3, 1], [$4, 0]]) {
+    const p = await b.newPage();
+    await p.route('**/www.youtube-nocookie.com/**', (r) => r.fulfill({ contentType: 'text/html', body: 'film' }));
+    await p.route('http://copy.test/', (r) => r.fulfill({ contentType: 'text/html', body: d.html().replace('</body>', EMBED_SCRIPT + '</body>') }));
+    await p.goto('http://copy.test/');
+    await p.evaluate(() => { document.getElementById('pop').style.display = 'block'; });
+    await p.waitForTimeout(700);
+    assert.equal(await p.evaluate(() => document.querySelectorAll('#in iframe[data-pv-runtime]').length), want, want ? 'the player starts although the page hides empty boxes' : 'without the rule it does not');
+    await p.close();
+  }
   const page = await b.newPage();
   await page.route('**/player.vimeo.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<body style="background:#123">film</body>' }));
   await page.route('**/example.com/**', (r) => r.fulfill({ contentType: 'text/html', body: 'x' }));

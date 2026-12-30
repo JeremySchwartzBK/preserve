@@ -73,6 +73,19 @@ P.forEach(function(p,i){p.addEventListener('mouseenter',function(){on(i)});p.add
     const at = await page.evaluate(() => [...document.querySelectorAll('#r div')].findIndex((e) => e.hasAttribute('aria-current'))); await ctx.close(); return at;
   };
   assert.equal(await passed(true), 0, 'the first is open'); assert.ok(await passed(false) > 0, 'not noted: another is, as before');
+  // …also for a site that remembers which one it opened last: pointing at the second must shut the first, not the one
+  // that earlier step opened (Sharge, 2026-12-29).
+  const REMEMBERS = PANELS.replace(/function on\(k\)\{.*?\}\)\}/, "var cur=P[0];function on(k){if(P[k]===cur)return;cur.removeAttribute('aria-current');cur=P[k];cur.setAttribute('aria-current','true')}").replace("p.addEventListener('mouseleave',function(){on(-1)})", '');
+  const remembers = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.desktop.context }); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.setContent(REMEMBERS); await sleep(300); await page.evaluate(noteCurrent);
+    await page.mouse.move(300, 200, { steps: 3 }); await page.mouse.move(300, 300, { steps: 3 }); await page.mouse.move(700, 600); await sleep(200);
+    await recordInteractions(page, 'desktop'); delete process.env.PRESERVE_OFF;
+    await page.mouse.move(300, 185, { steps: 1 }); await sleep(100);
+    const open = await page.evaluate(() => document.querySelectorAll('#r [aria-current]').length); await ctx.close(); return open;
+  };
+  assert.equal(await remembers(), 1, 'one panel open'); assert.equal(await remembers('currentPointed,pointedRows'), 2, 'the rule off: two, as before');
   // A quantity goes back to one, and the price the store writes from it with it (United Boxing, 2026-12-27).
   const BAG = `<!doctype html><style>body{margin:0;height:900px}button{width:44px;height:44px;margin:40px 0}</style><button type="button" id="m">-</button><input id="q" type="number" name="quantity" value="1"><button type="button" id="p">+</button><p>Add to cart <b id="price">$175.00</b></p>
 <script>var q=document.getElementById('q'),w=function(){document.getElementById('price').textContent='$'+(175*q.value).toFixed(2)};q.addEventListener('change',w);
