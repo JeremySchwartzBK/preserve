@@ -58,6 +58,12 @@ assert.ok(await page.evaluate(() => document.querySelector('nav').offsetHeight >
 await page.evaluate(() => { location.hash = ''; }); await page.waitForTimeout(100); assert.equal(await shown(), 'i1,i2,i3,i4,i5');
 await browser.close();
 
+// Run again over pages already done (pages added to a Preserve later): the views stay as they are.
+{ const before = fs.readFileSync(path.join(pages[1].dir, 'mobile.html'), 'utf8');
+  const again = await pageViews(pages, { fetchHtml: async (u) => live(u) });
+  assert.equal(again.made, 0, 'links already opening a view are left alone');
+  assert.equal(fs.readFileSync(path.join(pages[1].dir, 'mobile.html'), 'utf8'), before, 'the page is unchanged'); }
+
 // Switched off, and with one page, nothing is made.
 process.env.PRESERVE_OFF = 'pageViews'; assert.equal((await pageViews(pages, { fetchHtml: async (u) => live(u) })).made, 0); delete process.env.PRESERVE_OFF;
 assert.equal((await pageViews([pages[1]], { fetchHtml: async (u) => live(u) })).tried, 0);

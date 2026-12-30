@@ -30,6 +30,7 @@ import { createHash } from 'node:crypto';
 import { MOVE_FAMILY, codeOf } from '../harness/fix-menu.mjs';
 import { knownFrom } from '../harness/fix-known.mjs';
 import { oneItemPerIssue, carryAnswers, sameKind } from './finding-items.mjs';
+import { assemblePages } from './add-pages.mjs';
 
 // Our findings and the person's pins come back each round; a fix tried on one in an earlier round is never tried on it
 // again (fix-menu.mjs). A finding is the same issue as an earlier one on the same part when its kind is the same, or of
@@ -185,7 +186,9 @@ async function main() {
   const IDLE_EXIT = +process.env.RUNNER_IDLE_EXIT || 0;
   let lastBusy = Date.now();
 
-  const jobLogFile = (work, j) => path.join(work, `${j.copy_id}.a${j.attempt}.log`);
+  // A pages job (attempt 0, schema-add-pages.sql) is named by its id: a Preserve can have several.
+  const logName = (j) => (j.attempt === 0 ? `pages-${String(j.id).slice(0, 8)}` : `a${j.attempt}`);
+  const jobLogFile = (work, j) => path.join(work, `${j.copy_id}.${logName(j)}.log`);
   // logs/<copy>/a<attempt>-t<try>.log: what the job printed (the last 2 MB if it ran long), then its steps and result.
   async function saveJobLog(j, work, job, code) {
     const MAX = 2 * 1024 * 1024;
@@ -197,10 +200,37 @@ async function main() {
       text = (size > MAX ? `[first ${size - MAX} bytes left out]\n` : '') + buf.toString('utf8');
     } catch {}
     const tail = { copy: j.copy_id, job: j.id, attempt: j.attempt, try: j.tries, url: j.url, worker: WORKER, pipeline: PIPELINE, exit: code, state: job.state, minutes: job.minutes ?? null, steps: job.steps || [], result: job.verdict?.result ?? null, reasons: (job.verdict?.reasons || []).map((r) => ({ code: r.code, detail: r.detail })) };
-    const key = `logs/${j.copy_id}/a${j.attempt}-t${j.tries}.log`;
+    const key = `logs/${j.copy_id}/${logName(j)}-t${j.tries}.log`;
     await store.put(key, `${text}\n--- job ---\n${JSON.stringify(tail, null, 1)}\n`, 'text/plain; charset=utf-8');
     return key;
   }
+
+  // What the check found, as pins on the pages it found them on (done: [{path, dir}]); shown: the reasons the person
+  // sees, each saying its page (r.page, '' or none for the entry page). Used for a new copy, a refinement and added pages.
+  function findingPinsOf(shown, done) {
+    const htmlOf = Object.fromEntries(done.map((pg) => [pg.path, Object.fromEntries(['desktop', 'mobile'].map((l) => { try { return [l, fs.readFileSync(path.join(pg.dir, `${l}.html`), 'utf8')]; } catch { return [l, '']; } }))]));
+    const pageOf = (r) => (r.page && htmlOf[r.page] ? r.page : '');
+    let findingPins = shown.flatMap((r) => (r.spots || []).map((p) => { const pageHtml = htmlOf[pageOf(r)]; const noun = nounOf(pageHtml[p.layout] || pageHtml.desktop, p.blockId); return { ...p, page: pageOf(r), code: r.code, noun, text: p.vet?.say || spotMessage(r.code, noun), ...(p.vet?.say ? { say: p.vet.say } : {}) }; }));
+    // Everything about how one slideshow moves is one issue with one marker, placed on the part of it that shows
+    // (Jeremy, 2026-11-23). Other kinds of finding on it (sizes, images) stay their own.
+    { const groups = new Map(), rest = [];
+      for (const p of findingPins) { const k = p.comp?.key && MOVES[p.code] ? p.page + '|' + p.layout + '|' + p.comp.key : null; if (!k) { rest.push(p); continue; } if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
+      for (const list of groups.values()) {
+        const codes = [...new Set(list.map((p) => p.code))], at = list.find((p) => p.comp.at)?.comp.at || list[0];
+        rest.push({ ...list[0], blockId: at.blockId, x: at.x, y: at.y, pageY: at.pageY ?? list[0].pageY, code: codes[0], codes, noun: 'slideshow', text: groupMessage(codes) });
+      }
+      findingPins = rest.sort((a, b) => (a.layout || '').localeCompare(b.layout || '') || (a.pageY ?? 0) - (b.pageY ?? 0)); }
+    // One issue is one item on both layouts (finding-items.mjs).
+    // (on each page separately: the same block id on two pages is two parts).
+    findingPins = done.flatMap((pg) => oneItemPerIssue(findingPins.filter((p) => p.page === pg.path)));
+    // What the check couldn't place on the page is answered like any other suspected issue (Jeremy, 2026-11-21: all
+    // issues under Suspected issues): a pin with no block and no layout, which the app lists in both views, unlettered.
+    for (const r of shown) if (!r.spots?.length) findingPins.push({ page: pageOf(r), blockId: null, layout: null, code: r.code, text: pageMessage(r.code) });
+    return findingPins;
+  }
+
+  // A finished page's title, from its desktop.html.
+  const titleOf = (d) => (/<title[^>]*>([^<]*)<\/title>/i.exec(fs.readFileSync(path.join(d, 'desktop.html'), 'utf8'))?.[1] || '').trim().replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/\s*·\s*(Preview copy|Preserved version)$/i, '').split(/\s+[|–—-]\s+/)[0].replace(/\s*®\s*$/, '').slice(0, 120) || null;
 
   async function runJob(j) {
     log('job', j.copy_id, 'attempt', j.attempt, j.url);
@@ -253,7 +283,7 @@ async function main() {
     // captured again by a refinement (schema-inner-pages.sql), so it is gone from the next version.
     const pagesFile = path.join(work, `${j.copy_id}.inner-pages.json`);
     fs.rmSync(pagesFile, { force: true });
-    const inner = await sql(`select page_id, path, source_url from copy_page where copy_id = ${lit(j.copy_id)} and path <> '' and left_out_at is null order by sort, created_at`);
+    const inner = await sql(`select page_id, path, source_url from copy_page where copy_id = ${lit(j.copy_id)} and path <> '' and left_out_at is null and not waiting order by sort, created_at`);
     if (inner.length) fs.writeFileSync(pagesFile, JSON.stringify(inner.map((p) => ({ path: p.path, url: p.source_url }))));
     const jobFile = path.join(work, j.copy_id, 'job.json');
     fs.rmSync(jobFile, { force: true });
@@ -332,7 +362,6 @@ async function main() {
     const done = (job.pages?.length ? job.pages : [{ path: '', dir }]).filter((p) => idOf[p.path] && p.dir && fs.existsSync(path.join(p.dir, 'desktop.html'))).map((p) => ({ page_id: idOf[p.path], path: p.path, dir: p.dir }));
     if (!done.some((p) => p.path === '')) done.unshift({ page_id: j.page_id, path: '', dir });
     const up = await uploadPages(store, { id: j.copy_id, version: next, pages: done });
-    const titleOf = (d) => (/<title[^>]*>([^<]*)<\/title>/i.exec(fs.readFileSync(path.join(d, 'desktop.html'), 'utf8'))?.[1] || '').trim().replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/\s*·\s*(Preview copy|Preserved version)$/i, '').split(/\s+[|–—-]\s+/)[0].replace(/\s*®\s*$/, '').slice(0, 120) || null;
     const title = titleOf(dir);
     // What the person can't see or judge in review (other window sizes, our own leftovers) stays in the verdict for our
     // triage and is left out here (Jeremy, 2026-11-20).
@@ -346,24 +375,7 @@ async function main() {
     // They replace the previous version's findings.
     // Lettered top to bottom within each layout (the app lists one layout at a time).
     // A finding on an inner page says which (r.page, make-copy.mjs mergeVerdicts) and goes on that page.
-    const htmlOf = Object.fromEntries(done.map((pg) => [pg.path, Object.fromEntries(['desktop', 'mobile'].map((l) => { try { return [l, fs.readFileSync(path.join(pg.dir, `${l}.html`), 'utf8')]; } catch { return [l, '']; } }))]));
-    const pageOf = (r) => (r.page && htmlOf[r.page] ? r.page : '');
-    let findingPins = shown.flatMap((r) => (r.spots || []).map((p) => { const pageHtml = htmlOf[pageOf(r)]; const noun = nounOf(pageHtml[p.layout] || pageHtml.desktop, p.blockId); return { ...p, page: pageOf(r), code: r.code, noun, text: p.vet?.say || spotMessage(r.code, noun), ...(p.vet?.say ? { say: p.vet.say } : {}) }; }));
-    // Everything about how one slideshow moves is one issue with one marker, placed on the part of it that shows
-    // (Jeremy, 2026-11-23). Other kinds of finding on it (sizes, images) stay their own.
-    { const groups = new Map(), rest = [];
-      for (const p of findingPins) { const k = p.comp?.key && MOVES[p.code] ? p.page + '|' + p.layout + '|' + p.comp.key : null; if (!k) { rest.push(p); continue; } if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); }
-      for (const list of groups.values()) {
-        const codes = [...new Set(list.map((p) => p.code))], at = list.find((p) => p.comp.at)?.comp.at || list[0];
-        rest.push({ ...list[0], blockId: at.blockId, x: at.x, y: at.y, pageY: at.pageY ?? list[0].pageY, code: codes[0], codes, noun: 'slideshow', text: groupMessage(codes) });
-      }
-      findingPins = rest.sort((a, b) => (a.layout || '').localeCompare(b.layout || '') || (a.pageY ?? 0) - (b.pageY ?? 0)); }
-    // One issue is one item on both layouts (finding-items.mjs).
-    // (on each page separately: the same block id on two pages is two parts).
-    findingPins = done.flatMap((pg) => oneItemPerIssue(findingPins.filter((p) => p.page === pg.path)));
-    // What the check couldn't place on the page is answered like any other suspected issue (Jeremy, 2026-11-21: all
-    // issues under Suspected issues): a pin with no block and no layout, which the app lists in both views, unlettered.
-    for (const r of shown) if (!r.spots?.length) findingPins.push({ page: pageOf(r), blockId: null, layout: null, code: r.code, text: pageMessage(r.code) });
+    let findingPins = findingPinsOf(shown, done);
     // The person's answers to last round's findings carry over to the same finding at the same spot, so a refinement
     // never asks again about something already answered (Jeremy, 2026-10-27). "Not an issue" is remembered from any
     // earlier round, and on phone and desktop alike: the same kind of finding on the same block (block ids are the same
@@ -643,6 +655,125 @@ async function main() {
     }
   }
 
+  // Pages added during review (schema-add-pages.sql). Only the waiting pages are made, each on its own (a page that
+  // can't be made is taken out again and the rest go ahead). Every page already in the Preserve goes into the next
+  // version as it is, from storage: only its links change, now that more pages can be linked to. The review carries on
+  // meanwhile; Accept waits for this job (offer_open).
+  async function runPagesJob(j) {
+    log('pages job', j.copy_id, j.url);
+    const ctl = running.get(j.id);
+    const [prev] = await sql(`select version, pages, fonts, verdict, findings, notes from copy_version where copy_id = ${lit(j.copy_id)} order by version desc limit 1`);
+    if (!prev) throw new Error('no version to add pages to');
+    const rows = await sql(`select page_id, path, source_url, waiting from copy_page where copy_id = ${lit(j.copy_id)} order by sort, created_at`);
+    const inPrev = new Set((prev.pages || []).map((p) => p.page_id));
+    const todo = rows.filter((p) => p.waiting && p.path !== '' && !inPrev.has(p.page_id));
+    if (!todo.length) {
+      await sql(`update copy_page set waiting = false where copy_id = ${lit(j.copy_id)} and waiting;
+        update copy_job set state = 'ready', step = null, finished_at = now(), version = null, verdict = ${lit(JSON.stringify({ result: 'pass', added: [], dropped: [] }))}::jsonb where id = ${lit(j.id)};`);
+      log('pages job: nothing waiting', j.copy_id);
+      return;
+    }
+    const base = path.join(RUN, 'pages', j.copy_id), work = path.join(base, 'work'), out = path.join(base, 'ready');
+    fs.rmSync(base, { recursive: true, force: true });
+    fs.mkdirSync(work, { recursive: true });
+    const beat = setInterval(async () => {
+      try {
+        const [r] = await sql(`select renew_copy_job(${lit(j.id)}, ${lit(WORKER)}, ${LEASE}) as ok`);
+        if (!r?.ok) { ctl.lost = true; stopChild(ctl); }
+      } catch (e) { log('lease renewal failed', j.copy_id, e.message); }
+    }, 30e3);
+    const made = [], dropped = [], steps = [], t0 = Date.now();
+    let code = 0;
+    try {
+      for (const pg of todo) {
+        const id = `${j.copy_id}-${pg.page_id}`, jobFile = path.join(work, id, 'job.json');
+        let lastStep = null;
+        const watch = setInterval(async () => {
+          try {
+            const st = JSON.parse(fs.readFileSync(jobFile, 'utf8')).step;
+            if (st && st !== lastStep) { lastStep = st; await sql(`update copy_job set step = ${lit(STEP[st] || st)} where id = ${lit(j.id)}`); }
+          } catch {}
+        }, 3000);
+        const refused = await refuseAddress(pg.source_url);
+        code = refused ? 1 : await new Promise((res) => {
+          const p = spawn('node', ['make-copy.mjs', pg.source_url, '--id', id, '--work', work, '--out', out], { cwd: HARNESS, stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: { ...jobEnv(), PRESERVE_VIEW_BASE: `${VIEW_BASE}/c/${j.copy_id}/${pg.path}` } });
+          ctl.child = p;
+          const jl = fs.createWriteStream(jobLogFile(work, j), { flags: 'a' });
+          jl.write(`--- page ${pg.path} ${pg.source_url} ---\n`);
+          p.stdout.on('data', (d) => { process.stdout.write(d); jl.write(d); }); p.stderr.on('data', (d) => { process.stderr.write(d); jl.write(d); });
+          p.on('exit', (c) => jl.end(() => res(c)));
+        });
+        clearInterval(watch);
+        if (ctl.lost || stopping) throw Object.assign(new Error(ctl.lost ? 'lease lost to another runner' : 'runner stopping'), { quiet: true });
+        let pj = null; try { pj = JSON.parse(fs.readFileSync(jobFile, 'utf8')); } catch {}
+        steps.push(...(pj?.steps || []).map((s) => ({ ...s, page: pg.path })));
+        const dir = path.join(out, id);
+        if (refused || !pj || pj.state === 'failed' || !fs.existsSync(path.join(dir, 'desktop.html'))) {
+          const r0 = pj?.verdict?.reasons?.[0] || { code: refused ? 'page-unreachable' : 'job-error', detail: refused || `make-copy exited ${code}` };
+          // A failure on our side gets the whole job one more try, as a new copy does (runJob).
+          if (!FAILED[r0.code] && j.tries < 2) throw new Error(`page ${pg.path} failed on our side: ${r0.code}: ${String(r0.detail || '').slice(0, 300)}`);
+          dropped.push({ page_id: pg.page_id, path: pg.path, why: `${r0.code}: ${String(r0.detail || '').slice(0, 300)}` });
+          log('page left out', j.copy_id, pg.path, r0.code);
+          continue;
+        }
+        made.push({ page_id: pg.page_id, path: pg.path, source_url: pg.source_url, dir, work: path.join(work, id), job: pj });
+      }
+    } finally { clearInterval(beat); }
+
+    const verdictOf = { result: made.length ? 'pass' : 'fail', added: made.map((m) => ({ path: m.path, result: m.job.verdict?.result ?? null })), dropped, steps, minutes: +((Date.now() - t0) / 60e3).toFixed(1) };
+    const logKey = await saveJobLog(j, work, { state: made.length ? 'ready' : 'failed', steps, minutes: verdictOf.minutes, verdict: verdictOf }, code).catch((e) => { log('job log not saved', j.copy_id, e.message); return null; });
+    verdictOf.log = logKey;
+    if (!made.length) {
+      await sql(`delete from copy_page where copy_id = ${lit(j.copy_id)} and waiting;
+        update copy_job set state = 'failed', step = null, finished_at = now(), version = null, pages_left_out = ${lit('{' + dropped.map((d) => d.path).join(',') + '}')}::text[], verdict = ${lit(JSON.stringify(verdictOf))}::jsonb, error = ${lit('We couldn’t add those pages.')}, internal_error = ${lit(JSON.stringify(dropped).slice(0, 1000))} where id = ${lit(j.id)};`);
+      log('pages job: none made', j.copy_id);
+      return;
+    }
+
+    // The pages already in the Preserve, from storage, with the new ones, linked to each other (add-pages.mjs).
+    const { all, renamed, linked } = await assemblePages({ store, copyId: j.copy_id, prev, rows, made, base, harness: HARNESS, env: jobEnv(), fallbackUrl: j.url, log: (...a) => log(j.copy_id, ...a) });
+    verdictOf.renamed = renamed; verdictOf.linked = linked;
+    const have = all.filter((p) => p.entry);
+    // A version number taken now, not the one reserved at queueing: a refinement queued after this job may have run
+    // first (it goes ahead in the queue), and the version in review is the highest.
+    const [{ v: next }] = await sql(`update copy set next_version = next_version + 1 where id = ${lit(j.copy_id)} returning next_version - 1 as v`);
+    const up = await uploadPages(store, { id: j.copy_id, version: next, pages: all.map((p) => ({ page_id: p.page_id, path: p.path, dir: p.dir })) });
+    // The new pages' findings, on their own pages; the other pages' findings stay as they are.
+    const shown = made.flatMap((m) => (m.job.verdict?.reasons || []).filter((r) => !HIDDEN.has(r.code) && !r.quiet).map((r) => ({ ...r, page: m.path })));
+    const findingPins = findingPinsOf(shown, made);
+    const idOf = Object.fromEntries(made.map((m) => [m.path, m.page_id]));
+    const order = ['pass', 'ship-with-note', 'fail'];
+    const result = [prev.verdict, ...made.map((m) => m.job.verdict?.result)].filter(Boolean).sort((a, b) => order.indexOf(b) - order.indexOf(a))[0] || 'pass';
+    const findings = [...(prev.findings || []), ...shown.map((r) => ({ code: r.code, text: r.spots?.length ? spotMessage(r.code) : pageMessage(r.code), pinned: !!r.spots?.length }))]
+      .filter((f, i, a) => a.findIndex((x) => x.text === f.text) === i);
+    const notes = [...(prev.notes || []), ...made.flatMap((m) => (m.job.verdict?.notes || []).map((n) => ({ limitation: n.limitation, text: n.text })))]
+      .filter((n, i, a) => a.findIndex((x) => x.text === n.text) === i);
+    const fonts = [...(prev.fonts || [])];
+    for (const f of fontRows(made.flatMap((m) => m.job.verdict?.info?.fonts || []))) if (!fonts.some((x) => x.id === f.id)) fonts.push(f);
+    const pages = [...have.map((p) => p.entry), ...made.map((m) => ({ page_id: m.page_id, path: m.path, verdict: m.job.verdict?.result ?? null, findings: findingPins.filter((p) => p.page === m.path).length }))];
+    const unit = (n) => Math.min(1, Math.max(0, +n || 0));
+    await sql(`insert into copy_version (copy_id, version, job_id, verdict, findings, notes, file_count, bytes, pages, pipeline_version, storage_format, fonts)
+        values (${lit(j.copy_id)}, ${next}, ${lit(j.id)}, ${lit(result)}, ${lit(JSON.stringify(findings))}::jsonb, ${lit(JSON.stringify(notes))}::jsonb, ${up.files}, ${up.bytes}, ${lit(JSON.stringify(pages))}::jsonb, ${lit(PIPELINE)}, 2, ${lit(JSON.stringify(fonts))}::jsonb);
+      update copy_job set state = 'ready', step = null, finished_at = now(), version = ${next}, pages_left_out = ${lit('{' + dropped.map((d) => d.path).join(',') + '}')}::text[], verdict = ${lit(JSON.stringify(verdictOf))}::jsonb where id = ${lit(j.id)};
+      update copy set updated_at = now() where id = ${lit(j.copy_id)};
+      ${made.map((pg) => `update copy_page set waiting = false, title = coalesce(title, ${lit(titleOf(pg.dir))}) where copy_id = ${lit(j.copy_id)} and page_id = ${lit(pg.page_id)};`).join('\n')}
+      ${dropped.map((pg) => `delete from copy_page where copy_id = ${lit(j.copy_id)} and page_id = ${lit(pg.page_id)} and waiting;`).join('\n')}
+      ${findingPins.map((p, i) => `insert into copy_pin (copy_id, page_id, kind, block_id, x, y, layout, body, meta, version, sort)
+        values (${lit(j.copy_id)}, ${lit(idOf[p.page || ''])}, 'finding', ${lit(p.blockId)}, ${unit(p.x)}, ${unit(p.y)}, ${lit(p.layout)}, ${lit(p.text)}, ${lit(JSON.stringify({ code: p.code, ...(p.codes?.length > 1 ? { codes: p.codes } : {}), pageY: p.pageY ?? null, noun: p.noun, ...(p.crop ? { crop: p.crop } : {}), ...(p.spots ? { spots: p.spots } : {}), ...(p.say && !p.codes ? { say: p.say } : {}), ...(p.autoTry ? { fix_tries: [{ ...p.autoTry, version: next, by: 'first-copy' }] } : {}) }))}::jsonb, ${next}, ${i});`).join('\n')}`);
+    log('pages added', j.copy_id, 'v' + next, made.map((m) => m.path).join(', '), dropped.length ? `(left out: ${dropped.map((d) => d.path).join(', ')})` : '');
+    // Keep each new page's original capture, as for any page (runJob).
+    for (const m of made) {
+      const prefix = capturePrefix({ copyId: j.copy_id, pageId: m.page_id, attempt: 0 });
+      try {
+        const k = await storeCapture(store, { dir: m.work, prefix });
+        await sql(`insert into copy_capture (copy_id, page_id, job_id, attempt, prefix, parts, bytes, files)
+          values (${lit(j.copy_id)}, ${lit(m.page_id)}, ${lit(j.id)}, ${j.attempt}, ${lit(prefix)}, ${k.parts}, ${k.bytes}, ${k.files})
+          on conflict (prefix) do update set parts = excluded.parts, bytes = excluded.bytes, files = excluded.files, job_id = excluded.job_id, created_at = now(), deleted_at = null, deleted_why = null`);
+      } catch (e) { log('capture not stored', prefix, e.message); }
+    }
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+
   function stopChild(ctl) {
     try { process.kill(-ctl.child.pid, 'SIGKILL'); } catch {}
   }
@@ -659,7 +790,7 @@ async function main() {
         await new Promise((s) => setTimeout(s, 4000)); continue;
       }
       running.set(j.id, {}); lastBusy = Date.now();
-      try { await runJob(j); } catch (e) {
+      try { await (j.attempt === 0 ? runPagesJob(j) : runJob(j)); } catch (e) {
         if (e.quiet) { if (!stopping) log('job dropped', j.copy_id, e.message); }
         else {
           log('runner error', j.copy_id, e.message);
@@ -667,7 +798,8 @@ async function main() {
           await (j.tries < 3
             ? sql(`update copy_job set state = 'queued', step = null, worker_id = null, lease_until = null, internal_error = ${msg} where id = ${lit(j.id)} and worker_id = ${lit(WORKER)}`)
             : sql(`update copy_job set state = 'failed', step = null, finished_at = now(), worker_id = null, lease_until = null, error = ${lit('Something went wrong on our side while making this copy. We’ve logged it and will try again.')}, internal_error = ${msg} where id = ${lit(j.id)};
-                update copy set status = case when exists (select 1 from copy_version where copy_id = ${lit(j.copy_id)}) then 'review' else 'failed' end, updated_at = now() where id = ${lit(j.copy_id)};`)).catch(() => {});
+                update copy set status = case when exists (select 1 from copy_version where copy_id = ${lit(j.copy_id)}) then 'review' else 'failed' end, updated_at = now() where id = ${lit(j.copy_id)} and (${j.attempt} > 0 or status = 'review');
+                delete from copy_page where copy_id = ${lit(j.copy_id)} and waiting and ${j.attempt} = 0;`)).catch(() => {});
         }
       } finally { running.delete(j.id); lastBusy = Date.now(); }
       if (once) return;

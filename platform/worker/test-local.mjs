@@ -116,6 +116,9 @@ await store.put('platform/tour.js', fs.readFileSync(new URL('../tour/tour.js', i
 for (const f of ['inter', 'newsreader']) await store.put(`platform/fonts/${f}.woff2`, fs.readFileSync(new URL(`../fonts/${f}.woff2`, import.meta.url)), 'font/woff2');
 r = await get('/_p/fonts/inter.woff2'); ok('our fonts are served', r.status === 200 && r.headers.get('content-type') === 'font/woff2');
 r = await get('/_p/fonts/other.woff2'); ok('only our two fonts', r.status === 404);
+r = await get('/_p/lightbox.js'); ok('lightbox script missing: 404', r.status === 404);
+await store.put('platform/lightbox.js', fs.readFileSync(new URL('../lightbox/lightbox.js', import.meta.url)), 'text/javascript');
+r = await get('/_p/lightbox.js'); ok('lightbox script served to any site', r.status === 200 && /javascript/.test(r.headers.get('content-type')) && (await r.text()).includes('PreserveLightbox'));
 
 // Adobe Fonts connection: the studio's kit loads last, from Adobe, and the page's rules let it in only then.
 await store.kvPut(`adobe:${id}`, { kit: 'abc1def', names: { 'gilmer-un3uon': 'gilmer-un3uon-1' } });
@@ -217,7 +220,7 @@ for (const prof of ['desktop', 'mobile']) {
     await page.click('#pv-gone', { force: true }); await sleep(1200);
     ok('page links: a left-out page\'s link stays put', page.url() === `${base}/acme/paged/`, page.url());
     await ctx.close(); }
-  // One Tour across pages: Next names the next page and goes there, opening its stop; the last stop leads back home.
+  // One Tour across pages: Next names the next page and goes there, opening its stop; the last stop leads to the Team.
   { const ctx = await browser2.newContext({ ...PROFILES.desktop.context }); const page = await ctx.newPage();
     await page.goto(`${base}/acme/paged/`, { waitUntil: 'load' }); await sleep(1000);
     await page.click('.pt-pill'); await sleep(400);
@@ -227,8 +230,9 @@ for (const prof of ['desktop', 'mobile']) {
     await page.locator('.pt-card .pt-next').click(); await page.waitForURL((u) => u.pathname.endsWith('/work/kosa/'), { timeout: 15000 }).catch(() => {}); await sleep(2000);
     const card = await page.locator('.pt-card').textContent().catch(() => '');
     ok('tour across pages: the next page opens on its stop', page.url() === `${base}/acme/paged/work/kosa/` && card.includes('Kosa stop') && !card.includes(' of 2') && (await page.locator('.pt-card .pt-title .pt-num').textContent()) === '2', page.url() + ' ' + card);
-    await page.getByText('Back to home').click(); await page.waitForURL((u) => u.pathname === '/acme/paged/', { timeout: 15000 }).catch(() => {}); await sleep(2000);
-    ok('tour across pages: it ends back home, on the Talent', page.url() === `${base}/acme/paged/` && (await page.locator('.pt-panel').textContent().catch(() => '')).includes('Studio'), page.url());
+    // The last stop leads on to the Team where it is (Jeremy, 2026-12-29: "See the Team", not "Back to home").
+    await page.getByText('See the Team').click(); await sleep(800);
+    ok('tour across pages: it ends on the Team, on the page it is on', page.url() === `${base}/acme/paged/work/kosa/` && (await page.locator('.pt-panel').textContent().catch(() => '')).includes('Studio'), page.url());
     await ctx.close(); }
   fs.rmSync(home, { recursive: true, force: true });
 }

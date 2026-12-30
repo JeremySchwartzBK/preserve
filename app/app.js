@@ -36,6 +36,7 @@ const ICON_PATHS = {
   back: '<path d="M13 8H3M7 4L3 8l4 4"/>',
   next: '<path d="M3 8h10M9 4l4 4-4 4"/>',
   more: '<circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/>',
+  download: '<path d="M8 2.5v8M4.5 7L8 10.5 11.5 7M3 13.5h10"/>',
 };
 const ic = (name, size = 14) => `<svg class="ico" viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name]}</svg>`;
 const COPY_ICON = ic('copy');
@@ -213,12 +214,33 @@ function wireFramePicker(box, get, put) {
   box.querySelectorAll('[data-co]').forEach((b) => (b.onclick = () => put({ ...get(), corners: b.dataset.co })));
   box.querySelectorAll('[data-fc]').forEach((b) => (b.onclick = () => put({ ...get(), color: b.dataset.fc })));
 }
+// Lightbox (thread "Open Preserves in a lightbox", Jeremy 2026-12-29): one line the designer pastes once on their site;
+// then any link to a Preserve opens over their page (platform/lightbox/lightbox.js, served by the viewer).
+const lightboxCode = () => `<script src="${store.view}/_p/lightbox.js" defer></script>`;
+const LIGHTBOX_GUIDE = `${HOME}/help/open-in-a-lightbox/`;
+// "Download image": the top of the Preserve as it looks on a computer (its desktop still, cropped to a 16:10 first
+// screen), as a JPEG most site builders take.
+async function downloadStill(c) {
+  try {
+    const r = await fetch(`${store.view}/c/${c.id}/desktop-still.webp`, { mode: 'cors' });
+    if (!r.ok) throw new Error(String(r.status));
+    const img = await createImageBitmap(await r.blob());
+    const w = img.width, h = Math.min(img.height, Math.round(w * 10 / 16));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0);
+    const blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.9));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${c.name || c.id}.jpg`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    return null;
+  } catch { return 'The image couldn’t be made just now. Try again in a minute.'; }
+}
 function embedCard(c) {
   const dlg = $('#cdlg');
   if (!embedFrame) embedFrame = studioFrame();
   // Auto (layout by frame width) was dropped 2026-11-18 (Jeremy: a Preserve shouldn't switch layout by device). Auto codes
   // already pasted on sites keep working: the code itself picks the layout, and the viewer serves both.
   const LABEL = { desktop: 'Desktop embed', phone: 'Phone embed' };
+  const LB = { link: 'Link', code: 'Lightbox code' };
   const draw = () => {
     const mini = (l, w, h) => framePreview(embedFrame, l, w, h);
     dlg.innerHTML = `<form method="dialog"><h2>Copy embed code</h2><p class="sub">Paste this code on your site to embed the Preserve. Note: The frame you choose becomes part of the embed code, so future updates to the frame will <em>not</em> change embeds you’ve already set up.</p>
@@ -227,9 +249,15 @@ function embedCard(c) {
     <div class="frameprev">${mini('desktop', 220, 140)}${mini('phone', 84, 150)}</div>
     <div class="row" style="flex-wrap:wrap">${Object.entries(LABEL).map(([l, t]) => `<button type="button" class="btn small" data-emb="${l}">${COPY_ICON}<span>${t}</span></button>`).join('')}</div>
     <p class="fine copied" id="copied" aria-live="polite"></p>
+    <div class="lbox">
+    <h3>Or open it in a lightbox</h3>
+    <p class="sub">Link any picture, button or text on your site to this Preserve’s link. Paste the lightbox code once on your site, and the Preserve opens over your page instead of in a new one. <a href="${esc(LIGHTBOX_GUIDE)}" target="_blank" rel="noopener">Where to paste it</a> on Squarespace, Webflow, Wix, WordPress and more.</p>
+    <div class="row" style="flex-wrap:wrap">${Object.entries(LB).map(([k, t]) => `<button type="button" class="btn small" data-lb="${k}">${COPY_ICON}<span>${t}</span></button>`).join('')}<button type="button" class="btn small secondary" id="lbimg">${ic('download')}<span>Download image</span></button></div>
+    <p class="fine" id="lbnote" aria-live="polite">The image is the top of your Preserve on a computer, to link from your portfolio. Any picture of your own works too.</p>
+    </div>
     <div class="row end"><button class="btn secondary" value="">Done</button></div></form>`;
     wireFramePicker(dlg, () => embedFrame, (f) => { embedFrame = f; draw(); });
-    wire();
+    wire(); wireLightbox();
   };
   const wire = () => {
   // Copying keeps the card open: the button turns into a tick for a moment and the line below says what to do next.
@@ -241,6 +269,24 @@ function embedCard(c) {
     $('#copied', dlg).textContent = `${LABEL[l]} code copied. Paste it where your site lets you add HTML or embed code.`;
     clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${COPY_ICON}<span>${LABEL[l]}</span>`; }, 2500);
   }));
+  };
+  const wireLightbox = () => {
+  // The lightbox code is the same for every Preserve, and served by us, so fixes reach every site that pasted it.
+  dlg.querySelectorAll('[data-lb]').forEach((b) => (b.onclick = async () => {
+    const k = b.dataset.lb, text = k === 'link' ? store.link(c) : lightboxCode();
+    try { await navigator.clipboard.writeText(text); } catch { prompt(`Copy the ${LB[k].toLowerCase()}:`, text); return; }
+    dlg.querySelectorAll('[data-lb]').forEach((x) => { x.classList.remove('done'); x.innerHTML = `${COPY_ICON}<span>${LB[x.dataset.lb]}</span>`; });
+    b.classList.add('done'); b.innerHTML = `${CHECK_ICON}<span>Copied</span>`;
+    $('#lbnote', dlg).textContent = k === 'link' ? 'Link copied. Link a picture, button or text on your site to it.' : 'Lightbox code copied. Paste it once in your site’s code settings, then link anything to this Preserve.';
+    clearTimeout(b._t); b._t = setTimeout(() => { b.classList.remove('done'); b.innerHTML = `${COPY_ICON}<span>${LB[k]}</span>`; }, 2500);
+  }));
+  dlg.querySelector('#lbimg').onclick = async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    const err = await downloadStill(c);
+    b.disabled = false;
+    if (err) $('#lbnote', dlg).textContent = err;
+  };
   };
   draw();
   dlg.returnValue = '';
@@ -507,12 +553,13 @@ async function startFromWebsite(st) {
 // and a search for long lists (mock-up, Jeremy 2026-12-07). The time note grows with each page, since pages are made
 // one after another and reviewed together once all are ready (Jeremy, 2026-12-07: "make sure we give user the heads up").
 const PAGE_TIME = ['30 to 90 minutes, depending on the site', 'one to three hours', 'one and a half to four and a half hours', 'two to six hours'];
-function pagePicker(list, picked, limit, reset, bare = false) {
+function pagePicker(list, picked, limit, reset, bare = false, taken = new Set()) {
   const box = $('#pick'); box.hidden = false;
   box.innerHTML = `<div class="picker${bare ? ' bare' : ''}">${bare ? '' : `<div class="row"><h2>Add more pages <span class="opt">optional</span></h2><span class="grow"></span><button type="button" class="link" id="paddr">Change address</button></div>
     <p class="fine">Pick up to ${num(limit)} more ${limit === 1 ? 'page' : 'pages'} from this site. Links between the pages you pick will work in your Preserve.</p>`}
     <input type="search" id="pq" placeholder="Search this site’s pages" aria-label="Search this site’s pages"><div id="pl"></div><p class="fine" id="pn"></p></div>`;
-  const row = (g) => `<label class="pg"><input type="checkbox" data-pu="${esc(g.url)}" ${picked.has(g.url) ? 'checked' : picked.size >= limit ? 'disabled' : ''}><span>${esc(g.name)}</span><small>/${esc(g.path)}</small></label>`;
+  const row = (g) => taken.has(g.path) ? `<label class="pg taken"><input type="checkbox" checked disabled><span>${esc(g.name)}</span><small>in this Preserve</small></label>`
+    : `<label class="pg"><input type="checkbox" data-pu="${esc(g.url)}" ${picked.has(g.url) ? 'checked' : picked.size >= limit ? 'disabled' : ''}><span>${esc(g.name)}</span><small>/${esc(g.path)}</small></label>`;
   const draw = () => {
     const q = $('#pq').value.trim().toLowerCase();
     if (q) { const hits = list.filter((g) => g.path.includes(q.replace(/\s+/g, '-')) || g.name.toLowerCase().includes(q)); $('#pl').innerHTML = hits.slice(0, 60).map(row).join('') || '<p class="fine">No pages match.</p>'; }
@@ -524,12 +571,40 @@ function pagePicker(list, picked, limit, reset, bare = false) {
         + Object.entries(groups).map(([k, l]) => `<details class="pgroup" ${l.some((g) => picked.has(g.url)) ? 'open' : ''}><summary>${esc(cap(k.replace(/-/g, ' ')))} <span class="fine">${l.length}</span></summary>${l.slice(0, 60).map(row).join('')}${l.length > 60 ? '<p class="fine">Search to find more.</p>' : ''}</details>`).join('');
     }
     $('#pl').querySelectorAll('[data-pu]').forEach((b) => (b.onchange = () => { b.checked ? picked.add(b.dataset.pu) : picked.delete(b.dataset.pu); draw(); }));
-    $('#pn').textContent = picked.size ? `${cap(count(picked.size, 'page'))} picked, plus the one you entered.` : '';
+    $('#pn').textContent = !picked.size ? '' : bare ? `${cap(count(picked.size, 'page'))} picked.` : `${cap(count(picked.size, 'page'))} picked, plus the one you entered.`;
+    if ($('#pgo')) { $('#pgo').disabled = !picked.size; $('#pgo').textContent = picked.size ? `Add ${count(picked.size, 'page')}` : 'Add pages'; }
     if ($('#eta')) $('#eta').textContent = `It usually takes ${PAGE_TIME[Math.min(picked.size, PAGE_TIME.length - 1)]}${picked.size ? ', since we preserve each page in turn' : ''}. ${picked.size ? 'All the pages will be ready to review together, and we’ll' : 'We’ll'} email you when ${picked.size ? 'they are' : 'it’s ready to review'}.`;
   };
   $('#pq').oninput = draw;
   if ($('#paddr')) $('#paddr').onclick = reset;
   draw();
+}
+
+// "+ Page" in review (schema-add-pages.sql, Jeremy 2026-12-29): more pages of the same site, made while the review
+// carries on and joined to this Preserve. The picker is New Preserve's, with the pages already in it ticked and greyed.
+async function addPagesCard(c) {
+  const dlg = $('#cdlg'), left = pagesLeft(c), p = pay();
+  const price = p.on && !p.gifts && p.page ? ` Each is ${usd(p.page)}, paid when you accept.` : '';
+  dlg.innerHTML = `<form method="dialog" class="addpages"><h2>Add pages</h2>
+    <p class="sub">Pick up to ${num(left)} more ${left === 1 ? 'page' : 'pages'} from this site.${price} Each new page takes 30 to 90 minutes, and you can keep reviewing meanwhile.</p>
+    <div id="pick"><p class="fine">Looking for the site’s other pages…</p></div>
+    <p class="fine bad" id="pgerr" aria-live="polite"></p>
+    <div class="row end"><button class="btn secondary" value="cancel">Cancel</button><button class="btn" type="button" id="pgo" disabled>Add pages</button></div></form>`;
+  dlg.returnValue = '';
+  dlg.onclose = () => { if (routeWaiting) { routeWaiting = false; setTimeout(route); } };
+  dlg.showModal();
+  const list = await store.sitePages(c.url).catch(() => []);
+  if (!dlg.open) return;
+  if (!list.length) { $('#pick', dlg).innerHTML = '<p class="fine">We couldn’t find this site’s other pages.</p>'; return; }
+  const picked = new Set(), taken = new Set((c.pages || []).map((g) => g.path));
+  pagePicker(list, picked, left, null, true, taken);
+  $('#pgo', dlg).onclick = async () => {
+    const b = $('#pgo', dlg); b.disabled = true; b.textContent = 'Adding…';
+    const n = picked.size, err = await store.addPages(c.id, [...picked]);
+    if (err) { $('#pgerr', dlg).textContent = err; b.disabled = false; b.textContent = `Add ${count(n, 'page')}`; return; }
+    dlg.close('ok');
+    toast(`${cap(count(n, 'page'))} on ${n === 1 ? 'its' : 'their'} way. You can keep reviewing meanwhile.`);
+  };
 }
 
 // 4. One Preserve: pending / review / live --------------------------------------------------------------------
@@ -571,7 +646,13 @@ function pageAtPath(c, path) {
   const want = decodeURIComponent(m[1]).replace(/^\/+|\/+$/g, '');
   return ps.find((g) => (g.path || '') === want) || null;
 }
-const pageNow = (c) => { const ps = pagesOf(c); return ps ? ps.find((g) => g.id === view.page) || ps[0] : null; };
+const pageNow = (c) => { const ps = pagesOf(c); return ps ? ps.find((g) => g.id === view.page && !g.waiting) || ps[0] : null; };
+// Pages added during review (schema-add-pages.sql, Jeremy 2026-12-29): a "+ Page" tab after the page tabs, while the
+// Preserve is in review and the plan's extra pages aren't all used (pages picked at the start count too).
+const innerCount = (c) => (c?.pages || []).filter((g) => g.path).length;
+const waitingPages = (c) => (c?.pages || []).filter((g) => g.waiting);
+const pagesLeft = (c) => Math.max(0, (store.pageLimit?.() || 0) - innerCount(c));
+const canAddPages = (c) => c?.status === 'review' && !!store.addPages && !c.manualReviewAt && !offerEnded(c) && pagesLeft(c) > 0;
 const pinPage = (c, p) => p.pageId ?? pagesOf(c)?.[0].id;
 const pageName = (g) => (!g.path ? 'Home' : cap(g.path.split('/').at(-1).replace(/-/g, ' ')));
 // The Preserve as one page sees it: that page's pins (and the whole Preserve's Talent), with the whole Preserve kept
@@ -657,13 +738,18 @@ function copyPage(id) {
   $('#tabs').innerHTML = tabs.map(([k, l]) => `<button data-t="${k}" class="${view.tab === k ? 'on' : ''}">${l}${k === 'fonts' && nf ? ` <span class="count">${nf}</span>` : ''}</button>`).join('');
   app.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { view.tab = b.dataset.t; view.pinFor = null; sendMode(); copyPage(id); }));
   // The page tabs: each with how many suspected issues on it still need an answer (in review), a page left out marked.
-  const pt = $('#ptabs'), ps = pagesOf(c);
-  pt.hidden = !ps;
-  if (ps) {
-    pt.innerHTML = ps.map((g) => { const n = review && !g.leftOut ? findingsOf(onPage(c, g)).filter((p) => !verdictOf(p)).length : 0;
-      return `<button data-pg="${esc(g.id)}" class="${g.id === pg.id ? 'on' : ''}${g.leftOut ? ' out' : ''}" title="${esc(g.url || '')}">${esc(pageName(g))}${g.leftOut ? ' <small>left out</small>' : n ? ` <span class="count">${n}</span>` : ''}</button>`; }).join('');
-    pt.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { if (b.dataset.pg === pg.id) view.frameKey = null;   // pressing the page's own tab opens it again
-      view.page = b.dataset.pg; view.pinFor = null; view.missing = []; copyPage(id); }));
+  // A page still being made has a tab of its own, which opens once the page is ready. With one page and room for more,
+  // the bar shows the home page and "+ Page".
+  const pt = $('#ptabs'), ps = pagesOf(c), add = canAddPages(c);
+  pt.hidden = !ps && !add;
+  if (ps || add) {
+    pt.innerHTML = (ps || [{ id: '', path: '', url: c.url }]).map((g) => { const n = review && !g.leftOut && !g.waiting ? findingsOf(onPage(c, g)).filter((p) => !verdictOf(p)).length : 0;
+      return g.waiting ? `<button class="wait" disabled title="${esc(g.url || '')}">${esc(pageName(g))} <small>being made</small></button>`
+        : `<button data-pg="${esc(g.id)}" class="${!pg || g.id === pg.id ? 'on' : ''}${g.leftOut ? ' out' : ''}" title="${esc(g.url || '')}">${esc(pageName(g))}${g.leftOut ? ' <small>left out</small>' : n ? ` <span class="count">${n}</span>` : ''}</button>`; }).join('')
+      + (add ? `<button class="addpg" id="addpg">${ic('plus')} Page</button>` : '');
+    pt.querySelectorAll('[data-pg]').forEach((b) => (b.onclick = () => { if (!pg || b.dataset.pg === pg.id) view.frameKey = null;   // pressing the page's own tab opens it again
+      view.page = b.dataset.pg || null; view.pinFor = null; view.missing = []; copyPage(id); }));
+    if ($('#addpg')) $('#addpg').onclick = () => addPagesCard(c);
   }
   panel(scoped(c), review);
   // A site with Adobe fonts: offer the connection first thing in its review, before any lookalike choice, once per visit.
@@ -936,12 +1022,18 @@ function noteDialog(kind, current, save) {
   f.querySelector('input,textarea')?.focus();
 }
 
-// The bar over the preview while a stop's area is being selected: what to do, and Done once something is selected.
+// The bar over the preview while a stop's area is being selected: what to do, and Write tour stop once something is
+// selected (Jeremy's words, 2026-12-29). A touch screen has no Shift, and a tap picks one element and goes straight on
+// to writing the stop, so there it says only how to pick one.
+const areaWords = (n) => matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches
+  ? 'Tap an element on the page to highlight at this tour stop.'
+  : n ? `${n === 1 ? '1 element' : `${n} elements`} selected. Shift-click to select more.`
+    : 'Select elements on the page to highlight at this tour stop. Shift-click to select multiple elements.';
 function areaHint() {
   const h = $('#hint'); if (!h) return;
   const n = view.area?.sels?.length || 0;
   h.classList.add('act');
-  h.innerHTML = `<span class="grip" title="Drag to move" aria-hidden="true">⠿</span><span>${n ? (n === 1 ? 'One part selected.' : `${n} parts selected.`) + ' Shift-click or shift-drag to add more, then Done.' : 'Click or drag across what this stop is about. Hold Shift to pick several.'}</span> <button type="button" class="pbtn" id="adone" ${n ? '' : 'disabled'}>Done</button> <button type="button" class="pbtn ghost" id="acancel">Cancel</button>`;
+  h.innerHTML = `<span class="grip" title="Drag to move" aria-hidden="true">⠿</span><span>${areaWords(n)}</span> <button type="button" class="pbtn" id="adone" ${n ? '' : 'disabled'}>Write tour stop</button> <button type="button" class="pbtn ghost" id="acancel">Cancel</button>`;
   $('#adone').onclick = areaDone;
   $('#acancel').onclick = () => { view.pinFor = null; sendMode(); copyPage(view.id); };
   moveableBar(h);
@@ -1065,7 +1157,8 @@ function panel(c, review) {
     const older = found.some((p) => !p.blockId) ? [] : (c.findings || []).map((f) => (typeof f === 'string' ? { text: f } : f))
       .filter((f) => !f.pinned && !HIDDEN.has(f.code) && !/pixels wide|browser window/.test(f.text || ''))
       .map((f) => ({ ...f, text: f.code ? pageMessage(f.code) : f.text }));
-    P.innerHTML = `<h2>Look and Feel</h2>${c.refineFailed ? '<p class="note">This refinement didn’t finish and we’re investigating.</p>' : ''}
+    const notMade = !waitingPages(c).length && c.pagesJob?.dropped?.length && Date.now() - Date.parse(c.pagesJob.finishedAt || 0) < 3 * 864e5 ? c.pagesJob.dropped : [];
+    P.innerHTML = `<h2>Look and Feel</h2>${c.refineFailed ? '<p class="note">This refinement didn’t finish and we’re investigating.</p>' : ''}${notMade.length ? `<p class="note">We couldn’t preserve ${notMade.length === 1 ? 'the ' + esc(pageName({ path: notMade[0] })) + ' page' : 'these pages: ' + esc(notMade.map((x) => pageName({ path: x })).join(', '))}, so ${notMade.length === 1 ? 'it isn’t' : 'they aren’t'} part of this Preserve.</p>` : ''}
       <p class="fgroup">You can flag components that don’t match the look and feel of the live site, and we’ll attempt to address by refining this Preserve.</p>
       ${rf?.all.length ? refinedGroups(c, rf) : ''}
       <p class="fgroup"><b>${rf?.all.length ? 'New issues' : 'Your review'}</b>: Flag and describe anything that doesn’t match the look and feel of the live site.</p>
@@ -1130,7 +1223,7 @@ function panel(c, review) {
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Team Member'}</button></p>
-      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}${acceptByLine(c)}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt || offerEnded(c) ? 'disabled' : ''}>${esc(acceptLabel(c))}</button></div>` : ''}`;
+      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}${waitingPages(c).length ? `<p class="fine">You can accept once your new ${waitingPages(c).length === 1 ? 'page is' : 'pages are'} ready.</p>` : ''}${acceptByLine(c)}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt || offerEnded(c) || waitingPages(c).length ? 'disabled' : ''}>${esc(acceptLabel(c))}</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
     P.innerHTML = `${flash}<h2>Share</h2><label>Link <span class="fine">(click the name to change it)</span>

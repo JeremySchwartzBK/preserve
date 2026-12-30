@@ -1,6 +1,7 @@
-/* Copied 2026-12-22 from /mnt/project-files/product/embed/lightbox/lightbox.js (thread "Open Preserves in a lightbox").
-   Opens the home page's live Preserve larger. Keep in step with that file if it changes. */
-/* Preserve lightbox (test, 2026-12-22). Opens a Preserve over the page it's on.
+/* Preserve lightbox: opens a Preserve over the page it's on (thread "Open Preserves in a lightbox", 2026-12-22/29).
+ * Served to every site at https://view.preserve.studio/_p/lightbox.js (R2 platform/lightbox.js, uploaded by the
+ * viewer deploy), so a fix here reaches every site that pasted the line. preserve.studio loads the same address.
+ * The Share tab gives designers the line to paste; help article /help/open-in-a-lightbox/ says where it goes.
  *
  * Any link to a Preserve (view.preserve.studio/c/<id>/ or /<studio>/<name>/) opens in the lightbox, so a designer can
  * use their site builder's own image, button or text link. Without this script, the same link just opens the Preserve.
@@ -18,16 +19,21 @@
   var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   var open = null;
 
-  // The Preserve's base address (ending in /) from a link, or null if the link isn't to a Preserve page.
+  // The address of the Preserve page a link points to (ending in /), or null if it isn't one: /c/<id>/ or
+  // /<studio>/<name>/, or one of its inner pages below that. Our own files (/_p/...) never match.
+  var PAGE = /^\/(c\/[a-z0-9]{8}|[a-z0-9-]+\/[a-z0-9-]+)\/([^?#]*\/)?$/;
   function base(a) {
     var u;
     try { u = new URL(a.href, location.href); } catch (e) { return null; }
     if (!HOSTS.test(u.hostname)) return null;
+    if (/\.[a-z0-9]+$/i.test(u.pathname)) return null;   // a file (the desktop picture, a PDF), not a page
     var p = u.pathname.replace(/\/(desktop|mobile)$/, '/');
     if (!/\/$/.test(p)) p += '/';
-    if (!/^\/(c\/[a-z0-9]{8}|[a-z0-9-]+\/[a-z0-9-]+)\/$/.test(p)) return null;
+    if (!PAGE.test(p)) return null;
     return u.origin + p;
   }
+  // Only a Preserve's first page has a desktop picture to show while it loads.
+  function firstPage(u) { var m = PAGE.exec(new URL(u).pathname); return !!m && !m[2]; }
 
   var css = '' +
     '.pvlb{position:fixed;inset:0;z-index:' + Z + ';display:flex;flex-direction:column;align-items:center;justify-content:center;' +
@@ -125,7 +131,7 @@
       if (nw) nw.href = u + layout;
       // The desktop picture shows at once while the live page loads behind it.
       var img = null, spin = el('div', 'pvlb-spin');
-      if (layout === 'desktop') { img = el('img'); img.alt = ''; img.src = u + 'desktop-still.webp'; panel.appendChild(img); }
+      if (layout === 'desktop' && firstPage(u)) { img = el('img'); img.alt = ''; img.src = u + 'desktop-still.webp'; panel.appendChild(img); }
       panel.appendChild(spin);
       f = el('iframe'); f.title = 'Interactive snapshot' + (title ? ' of ' + title : '');
       f.setAttribute('referrerpolicy', 'no-referrer'); f.setAttribute('allow', 'fullscreen; autoplay');

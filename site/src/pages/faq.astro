@@ -2,8 +2,10 @@
 import Base from '../layouts/Base.astro';
 import Faq from '../components/Faq.astro';
 import faq from '../data/faq.json';
+import { fill } from '../facts.mjs';
+const jsonld = [{ '@type': 'FAQPage', mainEntity: faq.map((f) => ({ '@type': 'Question', name: fill(f.q), acceptedAnswer: { '@type': 'Answer', text: fill(f.a) } })) }];
 ---
-<Base title="FAQ">
+<Base title="FAQ" jsonld={jsonld}>
   <section class="hero">
     <div class="wrap text">
       <h1>Questions</h1>
