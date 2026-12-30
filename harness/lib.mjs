@@ -1545,5 +1545,8 @@ export function slottedHelper() {
 // PRESERVE_OFF=intoViewBrief
 export async function intoView(h, ms = 3000) {
   if (ruleOff('intoViewBrief')) return h.scrollIntoViewIfNeeded().catch(() => {});
-  await h.scrollIntoViewIfNeeded({ timeout: ms }).catch(() => h.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })).catch(() => {}));
+  // (A part that is not drawn at all has nothing to hold still: half a second, in case it is just being shown. The same
+  // shop hides 78 of its buttons once its first slide has gone by.)
+  const drawn = await h.evaluate((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility === 'visible'; }).catch(() => true);
+  await h.scrollIntoViewIfNeeded({ timeout: drawn ? ms : Math.min(ms, 500) }).catch(() => h.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })).catch(() => {}));
 }

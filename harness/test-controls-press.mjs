@@ -85,6 +85,8 @@ try {
   const mv = await b.newPage(); mv.setDefaultTimeout(8000);
   await mv.setContent('<body style="margin:0;height:4000px"><style>@keyframes a{to{transform:translateX(200px)}}</style><button id="m" style="position:absolute;top:3000px;animation:a .7s linear infinite alternate">Tickets</button></body>');
   const bring = async () => { await mv.evaluate(() => scrollTo(0, 0)); const t = Date.now(); await intoView(await mv.$('#m')); return { ms: Date.now() - t, y: await mv.evaluate(() => { const r = document.getElementById('m').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }) }; };
+  await mv.evaluate(() => { document.getElementById('m').style.visibility = 'hidden'; }); const gone = await bring(); await mv.evaluate(() => { document.getElementById('m').style.visibility = ''; });
+  ok(`a part that is not drawn takes no wait to speak of (${gone.ms} ms)`, gone.ms < 2000);
   const quick = await bring(); process.env.PRESERVE_OFF = 'intoViewBrief'; const slow = await bring(); delete process.env.PRESERVE_OFF; await mv.close();
   ok(`a part that keeps moving is in the window within seconds (${quick.ms} ms)`, quick.y && quick.ms < 6000);
   ok(`the switch brings the long wait back (${slow.ms} ms)`, slow.ms >= 7500);
