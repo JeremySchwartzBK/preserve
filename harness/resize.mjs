@@ -288,10 +288,29 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           r.firstScreen = await diffPct(lf + '.png', cf + '.png', null, timed, dpr);
           // (The slides' own heights are added to what the comparison lines up, 300 of 800 wide. PRESERVE_OFF=widthsSlideHeights)
           r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr, null, slides > 4 ? { shift: 300 + Math.min(400, Math.ceil(slides * 800 / w * 1.2)) } : {});
+          // The whole-page photo begins with the same screen, photographed a moment later. Where the two first-screen photos
+          // differ, the tops of the two whole-page photos are compared as well and the closer pair counts: a screen that
+          // matches once it has settled is right, and its first photo caught one of the pages too early (three wrongly
+          // held copies, 7 to 39% apart in the first photo and 0 to 0.1% over the whole page, 2026-12-29). The same
+          // small shift is allowed as in the first photo, so a part standing in another place still counts.
+          // PRESERVE_OFF=widthsTopAgain
+          if (r.firstScreen?.pct > 1 && !ruleOff('widthsTopAgain')) {
+            const top = await diffPct(lf + '-full.png', cf + '-full.png', PROFILES[prof].context.viewport.height * dpr, timed, dpr, null, { shift: 40 });
+            if (top && top.pct < r.firstScreen.pct) { r.firstScreenEarly = r.firstScreen.pct; r.firstScreen = top; }
+          }
           if (timed.length - drawn.length - (r.roundLeftOut || 0)) r.slideshowsLeftOut = timed.length - drawn.length - (r.roundLeftOut || 0);
           // (What is left out as a drawing is left out here too: its frames are not the page differing from itself.)
           r.liveNoise = { firstScreen: await diffPct(lf + '.png', lf2 + '.png', null, drawn, dpr), fullPage: await diffPct(lf + '-full.png', lf2 + '-full.png', null, drawn, dpr) };
           r.resized = await diffPct(cf + '-full.png', mf + '-full.png', null, drawn, drawn.length ? dpr : 1, null, { shift: 40 });
+          // A copy that reads as breaking is opened and resized once more, one after the other, and the closer pair
+          // counts: a contact page 9.7% apart in one pair of photos was 0% apart in every later one, and was held
+          // (2026-12-29). A page that does break does so both times. PRESERVE_OFF=resizedAgain
+          if (r.resized?.pct > 2 && !ruleOff('resizedAgain')) {
+            const again = async (name, startW) => { const o = await open(prof, w, `${copyBase}/${prof}`, { copy: true, startW }); const f = await shot(o.page, name); await o.ctx.close(); return f; };
+            const cf2 = await again(`copy2-${w}`), mf2 = await again(`resized2-${w}`, BASE[prof]);
+            const second = await diffPct(cf2 + '-full.png', mf2 + '-full.png', null, drawn, drawn.length ? dpr : 1, null, { shift: 40 });
+            if (second && second.pct < r.resized.pct) { r.resizedFirst = r.resized.pct; r.resized = second; }
+          }
           // How much the live page moves between its own two openings, read the same way (slideshows left out): a page
           // whose parts settle a few lines apart from one load to the next (Minaa B.'s section under the portrait, 7 lines
           // between the two live pictures) settles the same way in the copy, opened fresh or resized.

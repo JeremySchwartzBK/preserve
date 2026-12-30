@@ -17,7 +17,7 @@ var i = 0, s = document.querySelectorAll('.slide');
 setInterval(function () { s[i].style.opacity = 0; s[i].classList.remove('sqs-active-slide'); i = (i + 1) % s.length; s[i].style.opacity = 1; s[i].classList.add('sqs-active-slide'); }, ${every});
 ${drags ? "var x0; document.querySelector('.sqs-gallery-block-slideshow').onpointerdown = function (e) { x0 = e.clientX; }; onpointerup = function (e) { if (x0 != null && x0 - e.clientX > 50) { s[i].style.opacity = 0; s[i].classList.remove('sqs-active-slide'); i = (i + 1) % s.length; s[i].style.opacity = 1; s[i].classList.add('sqs-active-slide'); } x0 = null; };" : ''}
 </script></body>`;
-const server = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url === '/drags' ? page(5000, true) : q.url === '/slow' ? page(12000, false).replace('class="sqs-gallery-block-slideshow"', 'class="sqs-gallery-block-slideshow" data-pv-gal=\'{"id":0,"auto":12000,"dt":[12000,12000,12000,12000]}\'') : page(EVERY, false)); }).listen(0);
+const server = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(q.url === '/busy' ? page(3000, false).replace('var i = 0,', "addEventListener('mousemove', function () { var t = Date.now(); while (Date.now() - t < 130); }); var i = 0,") : q.url === '/drags' ? page(5000, true) : q.url === '/slow' ? page(12000, false).replace('class="sqs-gallery-block-slideshow"', 'class="sqs-gallery-block-slideshow" data-pv-gal=\'{"id":0,"auto":12000,"dt":[12000,12000,12000,12000]}\'') : page(EVERY, false)); }).listen(0);
 const browser = await chromium.launch(process.env.PRESERVE_CHROMIUM ? { executablePath: process.env.PRESERVE_CHROMIUM } : {});
 try {
   const seen = [];
@@ -28,6 +28,11 @@ try {
   }
   console.log('drag results', seen.join(', '));
   assert.ok(!seen.includes('pass'), 'a slideshow that cannot be dragged never reads as dragging');
+  // A page slow under the pointer: the drag lasts longer than the look with no drag, and the slideshow's own step falls
+  // into the drag alone (PRESERVE_OFF=dragTimedLonger).
+  const [b] = await probeGalleries(browser, `http://127.0.0.1:${server.address().port}/busy`, 'desktop');
+  assert.ok(b.autoplay, 'the slow page plays by itself'); console.log('slow under the pointer:', b.drag);
+  assert.notEqual(b.drag, 'pass', 'a step that falls into a long drag is not a drag');
   // One that does drag still reads as dragging.
   const [d] = await probeGalleries(browser, `http://127.0.0.1:${server.address().port}/drags`, 'desktop');
   assert.equal(d.drag, 'pass', 'a slideshow that plays by itself and drags still reads as dragging');

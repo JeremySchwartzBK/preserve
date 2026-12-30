@@ -7,7 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import * as cheerio from 'cheerio';
 import { ownCss } from './own-css.mjs';
+import { opensWith, SPY_SCRIPT } from './build.mjs';
+import { launch } from './lib.mjs';
 
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pvspy-'));
 fs.mkdirSync(path.join(stage, 'a'));
@@ -24,5 +27,24 @@ const css = fs.readFileSync(path.join(stage, 'desktop.html'), 'utf8') + fs.readd
 const rules = [...css.matchAll(/:where\(html\[data-pv-spys="[^"]*"\]\)[^{]*\{[^}]*\}/g)].map((m) => m[0]);
 assert.ok(rules.some((x) => /background/.test(x)), 'the menu bar keeps its scrolled look');
 assert.ok(!rules.some((x) => /opacity/.test(x)), 'the words are not written off as invisible once scrolled');
+assert.ok(!/preserve-spy-open/.test(css), 'a page that opens with no such name is left as it was');
+
+// A photo of the first screen that the site's script slides in as the page opens: the page as sent has no "in" on it, the
+// one captured at the top does (60-site test, 2026-12-29). The copy opens on the look before it and plays the slide; one
+// the page was sent with is just there, and our own still pictures never see the look before.
+const st2 = fs.mkdtempSync(path.join(os.tmpdir(), 'pvopen-')); fs.mkdirSync(path.join(st2, 'a'));
+const c2 = JSON.stringify({ s0: ['in'], v: ['in'], b: [[0, 1, [], 900]] }).replace(/"/g, '&quot;'), box = (id, cls, spy) => `<div id="${id}" class="ph${cls}"${spy ? ` data-pv-spy="${c2}"` : ''}>Photo</div>`;
+const p2 = (spy) => `<!doctype html><html><head><style>body{margin:0}.ph{height:200px;background:#36c;opacity:0;transform:translateY(35px);transition:all .6s}.ph.in{opacity:1;transform:none}.pad{height:3000px}</style></head><body><div${spy ? ' data-pv-spyt="0"' : ''}>${box('p1', spy ? ' in' : '', spy)}${box('p2', ' in', spy)}</div><div class="pad"></div></body></html>`;
+const $ = cheerio.load(p2(true)); assert.equal(opensWith($, p2(false)), 1, 'only the photo sent without the name opens with it');
+process.env.PRESERVE_OFF = 'opensWith'; assert.equal(opensWith(cheerio.load(p2(true)), p2(false)), 0); delete process.env.PRESERVE_OFF;
+$('body').append(SPY_SCRIPT); for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(st2, `${l}.html`), $.html());
+const r2 = await ownCss(st2); for (const [l, x] of Object.entries(r2.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
+const b = await launch(), look = async (still) => { const p = await b.newPage({ viewport: { width: 1200, height: 800 } });
+  await p.addInitScript((still) => { if (still) window.__pvStill = 1; window.__s = []; const f = () => { const o = ['p1', 'p2'].map((i) => document.getElementById(i)).map((e) => e ? +getComputedStyle(e).opacity : null); if (o[0] != null) __s.push(o); requestAnimationFrame(f); }; requestAnimationFrame(f); }, still);
+  await p.goto('file://' + path.join(st2, 'desktop.html')); await p.waitForTimeout(1500); const s = await p.evaluate(() => __s); await p.close(); return s; };
+const played = await look(false), still = await look(true); await b.close();
+assert.ok(played[0][0] < 0.05 && played.some((x) => x[0] > 0.1 && x[0] < 0.9) && played.at(-1)[0] === 1, 'the photo comes in: ' + JSON.stringify(played.filter((_, i) => i % 8 === 0)));
+assert.ok(played.every((x) => x[1] === 1), 'the one sent in place never leaves it');
+assert.ok(still.every((x) => x[0] === 1), 'and a still picture has it in place from the start');
 console.log('ok');
 process.exit(0);

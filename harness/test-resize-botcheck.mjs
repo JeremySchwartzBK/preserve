@@ -6,6 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { serve } from './gate.mjs';
 import { resizeCheck } from './resize.mjs';
+import { BOT_CHECK_RE } from './lib.mjs';
+
+assert.ok(BOT_CHECK_RE.test("We couldn't verify the security of your connection."), "a film player's refusal is one too");
+assert.ok(!BOT_CHECK_RE.test('We verify every booking. The security of your home matters.'), 'ordinary words are not');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-rb-'));
 const page = (inner) => `<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0;background:#c9a;font:20px sans-serif}

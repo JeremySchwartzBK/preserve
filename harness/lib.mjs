@@ -956,6 +956,14 @@ export function markPromos() {
       const home = acts.some((b) => b.tagName === 'A' && b.hostname.replace(/^www\d?\./, '') === here && !/^#/.test(b.getAttribute('href') || ''));   // the site's own links: a header
       if (label(here).length > 2 && away.length && !home && acts.length <= 4 && acts.some((b) => b.tagName !== 'A')) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
     }
+    // An advert pinned near the bottom of the window, above everything else, that can be closed and leads only to other
+    // sites: an ad service's card on Back to the Future's film pages changes with every visit, was no "offer" by its
+    // words, and so stood in the live pictures and controls the copy was judged by (2026-12-29). Any platform. Its
+    // links decide: one to a page of this site, a field to fill in, or a film, map or player makes it something else.
+    if (!window.__pvNoAdCard && area <= innerWidth * innerHeight * 0.2 && area >= 2000 && +s.zIndex >= 1000 && s.visibility !== 'hidden' && r.top + r.height / 2 > innerHeight * 0.55 && r.top < innerHeight) {
+      const to = [...e.querySelectorAll('a[href]')], host = location.hostname.replace(/^www\./, '');
+      if (to.length && to.every((x) => /^https?:$/.test(x.protocol) && x.hostname.replace(/^www\./, '') !== host) && !e.querySelector('input,textarea,select,iframe,video,audio,nav') && closeBtn() && !holdsSiteWays(e)) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    }
     if (area > innerWidth * innerHeight * 0.2 || !text || text.length > 200 || !OFFER.test(text)) continue;
     if (!closeBtn()) continue;
     // A pinned box that holds the site's way around (its logo linked to the home page, a search field, a menu) is the
@@ -1235,7 +1243,9 @@ export async function fullPageShot(page, opts = {}) {
 // recordGalleries). Only buttons and links count: 7.1 fullscreen slideshows also mark slides data-next. Squarespace 7.0 gallery and summary blocks, 7.1 gallery and list sections, and generic names.
 // The page a widget shows when its host's bot check stops our browser (Vercel's "Failed to verify your browser ... Security
 // Checkpoint", Cloudflare's "Just a moment...").
-export const BOT_CHECK_RE = /verif(?:y|ying) (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i;
+// (And Vimeo's player: "We couldn't verify the security of your connection", shown to the check's browser where a
+// visitor sees the film and the copy its cover: 23% of a first screen at two widths, 2026-12-29.)
+export const BOT_CHECK_RE = /verif(?:y|ying) (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha|verify the security of your connection/i;
 
 // A page that is only a bot check ("Just a moment...", "Verify you are human"): a few words, nothing of the site.
 // Cloudflare in front of Alabama Appliance's store gave our phone visit its wall, and the wall was saved, built and
@@ -1603,4 +1613,17 @@ export function slottedHelper() {
       return `<div style="${P.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(';').replace(/"/g, "'")};box-sizing:border-box;min-width:${+r.width.toFixed(2)}px;min-height:${+r.height.toFixed(2)}px">${slot}</div>`;
     }).join('');
   };
+}
+
+// Brings a part into the window without waiting long for it to hold still. Playwright's own call waits until the part
+// has stood still for two frames, thirty seconds by default, and a ticket shop's cards that never stop moving used all
+// of it before every press, two waits a button: one page's check took 49 minutes, two others ran out of their hour, and
+// a six-page copy was lost (2026-12-29). After three seconds it is scrolled there as it is.
+// PRESERVE_OFF=intoViewBrief
+export async function intoView(h, ms = 3000) {
+  if (ruleOff('intoViewBrief')) return h.scrollIntoViewIfNeeded().catch(() => {});
+  // (A part that is not drawn at all has nothing to hold still: half a second, in case it is just being shown. The same
+  // shop hides 78 of its buttons once its first slide has gone by.)
+  const drawn = await h.evaluate((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility === 'visible'; }).catch(() => true);
+  await h.scrollIntoViewIfNeeded({ timeout: drawn ? ms : Math.min(ms, 500) }).catch(() => h.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })).catch(() => {}));
 }

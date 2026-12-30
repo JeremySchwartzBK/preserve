@@ -70,6 +70,28 @@ try {
   await still.route('https://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><body>${saved}${WIDTH_SIZES_SCRIPT}</body>` }));
   await still.goto('https://copy.test/');
   near(await still.evaluate(look), await live.evaluate(() => 0).then(async () => { await live.setViewportSize({ width: 1728, height: 900 }); await sleep(250); return live.evaluate(look); }), 'a copy opened in a wide window is right from the start');
+  // A wall laid in rows of one height, each row holding as many photos as fit: a photo changes rows at many widths,
+  // and one that did so at more than two was left at its place for the capture width, over its neighbours
+  // (2026-12-30). Every photo stands where the live page has it, at each width visited.
+  {
+    const ROWS = `<!doctype html><body><style>body{margin:0}#w3{position:relative}#w3 figure{position:absolute;margin:0;background:#678}</style><div id="w3">${'<figure></figure>'.repeat(24)}</div><script>
+var R=[1.5,.7,1.5,.8,1.5,.66,.7,1.1,1.45,1.5,1.5,1.5,.9,1.5,1.4,.7,1.5,1.2,.75,1.5,1.5,.8,1.3,1.5];
+function lay(){var w=document.documentElement.clientWidth,F=document.querySelectorAll('#w3 figure'),i=0,y=0;while(i<R.length){var j=i,sum=0;while(j<R.length&&(sum+=R[j++])*300<w);var h=j<R.length||sum*300>=w?w/sum:300,x=0;for(;i<j;i++){F[i].style.width=(R[i]*h).toFixed(2)+'px';F[i].style.height=h.toFixed(2)+'px';F[i].style.transform='matrix(1, 0, 0, 1, '+x.toFixed(2)+', '+y.toFixed(2)+')';x+=R[i]*h}y+=h}}
+lay();addEventListener('resize',lay);</script></body>`;
+    const seen = () => [...document.querySelectorAll('#w3 figure')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top].map(Math.round); });
+    const wallCopy = async (off) => {
+      if (off) process.env.PRESERVE_OFF = 'wsWallPlaces';
+      const l = await browser.newPage({ viewport: { width: 1440, height: 900 } }); await l.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: ROWS })); await l.goto('https://site.test/'); await sleep(200);
+      await widthSizes(l, 'desktop'); delete process.env.PRESERVE_OFF;
+      const html = await l.evaluate(() => { document.querySelectorAll('script').forEach((x) => x.remove()); return document.documentElement.innerHTML; });
+      const c = await browser.newPage({ viewport: { width: 1440, height: 900 } }); await c.route('https://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html>${html}${WIDTH_SIZES_SCRIPT}` })); await c.goto('https://copy.test/');
+      const t = await browser.newPage({ viewport: { width: 1440, height: 900 } }); await t.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: ROWS })); await t.goto('https://site.test/');
+      const wrong = {}; for (const w of [1024, 1280, 1440, 1728, 1920]) { await c.setViewportSize({ width: w, height: 900 }); await t.setViewportSize({ width: w, height: 900 }); await sleep(200); const a = await c.evaluate(seen), b = await t.evaluate(seen); wrong[w] = a.filter((p, i) => Math.abs(p[0] - b[i][0]) > 3 || Math.abs(p[1] - b[i][1]) > 3).length; }
+      await Promise.all([l, c, t].map((p) => p.close())); return wrong;
+    };
+    assert.deepEqual(await wallCopy(false), { 1024: 0, 1280: 0, 1440: 0, 1728: 0, 1920: 0 }, 'every photo of the wall in its own place');
+    const off = await wallCopy(true); assert.ok(off[1024] > 0, 'with the switch off some lie over others: ' + JSON.stringify(off));
+  }
   // A wall whose script gives each picture the width of its box, written now as "100%", now in pixels (a pixel more,
   // by its own rounding), in no order, and lays the wall out again after the width pass: the pictures were saved at
   // the pixels of the capture width inside boxes that follow the window (60-site test, 2026-12-27). Each picture

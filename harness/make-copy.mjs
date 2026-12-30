@@ -23,7 +23,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { passwordPage, lastWords, launch } from './lib.mjs';
 import { serve } from './gate.mjs';
-import { runCapped } from './capped.mjs';
+import { runCapped, checkPages } from './capped.mjs';
 import { stripOff, ruleOff } from './rules.mjs';
 import { loadPins, loadAllPins, trustCheckedFixes, pressesNeedAFix } from './pins.mjs';
 import { triagePins } from './ai-pins.mjs';
@@ -76,6 +76,10 @@ function ownCssRoom(stage) {
   let n = 0; for (const l of ['desktop', 'mobile']) try { n = Math.max(n, (fs.readFileSync(path.join(stage, `${l}.html`), 'utf8').match(/<[a-z]/gi) || []).length); } catch { /* one layout only */ }
   return Math.min(40, 20 + Math.max(0, Math.ceil((n - 8000) / 500))) * 60e3;
 }
+// And how much memory has to be free (GB) before another page's check starts beside one that is running: a film page's
+// check took 4 GB on its own (2026-12-30), three of those are more than the runner's 12, and once memory is gone every
+// check crashes or hangs. 0 = never wait.
+const CHECK_ROOM_GB = +(process.env.PRESERVE_CHECK_ROOM_GB ?? 4.5);
 function run(cmd, argv, timeoutMs) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, argv, { cwd: HERE, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -216,7 +220,7 @@ async function finish() {
   // The pages of one copy are checked side by side, up to CHECK_TOGETHER at a time (2026-12-14: a check is mostly
   // waiting on pages, and one after another a three-page copy took over two hours). Each check is its own process and
   // is handed its own page's pins, so nothing is shared between them but the machine.
-  const checkOne = async (p) => { try { p.verdict = await step('quality-check', async () => {
+  const checkOne = async (p) => { p.verdict = await step('quality-check', async () => {
     // Scripts of ours switched off for this job (PRESERVE_OFF, rules.mjs) leave the copy before it is checked.
     if (process.env.PRESERVE_OFF) for (const f of ['desktop.html', 'mobile.html']) { const file = path.join(p.stage, f); if (fs.existsSync(file)) fs.writeFileSync(file, stripOff(fs.readFileSync(file, 'utf8'))); }
     const args = path.join(p.siteDir, 'check-job.json');
@@ -225,13 +229,9 @@ async function finish() {
     const env = { ...process.env }; if (p.pins) env.PRESERVE_PINS = p.pins; else delete env.PRESERVE_PINS;
     await runCapped('node', ['gate.mjs', '--job', args], CHECK_CAP_MIN * 60e3, { cwd: HERE, label: 'quality-check', env });
     return JSON.parse(fs.readFileSync(path.join(p.siteDir, 'verdict.json'), 'utf8'));
-  }, p.path); } catch (e) { if (p.path === '') throw e; drop(p, e.message); } };
-  const waiting = [...pages]; let stopped = null;
-  // Every check that started is waited for, so none is left running behind a job that has already failed.
-  await Promise.all(Array.from({ length: Math.min(CHECK_TOGETHER, waiting.length) }, async () => {
-    while (waiting.length && !stopped) { try { await checkOne(waiting.shift()); } catch (e) { stopped = e; } }
-  }));
-  if (stopped) throw stopped;
+  }, p.path); };
+  // One that crashed is tried once more on a quiet machine (capped.mjs checkPages). PRESERVE_OFF=checkAgain
+  await checkPages(pages, { together: CHECK_TOGETHER, check: checkOne, again: !ruleOff('checkAgain'), room: CHECK_ROOM_GB > 0 ? { free: CHECK_ROOM_GB * 2 ** 30, settle: 90e3 } : null, main: (p) => p.path === '', log, lost: (p, e) => { if (p.path === '') throw e; drop(p, e.message); } });
 }
 const writePagesFile = () => { const f = path.join(WORK, `${id}.pages.json`); fs.writeFileSync(f, JSON.stringify(pages.map((p) => ({ path: p.path, source_url: p.url, dir: p.stage })))); return f; };
 // The copy's verdict is its worst page's; findings keep which page they're on once there is more than one. Fonts are

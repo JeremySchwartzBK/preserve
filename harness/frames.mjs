@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { sleep } from './lib.mjs';
+import { intoView, sleep } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
 
 // Players and maps keep their own handling (a still frame, a picture of the map).
@@ -46,7 +46,7 @@ function markControls() {
 }
 
 // In the frame: what it shows now, as HTML with no scripts, every address made absolute, and the CSS the browser has.
-function serialize(opt) {
+async function serialize(opt) {
   // (A frame the page wrote itself has no address of its own, "about:blank": addresses in it are read from the page's.)
   const here = /^about:/.test(location.href) ? document.baseURI : location.href;
   const abs = (u, b) => { try { return new URL(u, b || here).href; } catch { return u; } };
@@ -56,7 +56,15 @@ function serialize(opt) {
     // A stylesheet from another site (the widget's CDN) can't be read here: marked, and fetched by fillExt.
     let rules; try { rules = s.cssRules; } catch { if (s.href && !s.disabled) css += `/*pv-ext:${encodeURIComponent(s.href)}|${encodeURIComponent((s.media && s.media.mediaText) || '')}*/\n`; continue; }
     if (s.disabled) continue;
-    const txt = fixCss([...rules].map((r) => r.cssText).join('\n'), s.href || here);
+    let txt = [...rules].map((r) => r.cssText).join('\n');
+    // Read back this way, a border set from a variable whose color alone is set again after it comes out with its width
+    // and style empty: a ticket seller's cards lost their outline (2026-12-29). Such a stylesheet is taken as it was
+    // written, a file or a <style>, where it still holds the same rules. PRESERVE_OFF=frameCssAsWritten
+    if (!(opt && opt.readBack) && /[;{]\s*[a-z-]+:\s*;/.test(txt)) {
+      const own = s.href ? await fetch(s.href, { signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.text() : ''), () => '').catch(() => '') : (s.ownerNode && s.ownerNode.textContent) || '';
+      if (own.trim()) { try { const t = new CSSStyleSheet(); t.replaceSync(own); if (t.cssRules.length === rules.length) txt = own; } catch {} }
+    }
+    txt = fixCss(txt, s.href || here);
     const mt = s.media && s.media.mediaText;
     css += (mt && mt !== 'all' ? `@media ${mt}{${txt}}` : txt) + '\n';
   }
@@ -284,7 +292,7 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
       if (written && !(await f.evaluate(() => (document.body?.innerText || '').trim().length > 0 || document.images.length > 0).catch(() => false))) continue;
       const box0 = await el.boundingBox();
       if (!box0 || box0.width < 8 || box0.height < 8) continue;
-      await el.scrollIntoViewIfNeeded().catch(() => {});
+      await intoView(el);
       await f.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
       for (let i = 0; i < 16; i++) { if (await f.evaluate(() => (document.body?.innerText || '').trim().length > 0 || document.images.length > 0).catch(() => false)) break; await sleep(500); }
       await sleep(1000);
@@ -297,11 +305,17 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
       const controls = still ? [] : await f.evaluate(markControls).catch(() => []);
       if (!still) await f.evaluate(markDetails).catch(() => 0);
       await f.evaluate(snapBase);
-      const first = await f.evaluate(serialize);
+      const first = await f.evaluate(serialize, { readBack: ruleOff('frameCssAsWritten') });
       if (!first.text && !/<img|<svg/i.test(first.body)) { why('nothing drawn'); continue; }
       if (/verifying (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i.test(first.text.slice(0, 2000))) { why('bot check'); continue; }
       const startKey = controls.find((c) => c.active)?.label || null;
       const states = [{ key: startKey || '(start)', ...first }];
+      // The frame's own box as it stood with the view the visitor first sees. A press can have the page stretch it over
+      // the whole screen, or make it as tall as what opened, and a window that didn't close left it so: a ticket
+      // seller's trip card was saved as a frame laid over the phone's screen, with nothing where it had stood
+      // (2026-12-29). The saved content always starts on that first view, so the box is put back with it.
+      // PRESERVE_OFF=frameBoxBack
+      const style0 = await el.getAttribute('style');
       const details = [], budget = { n: MAX_DETAILS, bytes: MAX_DETAIL_BYTES, ok: true };
       await exploreDetails(page, el, f, states[0], details, budget);
       // Each view button in turn: a view is kept when it shows something the others don't and the frame stayed put.
@@ -318,7 +332,7 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
         await f.evaluate(markControls).catch(() => {});
         await f.evaluate(markDetails).catch(() => 0);
         await f.evaluate(snapBase);
-        const s = await f.evaluate(serialize);
+        const s = await f.evaluate(serialize, { readBack: ruleOff('frameCssAsWritten') });
         if (states.some((x) => x.text === s.text && x.body.length === s.body.length)) continue;
         states.push({ key: c.label, ...s });
         await exploreDetails(page, el, f, states[states.length - 1], details, budget);
@@ -329,6 +343,9 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
         await f.evaluate(markControls).catch(() => {});
         await f.click(`[data-pv-ctl="${startKey.replace(/["\\]/g, '\\$&')}"]`, { timeout: 4000 }).catch(() => {});
         await sleep(1000);
+      }
+      if (!ruleOff('frameBoxBack') && (await el.getAttribute('style')) !== style0) {
+        await el.evaluate((e, v) => (v === null ? e.removeAttribute('style') : e.setAttribute('style', v)), style0); await sleep(300);
       }
       states.push(...details);
       await fillExt(states, outDir, manifest, request);
@@ -371,7 +388,7 @@ async function exploreDetails(page, el, f, view, details, budget) {
     const take = !!(o && box0 && box1 && vp && Math.abs(box1.width - box0.width) + Math.abs(box1.height - box0.height) > 4
       && box1.width >= vp.width * 0.9 && box1.height >= vp.height * 0.9 && Math.abs(box1.y) < 4);
     if (o) {
-      const d = await f.evaluate(serialize, { ov: true });
+      const d = await f.evaluate(serialize, { ov: true, readBack: ruleOff('frameCssAsWritten') });
       let k = details.find((x) => x.text === d.text && x.view === view.key)?.key; // the same window over another view is saved again: it sits in that view
       if (!k && d.ov.length < budget.bytes) {
         k = `pv:d${details.length}`;
@@ -383,7 +400,8 @@ async function exploreDetails(page, el, f, view, details, budget) {
     // Close it the way a visitor would: Escape, else its close button. Then the view must be as it was.
     await f.evaluate(unmark).catch(() => {});
     const gone = () => f.evaluate(closed, o ? o.text : '').catch(() => false);
-    if (o && !(await gone())) {
+    // (Also one that swapped the whole view for another: nothing of it is saved, but it must not stay open.)
+    if ((o || !ruleOff('frameBoxBack')) && !(await gone())) {
       await page.keyboard.press('Escape').catch(() => {}); await sleep(500);
       if (!(await gone())) { await f.evaluate(pressClose).catch(() => {}); await sleep(600); }
     }

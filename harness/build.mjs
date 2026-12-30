@@ -1221,6 +1221,23 @@ addEventListener('resize',upd);addEventListener('load',upd);if(window.ResizeObse
 if(F.length){addEventListener('scroll',move,{passive:true});addEventListener('resize',move);addEventListener('load',move);if(window.ResizeObserver)new ResizeObserver(move).observe(document.documentElement);move()}
 })();</script>`;
 
+// The site puts each of those layers in place in one step the first time its section comes into view, and the capture may
+// record that step as an entrance (16 ms long). Played in the copy it holds the layer where it stood at that moment,
+// over the place PARALLAX7_SCRIPT gives it: six full-screen photos of a photographer's page were white (2026-12-29).
+// Moves are taken out of the entrances of a layer and its picture; a fade stays. PRESERVE_OFF=parallax7NoEntrance
+export function parallax7Entrances($) {
+  if (ruleOff('parallax7NoEntrance')) return 0;
+  let n = 0;
+  $('[data-parallax-item][data-parallax-id][data-pv-reveal],[data-parallax-item][data-parallax-id] [data-parallax-image-wrapper][data-pv-reveal]').each((_, el) => {
+    let c; try { c = JSON.parse($(el).attr('data-pv-reveal')); } catch { return; }
+    if (!Array.isArray(c && c.a) || !c.a.some((x) => (x.k || []).some((f) => 'transform' in f || 'translate' in f))) return;
+    c.a = c.a.map((x) => ({ ...x, k: (x.k || []).map(({ transform, translate, ...f }) => f) })).filter((x) => x.k.some((f) => Object.keys(f).some((k) => !/^(offset|easing|composite)$/.test(k))));
+    if (c.a.length) $(el).attr('data-pv-reveal', JSON.stringify(c)); else $(el).removeAttr('data-pv-reveal');
+    n++;
+  });
+  return n;
+}
+
 // Squarespace's "liquid" image effect (capture.mjs mediaBackgrounds, data-pv-liquid; Xanadu, 2026-11-27): the picture
 // ripples slowly, as if seen through moving water. Our own drawing, not Squarespace's: smooth noise that drifts along
 // "rotation" at "speed" and changes shape at "morphSpeed" bends the picture by "intensity", in blobs sized by "scale",
@@ -1586,8 +1603,12 @@ export function revealOverStep($) {
 // same note a link to elsewhere does: the press is handed to a link nobody sees, so the words are the viewer's own.
 // PRESERVE_OFF=otherPlayerNote
 export function otherPlayer($, el) {
+  // One whose own press was recorded is left to that. (A recorded change's mark on a box around it says nothing about it:
+  // the phone page's body carries one wherever the menu was opened, and there no play button spoke, 2026-12-29.)
+  const recorded = (e) => { let D; try { D = JSON.parse($('#preserve-acts-data').html() || '[]'); } catch { return false; }
+    return D.some((d) => d.k === 'c' && (d.t || []).some((id) => { const t = $(`[data-pv-at="${id}"]`); return t.is(e) || t.closest(e).length || t.has(e[0]).length; })); };
   const e = $(el), src = (/<iframe\b[^>]*\ssrc=["']((?:https?:)?\/\/[^"']+)/i.exec(e.attr('data-html') || '') || [])[1];
-  if (!src || ruleOff('otherPlayerNote') || e.closest('a[href],[data-pv-at],[data-pv-lightbox-btn]').length || e.find('iframe,video').length) return false;
+  if (!src || ruleOff('otherPlayerNote') || e.closest('a[href],[data-pv-lightbox-btn]').length || e.find('iframe,video').length || recorded(e)) return false;
   e.attr('data-pv-embed-none', ''); return true;
 }
 export const NO_PLAYER_SCRIPT = `<script id="preserve-no-player">(function(){
@@ -2283,7 +2304,7 @@ addEventListener('resize',free)})()</script>`;
 const ACT_SCRIPT = `<script id="preserve-acts">(function(){
 var D;try{D=JSON.parse(document.getElementById('preserve-acts-data').textContent)}catch(x){return}if(!D||!D.length)return;
 function at(id){return document.querySelector('[data-pv-at="'+id+'"]')}
-var on=[];
+var on=[],ours=function(){};
 // Closing undoes only the class names opening really changed: a name the press took away on the live page but the
 // saved page never carried (Maiden Home's header lost "scrolled-past-header" when a menu opened, recorded part way
 // down the page) was handed to the header when the menu closed, and stayed. Our stylesheet, showing each menu in
@@ -2303,7 +2324,7 @@ if(c[0].some(function(x){return !e.classList.contains(x)})||c[1].some(function(x
 // it answers only while that one is open, and goes with it, the deepest first.
 function under(i){var d=D[i];if(d.id)D.forEach(function(o,j){if(on[j]&&o.k==='n'&&o['in']===d.id)set(j,0)})}
 function upOf(d){for(var j=0;j<D.length;j++)if(D[j].id===d['in'])return j;return -1}
-function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;if(!v)under(i);on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)})}
+function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;if(!v)under(i);on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)});ours()}
 // A dialog the live page opens as a modal is lifted over the page by the browser; opened by its attribute alone it stays
 // where it stands in the page, out of sight (interact.mjs modalDialogs). Its dimmer is put back with it, and Escape or a
 // press beside it, which the browser and the site answer on the live page, close the state too.
@@ -2401,6 +2422,18 @@ var box=at(g);if(box&&window.IntersectionObserver)new IntersectionObserver(funct
 window.__pvPlays=(window.__pvPlays||[]);window.__pvPlays.push({T:T,clock:function(){return(performance.now()-t0)%T}});
 raf=requestAnimationFrame(tick)});
 var hov=window.matchMedia&&matchMedia('(hover: hover)').matches;
+// The same for the pointer. An owner's script kept in the copy lights a card itself, by a class name our record of that
+// effect also switches: the record of one card had put out another's words, or its own, on two cards of six (60-site
+// test, 2026-12-29). A recorded hover of class names alone, one of them written in such a script, first waits a quarter
+// of a second; when anything but us switches one of its names, all such hovers with that name are left to the script.
+// window.__pvNoHovTheirs switches it off.
+(function(){if(!hov||window.__pvNoHovTheirs||!window.MutationObserver)return;var code='',L=[],E=[];
+[].forEach.call(document.querySelectorAll('script[data-pv-owner]'),function(x){code+=x.textContent+'\\n'});if(!code)return;
+D.forEach(function(d){if(d.k!=='h'||(d.add&&d.add.length)||d.re)return;var n=[],id;for(id in d.ch){var c=d.ch[id];if(!c.c||c.s||c.m||c.a||c.x||c.w)return;c.c[0].concat(c.c[1]).forEach(function(x){if(n.indexOf(x)<0)n.push(x)})}
+n=n.filter(function(x){return code.indexOf(x)>=0});if(!n.length)return;d.ask=1;L.push([d,n]);for(id in d.ch){var e=at(id);if(e&&E.indexOf(e)<0)E.push(e)}});
+if(!L.length)return;var ob=new MutationObserver(function(R){var f=[];R.forEach(function(r){var a=(r.oldValue||'').split(/\\s+/);L.forEach(function(q){q[1].forEach(function(x){if(f.indexOf(x)<0&&(a.indexOf(x)>=0)!==r.target.classList.contains(x))f.push(x)})})});
+if(f.length)L.forEach(function(q){if(q[0].own||!q[1].some(function(x){return f.indexOf(x)>=0}))return;q[0].own=1;var i=D.indexOf(q[0]);if(on[i]){on[i]=false;delete q[0].did}})});
+E.forEach(function(e){ob.observe(e,{attributes:true,attributeFilter:['class'],attributeOldValue:true})});ours=function(){ob.takeRecords()}})();
 function parts(d){var l=[];d.t.concat(Object.keys(d.ch),d.add||[]).forEach(function(id){var e=at(id);if(e&&l.indexOf(e)<0)l.push(e)});return l}
 function cover(e){var r=e.getBoundingClientRect();return r.width>=innerWidth*0.95&&r.height>=innerHeight*0.95}
 function inside(d,n){return parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&e.contains(n)})||(!!d.id&&D.some(function(o,j){return on[j]&&o.k==='n'&&o['in']===d.id&&inside(o,n)}))}
@@ -2423,7 +2456,8 @@ if(on[i]?(has(u.by,n)||(u.again&&has(d.t,n))):(has(d.t,n)&&on[upOf(d)])){e.preve
 if(u.tab&&!on[i])D.forEach(function(o,j){if(on[j]&&o.k==='n'&&(o.u||{}).tab&&o['in']===d['in'])set(j,0)});set(i,on[i]?0:1,1);return}}},true)})();
 D.forEach(function(d,i){var u=d.u||{};if(d.k==='n')return;d.t.forEach(function(id){var t=at(id);if(!t)return;
 if(d.k==='h'){if(!hov)return;var tm;
-t.addEventListener('mouseenter',function(){clearTimeout(tm);D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&((o.u||{}).set!=null?o.u.set===u.set:!holds(o,t)))set(j,0)});set(i,1)});
+function enter(){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&((o.u||{}).set!=null?o.u.set===u.set:!holds(o,t)))set(j,0)});set(i,1)}
+t.addEventListener('mouseenter',function(){clearTimeout(tm);if(d.own)return;if(!d.ask)return enter();clearTimeout(d.wait);d.wait=setTimeout(function(){if(d.own||!t.matches(':hover'))return;d.ask=0;enter()},250)});
 if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
@@ -2544,8 +2578,26 @@ E.forEach(function(p){var e=p[0],c=p[1],s=c.s0;c.b.forEach(function(b){if(top[b[
 [0,1].forEach(function(w){c.v.forEach(function(x){var on=s.indexOf(x)>=0;if(on!=w)return;var m=/^\\[([\\w-]+)=([\\w-]*)\\]$/.exec(x);if(!m){if(e.classList.contains(x)!==on)e.classList.toggle(x,on)}else if(on){if(e.getAttribute(m[1])!==m[2])e.setAttribute(m[1],m[2])}else if(e.getAttribute(m[1])===m[2])e.removeAttribute(m[1])})})});
 document.documentElement.setAttribute('data-pv-spys',key.join('|'))}
 var q=0;function tick(){if(q)return;q=requestAnimationFrame(function(){q=0;set()})}
-set();addEventListener('scroll',tick,{passive:true});addEventListener('resize',tick);addEventListener('load',tick);
+function go(){set();addEventListener('scroll',tick,{passive:true});addEventListener('resize',tick);addEventListener('load',tick)}
+if(window.__pvSpyOpen==null||scrollY>0)return go();
+E.forEach(function(p){getComputedStyle(p[0]).opacity});requestAnimationFrame(function(){requestAnimationFrame(go)});setTimeout(function(){if(document.documentElement.getAttribute('data-pv-spys')===window.__pvSpyOpen)go()},1500);
 })();</script>`;
+// Names such a part carries at the top of the page that the page as it was sent does not have: the site's own script
+// puts them on as the page opens, so the photos of the first screen slide in, and in the copy they were just there while
+// the ones further down slid in (60-site test, 2026-12-29). Noted beside the switches (`o`); own-css.mjs writes the look
+// before them and names it on the root in the head, and the stand-in above puts the names on. Only parts found by their
+// own id in the page as sent. PRESERVE_OFF=opensWith
+export function opensWith($, sent) {
+  if (!sent || ruleOff('opensWith')) return 0;
+  const S = cheerio.load(sent); let n = 0;
+  $('[data-pv-spy][id]').each((_, el) => { try {
+    const c = JSON.parse($(el).attr('data-pv-spy')); if (!c.s0?.length) return;
+    const was = S('[id]').filter((_, e) => S(e).attr('id') === $(el).attr('id')); if (was.length !== 1) return;
+    const o = c.s0.filter((x) => x[0] !== '[' && !was.hasClass(x)); if (!o.length) return;
+    c.o = o; $(el).attr('data-pv-spy', JSON.stringify(c)); n++;
+  } catch { /* not ours */ } });
+  return n;
+}
 
 // Films that play only under the pointer (capture.mjs hoverVideos, data-pv-vhov): each plays, silently, while the
 // pointer is on it, and stops when it leaves. Not on Squarespace copies (capture marks none there).
@@ -3808,7 +3860,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (!splitLate) splitText($);
       if ($('[data-pv-scrollshow]').length) $('body').append(SCROLL_SHOW_SCRIPT);
       if ($('[data-pv-goto]').length) $('body').append(GOTO_SCRIPT);
-      if ($('[data-pv-spy]').length) $('body').append(SPY_SCRIPT);
+      if ($('[data-pv-spy]').length) {
+        const sent = path.join(siteDir, 'server.html'), n = opensWith($, fs.existsSync(sent) ? fs.readFileSync(sent, 'utf8') : ''); if (n) (report.opensWith ||= {})[outName] = n;
+        $('body').append(SPY_SCRIPT);
+      }
       if ($('[data-pv-hscroll]').length) $('body').append(HEADER_SCROLL_SCRIPT);
       { const css = wbandCss($('[data-pv-wband]').map((_, e) => $(e).attr('data-pv-wband')).get()); if (css) $('head').append(`<style id="preserve-wbands">${css}</style>`); }
       if (otherPlatform() && !ruleOff('dirRestLooks')) dirRestLooks($);
@@ -3823,7 +3878,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-film]').length && $('[data-pv-film-on]').length) $('body').append(FILM_SCRIPT);
       if ($('video[data-pv-vhov]').length) $('body').append(VHOV_SCRIPT);
       if ($('html[data-pv-glide]').length) $('body').append(GLIDE_SCRIPT);
-      if ($('[data-parallax-item][data-parallax-id]').length) $('body').append(PARALLAX7_SCRIPT);
+      if ($('[data-parallax-item][data-parallax-id]').length) { parallax7Entrances($); $('body').append(PARALLAX7_SCRIPT); }
       // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
       if ($('[data-pv-sfx]').length) { $('[data-pv-sfx]').removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w data-pv-scroll-h data-pv-scroll-hu'); $('body').append(SETTINGS_FX_SCRIPT); }
       { const n = revealOverStep($); if (n) (report.revealOverStep ||= {})[outName] = n; }
@@ -3875,7 +3930,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         dropCarouselArrowActs($);
         if (otherPlatform() && !ruleOff('actsWindowTall') && outName !== 'index.html') actsWindowTall($, PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.height);
         fixSharedAdds($);
-        $('body').append(ACT_SCRIPT);
+        $('body').append((ruleOff('hoverTheirs') ? '<script>window.__pvNoHovTheirs=1</script>' : '') + ACT_SCRIPT);
         if (otherPlatform() && !ruleOff('faintTapPass')) $('body').append(FAINT_TAP_SCRIPT);
       }
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);

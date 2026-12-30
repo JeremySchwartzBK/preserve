@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles, withoutAddresses, otherPlatform } from './lib.mjs';
+import { intoView, PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles, withoutAddresses, otherPlatform } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
@@ -268,7 +268,7 @@ async function embedStills(layout, pageUrl) {
     // until a site check on Squarespace. PRESERVE_OFF=playerOwnAddress
     const real = otherPlatform() && !ruleOff('playerOwnAddress') ? playerAddress(new URL(src, pageUrl).pathname + new URL(src, pageUrl).search, VARIANT) : null;
     if (real) { await f.evaluate((el, u) => { el.src = u; }, real).catch(() => {}); await sleep(1500); }
-    await f.scrollIntoViewIfNeeded().catch(() => {}); await sleep(4000);
+    await intoView(f); await sleep(4000);
     // Fixed headers and badges would otherwise land in the photo.
     await page.evaluate(() => { for (const el of document.querySelectorAll('body *')) if (getComputedStyle(el).position === 'fixed') el.style.visibility = 'hidden'; });
     const box = await f.boundingBox();
