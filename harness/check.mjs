@@ -940,8 +940,10 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // taken when the first screen has something to ask about, the live page and the copy could differ in nothing but
       // that. Spence's tab headings, 92 px below a phone's first screen, were held as an entrance the copy had lost
       // while the copy played it exactly as the live page does (Shopify working set, 2026-12-22). Such a part goes on
-      // to the next screen as it stood before the detour. Not Squarespace until a site check there. PRESERVE_OFF=dipKeepsAhead
-      if (dipped && otherPlatform() && !ruleOff('dipKeepsAhead')) { const foot = (await page.evaluate(() => scrollY + innerHeight).catch(() => 0)); for (const [k, c] of C) { const n = ahead.get(k); if (foot && c[1] >= foot && n && changed(c, n)) ahead.set(k, c); } }
+      // to the next screen as it stood before the detour. On Squarespace too since 2026-12-30: a film page's quote 175 px below the first
+      // screen, played as on the live page, was held as lost, since only the copy's first screen had something to ask
+      // about. PRESERVE_OFF=dipKeepsAhead
+      if (dipped && !ruleOff('dipKeepsAhead')) { const foot = (await page.evaluate(() => scrollY + innerHeight).catch(() => 0)); for (const [k, c] of C) { const n = ahead.get(k); if (foot && c[1] >= foot && n && changed(c, n)) ahead.set(k, c); } }
       if (process.env.PV_DEBUG_ENT_SEL) { const ks = await page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.__pvLk).filter(Boolean), process.env.PV_DEBUG_ENT_SEL).catch(() => []); for (const k of ks) console.log('ENTSEL screen', i, JSON.stringify({ a: A.get(k), b: B.get(k), c: C.get(k), linked: linked.has(k), self: selfMoving.has(k), beside: B.has(k) && beside(B.get(k)), cand: cand.includes(k) })); }
       for (const [k, b] of B) {
         const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k) || beside(b) || selfMoving.has(k)) continue;

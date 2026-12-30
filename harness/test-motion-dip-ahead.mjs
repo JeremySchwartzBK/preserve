@@ -30,6 +30,7 @@ const srv = await serve(root), browser = await launch();
 try {
   const at = (p) => `http://127.0.0.1:${srv.address().port}/${p}/desktop`;
   const below = (m) => Object.values(m.__entrances || {}).filter((e) => (e.at?.pageY || 0) > 900).length;
+  delete process.env.PRESERVE_PLATFORM;   // the detour rule holds on Squarespace too since 2026-12-30
   const plain = await probeMotion(browser, at('plain'), 'desktop');
   assert.equal(below(plain), 1, 'with no detour the part below the first screen is seen coming in: ' + JSON.stringify(plain.__entrances));
   const opens = await probeMotion(browser, at('opens'), 'desktop');
@@ -37,7 +38,7 @@ try {
   process.env.PRESERVE_OFF = 'dipKeepsAhead';
   const old = await probeMotion(browser, at('opens'), 'desktop');
   assert.equal(below(old), 0, 'rule off: the detour spends it, as before: ' + JSON.stringify(old.__entrances));
-  delete process.env.PRESERVE_OFF;
+  delete process.env.PRESERVE_OFF; process.env.PRESERVE_PLATFORM = 'shopify';
   const foot = (m) => Object.values(m.__entrances || {}).filter((e) => /contact/i.test(e.at?.label || '') || (e.at?.pageY || 0) > 1750).length;
   const rises = await probeMotion(browser, at('rises'), 'desktop');
   assert.equal(foot(rises), 0, 'a footer that follows the scroll has not come in: ' + JSON.stringify(rises.__entrances));
