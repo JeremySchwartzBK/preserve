@@ -7521,6 +7521,15 @@ export async function widthSizes(page, prof) {
     for (const w in S) { const v = at0(S[w], id, p); if (v == null) continue; rows.push([+w, v]); if (!wsSame(v, base)) differs = true; }
     if (!differs || rows.length < 3) continue;
     if (Object.keys(again).some((w) => !wsSame(at0(again[w], id, p), at0(S[w], id, p)))) { moving++; continue; }
+    // The same at every other width, narrower and wider alike, and otherwise only at the width that was not come to by
+    // a change of the window: that is what the page does when the window changes, not what it is at a width. A blog
+    // list hides its posts each time, lays them out and fades them back in, later than we look; the third post was
+    // missing from the copy at every width but the capture's (2026-12-30). Marks and what shows or hides a part only:
+    // a size is read as before. PRESERVE_OFF=resizeNotWidth
+    if (!ruleOff('resizeNotWidth') && /^[.?]|^(opacity|visibility|display|transform|scale)$/.test(p)) {
+      const oth = rows.filter((r) => r[0] !== W);
+      if (oth.length >= 4 && oth.some((r) => r[0] < W) && oth.some((r) => r[0] > W) && oth.every((r) => r[1] === oth[0][1])) { notBack++; continue; }
+    }
     // Back at its own width the page may write the value in another way than it did on load ("100%" where the first
     // layout wrote pixels): what it writes now is what the saved page holds, and it counts when it sits in line with
     // the widths on either side. A value that is simply somewhere else (a slideshow that moved on) is left out.

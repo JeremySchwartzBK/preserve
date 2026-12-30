@@ -157,5 +157,20 @@ function room(){var b=document.getElementById('bar');document.body.style.marginT
   };
   assert.deepEqual(await room(), [0, 76, 0], 'the copy leaves the room where the live page does');
   assert.deepEqual(await room('bodyRoom'), [0, 0, 0], 'with the rule off the bar covers the page');
+
+  // A list that hides its items whenever the window changes and brings them back a second later (.gone, and opacity on
+  // the last), beside one the site hides in windows under 1200 only (.small). PRESERVE_OFF=resizeNotWidth
+  const LIST = `<!doctype html><body><style>.gone,.small{visibility:hidden}</style><p id="a">A</p><p id="b">B</p><p id="c">C</p><script>
+var a=document.getElementById('a'),b=document.getElementById('b'),c=document.getElementById('c'),t;function small(){c.classList.toggle('small',innerWidth<1200)}small();
+addEventListener('resize',function(){small();a.className='gone';b.style.opacity='0';clearTimeout(t);t=setTimeout(function(){a.className='';b.style.opacity=''},700)});</script></body>`;
+  const list = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await pg.route('https://list.test/**', (r) => r.fulfill({ contentType: 'text/html', body: LIST }));
+    await pg.goto('https://list.test/'); await sleep(200); await widthSizes(pg, 'desktop'); delete process.env.PRESERVE_OFF;
+    const out = await pg.evaluate(() => ['a', 'b', 'c'].map((i) => Object.keys(JSON.parse(document.getElementById(i).getAttribute('data-pv-ws') || '{}')).filter((k) => k !== '~').join())); await pg.close(); return out;
+  };
+  assert.deepEqual(await list(), ['', '', '.small'], 'only the mark that follows the window is kept');
+  assert.equal((await list('resizeNotWidth'))[0], '.gone', 'with the rule off the resize is taken for the width');
 } finally { await browser.close(); }
 console.log('width sizes: ok');
