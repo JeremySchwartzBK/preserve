@@ -363,5 +363,18 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
   // One level further in: "Women" holds a row that opens more; dead only where the copy's opens nothing (Girlfriend).
   const deep = [{ state: 'pressed', name: 'shop', opened: 8, inner: { name: 'tops', opened: 5 } }], c1 = (n) => [{ state: 'pressed', name: 'shop', opened: 8, ...(n === null ? {} : { inner: { name: 'tops', opened: n } }) }];
   assert.deepEqual([0, 5, null].map((n) => deadRows(deep, c1(n)).length), [1, 0, 0]);
+  // An opened menu told by a mark its first inner press takes away (the header's data-lock) while another part holds a
+  // lasting one (the page's body): its look stays as a row opens (Burnside, 2026-12-30).
+  for (const off of ['', 'levelMarksElsewhere']) {
+    const recs = [{ k: 'c', id: 'p0', t: ['1'], ch: { 9: { c: [['menu-on'], []] }, 3: { a: { 'data-lock': [null, '1'] } } }, add: [], u: { again: true } }, { k: 'n', id: 'n0', in: 'p0', t: ['4'], ch: { 3: { a: { 'data-lock': ['1', null] } }, 5: { c: [['out'], []] } }, add: [], u: { again: true } }];
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button,a{display:block;height:44px}#find,#rows,#in{display:none}.menu-on #find,.menu-on #rows,#in.out{display:block}.menu-on #bar{background:rgb(40,40,40)}</style></head><body data-pv-at="9"><header data-pv-at="3"><div id="bar"><button data-pv-at="1">=</button><p id="find">Search</p></div><div id="rows"><button data-pv-at="4">Men</button><div id="in" data-pv-at="5"><a href="/t">Tops</a></div></div></header><main style="height:2000px">Shop</main><script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(recs)}</script>${ACT_SCRIPT}</body></html>`;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')); fs.mkdirSync(path.join(dir, 'a')); for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `${l}.html`), src);
+    if (off) process.env.PRESERVE_OFF = off; const r = await ownCss(dir); delete process.env.PRESERVE_OFF; for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
+    const q = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await q.goto('file://' + path.join(dir, 'mobile.html'));
+    const tap = async (n) => { await q.locator(`[data-pv-at="${n}"]`).tap(); await q.waitForTimeout(150); return q.evaluate(() => ['#find', '#rows', '#in'].map((x) => +!!document.querySelector(x).getClientRects().length).join('') + getComputedStyle(document.querySelector('#bar')).backgroundColor); };
+    assert.equal(await tap(1), '110rgb(40, 40, 40)', off); const open = await tap(4);
+    if (off) assert.notEqual(open, '111rgb(40, 40, 40)', off); else { assert.equal(open, '111rgb(40, 40, 40)'); assert.equal(await tap(4), '110rgb(40, 40, 40)'); }
+    await q.context().close();
+  }
   console.log('ok');
 } finally { await b.close(); }

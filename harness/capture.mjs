@@ -1431,7 +1431,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
-  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest, markFirst, boxArrows, markTurns, turnEntrances, picksMarked]) => {
+  return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest, markFirst, boxArrows, markTurns, turnEntrances, picksMarked, noMoreAsked]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const BLOCK = '[id^="block-"],.sqs-block,[data-block-id],section[data-section-id],.shopify-section[id]';
@@ -1561,7 +1561,19 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
     const keepKeys = (e) => { if (keyHolder && e.target instanceof Node && keyHolder.contains(e.target)) e.stopImmediatePropagation(); };
     if (anyKeys) { addEventListener('focusin', keepKeys, true); addEventListener('focus', keepKeys, true); }
     let cLast = null;
+    // (noMoreAsked, told where the walk begins.) One left to play until it stood still and taken again is known to play
+    // by itself: its requests are held from the start.
+    let askedAgain = null; const playsSelf = new Set();
+    const holdAsks = (res) => {
+      if (!noMoreAsked || askedAgain) return;
+      const F = window.fetch, X = XMLHttpRequest.prototype, O = X.open, S = X.send, never = new WeakSet(), note = () => { res.unasked = (res.unasked || 0) + 1; };
+      window.fetch = function (u, o) { const m = String((o && o.method) || (u && u.method) || 'GET').toUpperCase(); if (m !== 'GET') return F.apply(this, arguments); note(); return new Promise(() => {}); };
+      X.open = function (m) { if (String(m).toUpperCase() === 'GET') never.add(this); else never.delete(this); return O.apply(this, arguments); };
+      X.send = function () { if (never.has(this)) { note(); return undefined; } return S.apply(this, arguments); };
+      askedAgain = () => { window.fetch = F; X.open = O; X.send = S; askedAgain = null; };
+    };
     for (const [block, g] of queue) {
+      if (askedAgain) askedAgain();
       keyHolder = null; if (cLast) cLast.disconnect();
       // A page of many boxes with carousel-like names (Shopify): what is left when the time is up stays as it is.
       if (allMs && performance.now() - T0 > allMs) { out.push({ skip: 'out of time' }); break; }
@@ -1589,7 +1601,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // in, the old one put away a second later) rests between its stages longer than settle() waits.
       const calm = async (ms) => { let a = snap(), t = performance.now(); const t0 = t; while (performance.now() - t < ms && performance.now() - t0 < 4000) { await sleep(100); const b = snap(); if (!same(a, b)) { a = b; t = performance.now(); } } return a; };
       // A slick carousel's own arrows may be drawn afresh on every step (React, SuperCLEAN's reviews row): only its slides count.
-      const growIn = (g.classList.contains('slick-slider') && g.querySelector('.slick-track')) || g, grown0 = growIn.querySelectorAll('*').length;
+      const growIn = (g.classList.contains('slick-slider') && g.querySelector('.slick-track')) || g, grown0 = growIn.querySelectorAll('*').length; if (playsSelf.has(g)) holdAsks(res);
       // Parts the gallery's code puts only in the slide or dot that is current, taking them out of the one before (React:
       // the shown slide's words and buttons, the running dot's progress bar; Lucid Motors' hero, custom-built sites,
       // round 4, 2026-12-23). The gallery seemed to add and remove elements as it moved and was left out, so the copy's
@@ -1895,6 +1907,11 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       const classes = (st) => st.map((x) => x[0] + '|' + x[2]).join('\n');
       const whole = !!auto && !inst && dwell >= 3000 && autoBack;
       const t1 = performance.now();
+      // A row that plays by itself and asks its maker for more items as it comes to its last (a review app's strip:
+      // twenty cards, then 42, 61, 80) never comes round while it is watched, so it was given up and stood still in the
+      // copy (Rosie Ray, 2026-12-30). While such a row is watched, what the page asks for gets no answer: the row goes
+      // round the cards it has, as the live one does until the answer is there. PRESERVE_OFF=noMoreAsked
+      if (auto && !inst) holdAsks(res);
       for (let k = 1; k < (total > 1 ? Math.min(total, maxSteps) : maxSteps) && performance.now() - t1 < (auto && !inst ? maxMs * 2 : maxMs); k++) {
         tArm(states[states.length - 1]); await step();
         await sleep(250);
@@ -1921,7 +1938,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // went unrecorded and stood still in the copy; Shopify held-back stores, 2026-12-22): it is left to play
           // until a few turns pass with nothing new, then recorded again.
           if (anyKeys && auto && !inst && !built.has(g)) {
-            built.add(g);
+            built.add(g); playsSelf.add(g);
             const t9 = performance.now();
             for (let c = growIn.querySelectorAll('*').length, still = 0; still < 3 && performance.now() - t9 < 45000;) { await sleep(auto + 300); const n = growIn.querySelectorAll('*').length; still = n === c ? still + 1 : 0; c = n; }
             queue.push([block, g]); res.skip = 'the gallery builds its slides as it plays: recorded again with them built'; break;
@@ -1956,7 +1973,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         }
         states.push(s); dt.push(gap); geos.push(geo()); labs.push(labAt()); marks.push(markAt()); idx.push(at0()); holds.push(cObs ? cHeld() : null); track.on = false;
       }
-      track.on = false;
+      track.on = false; if (askedAgain) askedAgain();
       // The first change came some way into a rest, whenever the recording began: its time is no measure of that rest.
       // Where the others are evenly paced it takes theirs. Yellowbox's photo strip rests three seconds on each of its
       // three stops, and the copy hurried through one of them in 1.4 (2026-12-28). PRESERVE_OFF=firstRest
@@ -2555,9 +2572,9 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         for (const x of [d, ...d.querySelectorAll('[data-pv-reveal]')]) if (x.hasAttribute('data-pv-reveal')) { x.removeAttribute('data-pv-reveal'); res.entrancesLeft = (res.entrancesLeft || 0) + 1; } }
       res.moving = moving.length; res.id = id++;
     }
-    keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
+    if (askedAgain) askedAgain(); keyHolder = null; removeEventListener('focusin', keepKeys, true); removeEventListener('focus', keepKeys, true);
     return out;
-  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn'), otherPlatform() && !ruleOff('autoFoundArrows'), otherPlatform() && !ruleOff('firstRest'), otherPlatform() && !ruleOff('pickByMark'), otherPlatform() && !ruleOff('boxArrows'), otherPlatform() && !ruleOff('markTurns'), otherPlatform() && !ruleOff('turnEntrances'), otherPlatform() && !ruleOff('picksMarked')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, watchMs, maxSteps, maxMs, allMs, anyKeys, anyKeys && !ruleOff('arrowRows'), otherPlatform() && !ruleOff('picksPerRound'), otherPlatform() && !ruleOff('stagedFade'), otherPlatform() && !ruleOff('dragHiddenArrows'), !ruleOff('galleryAutoBack'), otherPlatform() && !ruleOff('galleryStagedWatch'), otherPlatform() && !ruleOff('galleryFoundControls'), otherPlatform() && !ruleOff('galleryStepVars'), otherPlatform() && !ruleOff('galleryCurrentParts'), !ruleOff('arrowBothSides'), otherPlatform() && !ruleOff('galleryFirstSlide'), otherPlatform() && !ruleOff('pickerSkipPause'), otherPlatform() && !ruleOff('pickerOrder'), otherPlatform() && !ruleOff('homeOnlyDiffers'), otherPlatform() && !ruleOff('selfSteppingRows'), otherPlatform() && !ruleOff('slimGalleries'), otherPlatform() && !ruleOff('nativeRowStays') ? (ruleOff('nativeRowStacked') ? 1 : 2) : 0, otherPlatform() && !ruleOff('arrowsRestLook'), otherPlatform() && !ruleOff('timerOrder'), otherPlatform() && !ruleOff('wordsBeside'), otherPlatform() && !ruleOff('dragBackAgain'), otherPlatform() && !ruleOff('dragOwnRow'), otherPlatform() && !ruleOff('arrowsTapped'), otherPlatform() && !ruleOff('timerRing'), otherPlatform() && !ruleOff('homeRedrawn'), otherPlatform() && !ruleOff('autoFoundArrows'), otherPlatform() && !ruleOff('firstRest'), otherPlatform() && !ruleOff('pickByMark'), otherPlatform() && !ruleOff('boxArrows'), otherPlatform() && !ruleOff('markTurns'), otherPlatform() && !ruleOff('turnEntrances'), otherPlatform() && !ruleOff('picksMarked'), otherPlatform() && !ruleOff('noMoreAsked')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Content that fades or slides in the first time it comes into view, played by the template's own script (gap 4, Dec 4:
@@ -3324,7 +3341,11 @@ export const INTRO_INIT = (o) => {
   const R = window.__pvIntro = { done: false, by: new Map() };
   let t0 = null, end = Infinity; const seenA = new WeakSet(), moved = new Set(), tracks = new Map();
   let scrolled = -1e9; addEventListener('scroll', () => { scrolled = document.timeline.currentTime; }, { passive: true, capture: true });
+  // (With what stands up to half a window below it, for the animations: a site can start those of a section that begins
+  // at the fold with the page, its cards rising from further down, and a visitor who scrolls at once sees them. In the
+  // copy they were simply there: Burnside, held-back stores, 2026-12-30. Other platforms. PRESERVE_OFF=introBelowFold)
   const first = (e) => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width * r.height > 40 && scrollY < 5; };
+  const below = (e) => { if (first(e)) return true; if (!o.below) return false; const t = getComputedStyle(e).transform; let y = 0; try { if (t !== 'none') y = new DOMMatrix(t).f; } catch {} const r = e.getBoundingClientRect(); return r.top - Math.max(0, y) < innerHeight * 1.5 && r.bottom > 0 && r.width * r.height > 40 && scrollY < 5; };
   const lookOf = (e) => { const c = getComputedStyle(e); return P.map((p) => c[p]); };
   // Whether a part stands at the end of an animation it was seen with: each property of its last frame as it is now.
   const atEnd = (e, rec) => {
@@ -3368,7 +3389,7 @@ export const INTRO_INIT = (o) => {
   const noteAnims = (now) => {
     for (const a of document.getAnimations()) {
       if (seenA.has(a)) continue; seenA.add(a);
-      const e = a.effect && a.effect.target, tm = a.effect && a.effect.getTiming && a.effect.getTiming(); if (!e || !tm || !isFinite(tm.iterations) || !first(e)) continue;
+      const e = a.effect && a.effect.target, tm = a.effect && a.effect.getTiming && a.effect.getTiming(); if (!e || !tm || !isFinite(tm.iterations) || !below(e)) continue;
       const k = a.effect.getKeyframes().map((f) => { const o = { offset: f.computedOffset, easing: f.easing || 'linear' }; for (const p of P) if (f[p] != null && f[p] !== '') o[p] = f[p]; return o; }).filter((f) => P.some((p) => f[p] != null));
       // An animation written with its end only starts from the part as it stands (a motion library sets the start look
       // apart, in no time at all, and then names just the end): it was passed over as half an animation, and the
@@ -8459,7 +8480,7 @@ export async function capture(url, outDir, opts = {}) {
     await ctx.addInitScript(VIEW_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
-    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst'), early: otherPlatform() && !ruleOff('introEarly'), endOnly: otherPlatform() && !ruleOff('introEndOnly'), lost: otherPlatform() && !ruleOff('introLostFrames') });
+    if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst'), early: otherPlatform() && !ruleOff('introEarly'), endOnly: otherPlatform() && !ruleOff('introEndOnly'), lost: otherPlatform() && !ruleOff('introLostFrames'), below: otherPlatform() && !ruleOff('introBelowFold') });
     if (!ruleOff('swaps')) await ctx.addInitScript(CHURN_INIT);
     if (!ruleOff('countUps')) await ctx.addInitScript(COUNT_INIT);
     const page = await ctx.newPage();

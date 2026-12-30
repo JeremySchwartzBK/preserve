@@ -35,6 +35,15 @@ export function imageHints($) {
     // Other platforms. PRESERVE_OFF=slideDecode
     if (slideDecode && ($(el).closest('[data-pv-gal]').length || selfPlaying(el))) $(el).removeAttr('decoding'); else $(el).attr('decoding', 'async'); });
 }
+// The photos of a row a visitor moves by hand, fetched once the page has loaded and the row is near the window. They came
+// only as they came into view: "previous" on a row's first slide runs past all the others to the last, and Burnside's
+// went by white where the live ones stand ready (held-back stores, 2026-12-30). The first screen waits for none of
+// them. Other platforms. PRESERVE_OFF=rowsAhead
+const ROWS = '[data-pv-scr],[data-pv-gal],[data-pv-swiper]';
+export const ROWS_AHEAD_SCRIPT = `<script>(function(){function go(){var rows=[].slice.call(document.querySelectorAll('${ROWS}'));
+function bring(r){[].slice.call(r.querySelectorAll('img[loading="lazy"]')).filter(function(i){return i.getClientRects().length}).slice(0,24).forEach(function(i){i.decoding='sync';i.loading='eager'})}
+if(!window.IntersectionObserver)return;var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){o.unobserve(x.target);bring(x.target)}})},{rootMargin:'400px 0px'});rows.forEach(function(r){o.observe(r)})}
+function soon(){setTimeout(go,300)}if(document.readyState==='complete')soon();else addEventListener('load',soon)})();</script>`;
 // Gallery arrows as they looked when the page opened (capture.mjs recordGalleriesInPage notes it in data-pv-arrow0
 // when our presses left them switched off). Classes our pipeline added are kept. PRESERVE_OFF=arrowsRestLook
 export function arrowsAtOpen($) {
@@ -3672,6 +3681,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(galleryScript());
       if ($('[data-pv-scr]').length) $('body').append(SCROLLER_SCRIPT);
+      if (otherPlatform() && !ruleOff('rowsAhead') && $(ROWS).find('img[loading="lazy"]').length) $('body').append(ROWS_AHEAD_SCRIPT);
       const holdFit = !ruleOff('fitHeldOnDetails') && $('details > summary').length > 0;
       if (holdFit) dropFitActStyles($);
       // Pictures the capture found fitted to their box in pixels (capture.mjs, data-pv-fit): fitted by the browser

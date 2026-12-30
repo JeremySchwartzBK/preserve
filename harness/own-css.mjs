@@ -1007,6 +1007,14 @@ async function layoutCss(base, stage, layout, report) {
             for (const at in ch[k]) if (at === 'class') { const c = ch[k][at].map(words); if (c[0].split(' ').sort().join(' ') !== c[1].split(' ').sort().join(' ')) less[at] = c; } else if (!loose[k].a.includes(at)) less[at] = ch[k][at];
             if (Object.keys(less).length) asked[k] = less; else (levelDecls[i] ||= { by: new Set(), dd: null }).by.add(+k);
           }
+          // Where it was the only mark of its part, and the menu has put a lasting one on another part (Burnside: the
+          // page's body says "modal-active" as long as the menu is open, the header's data-tab-index goes at the first
+          // press inside), the menu is told by those alone. Its dark back, search box and links went as a row opened
+          // (held-back stores, 2026-12-30). Other platforms. PRESERVE_OFF=levelMarksElsewhere
+          if (!over.length && otherPlatform() && !ruleOff('levelMarksElsewhere')) {
+            const only = Object.keys(asked).filter((k) => levelDecls[i]?.by.has(+k)), lasting = Object.keys(asked).some((k) => !only.includes(k) && T.get(+k));
+            if (only.length && lasting) { for (const k of only) delete asked[k]; report.levelMarksElsewhere = (report.levelMarksElsewhere || 0) + only.length; }
+          }
         }
         // Nor a mark a level puts back as it stands with the whole menu shut: asked for alone, the level's look came on
         // with the menu itself. Dorina's second list goes from current="true" to "false" as the third one opens, as it

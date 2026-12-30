@@ -29,5 +29,22 @@ try {
   assert.equal(kept.how, 'timer'); assert.ok(kept.steps >= 3, `steps ${kept.steps}`);
   const off = await rec(false);
   assert.ok(off.length && off.every((x) => x.skip), `without the rule it is left out: ${JSON.stringify(off)}`);
+  // One that asks for more cards as it comes to its last (a review app's strip; Rosie Ray, 2026-12-30): it never came
+  // round while it was watched. The request gets no answer while it is, so the row goes round the cards it has.
+  const more = html.replace(/if\(!bg.firstChild\).*?<\/picture>';/, `if(i===2)fetch('data:application/json,[1]').then(function(r){return r.json()}).then(function(){var n=s[0].cloneNode(true);n.classList.remove('is-active');s[0].parentNode.appendChild(n);s.push(n)});`).replace('(i+1)%3', '(i+1)%s.length').replace(/<div class="bg"><\/div>/g, `<div class="bg"><picture><img src="${px}"></picture></div>`);
+  assert.ok(more.includes('fetch('));
+  const asks = async (off) => {
+    if (off) process.env.PRESERVE_OFF = 'noMoreAsked'; else delete process.env.PRESERVE_OFF;
+    const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.setContent(more);
+    const all = await recordGalleries(p, { watchMs: 4000, maxMs: 9000 });
+    const again = await p.evaluate(() => fetch('data:application/json,[2]').then((r) => r.json()));
+    assert.deepEqual(again, [2], 'afterwards the page is answered again'); await p.close(); return all.filter((x) => x.auto);
+  };
+  const w = await asks(false);
+  const row = w.find((x) => !x.skip);
+  assert.ok(row && row.stop === 'back to the first slide' && row.steps >= 3 && row.unasked >= 1, `goes round the cards it has: ${JSON.stringify(w)}`);
+  const w2 = await asks(true); delete process.env.PRESERVE_OFF;
+  assert.ok(!w2.some((x) => !x.skip && x.stop === 'back to the first slide'), `without the rule it does not: ${JSON.stringify(w2)}`);
   console.log('gallery timed builds: ok');
 } finally { await b.close(); }
