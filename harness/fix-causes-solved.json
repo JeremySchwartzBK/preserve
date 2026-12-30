@@ -67,5 +67,10 @@
  {"key": "our-script:preserve-parallax7", "pr": 687, "what": "Checked on a fresh copy of the site it was seen on, Dec 30: the phone's first screen is as on live at 360 and 390", "since": null, "covers": ["first:4e0db339-ce17-4799-b5db-fbed570abd51:0"]},
  {"key": "our-script:preserve-scroll-fx", "pr": 687, "what": "Scroll effects are read at the places where they turn, between two stops", "since": null, "covers": ["first:f28c1c34-f7b4-4105-b362-cfeffcb1f75a:0"]},
  {"key": "capture:image-loader-fill-offset", "pr": 687, "what": "A photo fitted to its box drops its recorded place and size", "since": null, "covers": ["first:fb8e5fe7-6132-4094-901c-bbb0b171d3fd:0"]},
- {"key": "capture:index-gallery-slideshow", "pr": 687, "what": "A slideshow's own mark is not set by window width, and a round in order opens on its first slide", "since": null, "covers": ["first:8dfd3068-1e27-4ca5-a92e-a7ee143e6b80:0"]}
+ {"key": "capture:index-gallery-slideshow", "pr": 687, "what": "A slideshow's own mark is not set by window width, and a round in order opens on its first slide", "since": null, "covers": ["first:8dfd3068-1e27-4ca5-a92e-a7ee143e6b80:0"]},
+ {"key": "capture:image-block-focal-point-cropping", "pr": 687, "what": "A photo fitted to its box is cut where the page showed it at other window widths", "since": null, "covers": ["first:046e8e98-c0ab-403a-8c37-632f2238cafb:0"]},
+ {"key": "capture:fixed-mobile-header-bar-body-offset", "pr": 687, "what": "The room a page leaves on its body for a fixed bar follows the window width", "since": null, "covers": ["first:4688d8b6-8106-4c82-b671-6105a0ca125f:1"]},
+ {"key": "capture:blog-list-grid-item-fade-in", "pr": 687, "what": "What a page does on a resize is not saved as its look at a window width", "since": null, "covers": ["first:98fa542d-ed02-4131-b778-616287e464b6:0"]},
+ {"key": "capture:site-wide-scroll-in-fade-animation", "pr": 687, "what": "Checked on a fresh copy of the site it was seen on, Dec 30: every entrance live plays is in the copy, desktop and phone", "since": null, "covers": ["first:cc48e055-3f3f-44cf-8d27-f7e0ea0a2ea0:0"]},
+ {"key": "capture:image-block-animated-gif", "pr": 687, "what": "Checked on a fresh copy of the site it was seen on, Dec 30: all of its animated pictures move and loop; nothing to fix", "since": null, "covers": ["first:eaccdf05-4309-4636-8f9a-0fc74cf45d60:0"]}
 ]
