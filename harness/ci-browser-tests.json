@@ -396,7 +396,7 @@
   {"name": "The end of a line that holds a contact stand-in is not read as missing", "file": "test-motion-stand-in-line.mjs", "secs": 120},
   {"name": "What moves inside a frame kept as a still picture is not held", "file": "test-motion-frozen-frame.mjs", "secs": 120},
   {"name": "A silent film the site starts again goes round in the copy", "file": "test-capture-restarted-video.mjs", "secs": 10},
-  {"name": "Sizes a site script writes from the window follow the visitor's window", "file": "test-width-sizes.mjs", "secs": 110},
+  {"name": "Sizes a site script writes from the window follow the visitor's window", "file": "test-width-sizes.mjs", "secs": 165},
   {"name": "A block pinned to the middle of the screen by its own height stays in the middle at other widths", "file": "test-self-height.mjs", "secs": 15},
   {"name": "A size another script of ours wrote back rounded still follows the window", "file": "test-width-sizes-rounded.mjs", "secs": 20},
   {"name": "Copies a reel makes in a wide window during the width tour are saved hidden", "file": "test-width-sizes-born.mjs", "secs": 10},

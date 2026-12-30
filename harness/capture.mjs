@@ -7481,7 +7481,19 @@ export async function widthSizes(page, prof) {
     const still = async () => { for (let k = 0; k < 30; k++) { const a = where(); await wait(60); if (where() === a) return true; } return false; };
     for (let k = 0; k < 3; k++) { if (!await still()) return; const a = where(); dispatchEvent(new Event('resize')); await wait(220); if (where() === a) return; }
   }).catch(() => {});
-  const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); if (auto) await toldAgain(); if (glide) for (let k = 0; k < 15 && await gliding(); k++) await sleep(100); return snap(); };
+  const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); if (auto) await toldAgain(); if (glide) for (let k = 0; k < 15 && await gliding(); k++) await sleep(100); return stood(await snap()); };
+  // A mark or a hidden look that a change of the window brings up is looked at again a second later before it is taken
+  // for that width's: a blog list hides its posts on every change and fades them back in, and two posts still on their
+  // way at 1024 were missing there from the copy (2026-12-30). One that stood once is not waited for again.
+  // PRESERVE_OFF=marksStand
+  const stand = new Set(), MARK = /^[.?]|^(opacity|visibility|display)$/;
+  const stood = async (now) => {
+    if (ruleOff('marksStand')) return now;
+    const fresh = (o) => Object.keys(o).flatMap((id) => Object.keys(o[id]).filter((q) => MARK.test(q) && o[id][q] !== '' && o[id][q] !== ((s0[id] || {})[q] ?? '')).map((q) => id + ' ' + q));
+    const a = fresh(now).filter((k) => !stand.has(k)); if (!a.length) return now;
+    await sleep(1000); const later = await snap(), b = new Set(fresh(later)); for (const k of a) if (b.has(k)) stand.add(k);
+    return later;
+  };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   const s0 = await snap(); await sleep(700); const s0b = await snap();
   const S = {}, again = {}; let s1, C0 = {};

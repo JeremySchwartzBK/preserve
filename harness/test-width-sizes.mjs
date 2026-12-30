@@ -171,6 +171,8 @@ addEventListener('resize',function(){small();a.className='gone';b.style.opacity=
     const out = await pg.evaluate(() => ['a', 'b', 'c'].map((i) => Object.keys(JSON.parse(document.getElementById(i).getAttribute('data-pv-ws') || '{}')).filter((k) => k !== '~').join())); await pg.close(); return out;
   };
   assert.deepEqual(await list(), ['', '', '.small'], 'only the mark that follows the window is kept');
-  assert.equal((await list('resizeNotWidth'))[0], '.gone', 'with the rule off the resize is taken for the width');
+  assert.deepEqual(await list('resizeNotWidth'), ['', '', '.small'], 'looking again a second later is enough by itself here');
+  assert.equal((await list('resizeNotWidth,marksStand'))[0], '.gone', 'with both rules off the resize is taken for the width');
+  assert.equal((await list('marksStand'))[0], '', 'and a mark at every width but ours is left out without a second look');
 } finally { await browser.close(); }
 console.log('width sizes: ok');
