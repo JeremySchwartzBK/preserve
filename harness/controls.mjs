@@ -37,6 +37,12 @@ export const markedOne = (e, named) => {
     const set = [...(x.parentElement?.children || [])].filter((q) => q.tagName === x.tagName && q.getBoundingClientRect().width > 0);
     if (set.length < 2) continue;
     const lit = set.filter((q) => on(q) || (d && [...q.querySelectorAll(e.tagName)].some(on)));
+    // The one that looks lit counts before the one named so: a row's player in the copy moves the look and leaves the
+    // name where it was saved (Fiesta Factory's dots, right in every press and reported; 2026-12-30).
+    if (lit.length === 1 && set.length > 2) {
+      const look = (q) => { const c = getComputedStyle(q), r = q.getBoundingClientRect(); return [c.backgroundColor, c.opacity, c.borderTopColor, c.color, Math.round(r.width / 2), Math.round(r.height / 2)].join('|'); }, L = set.map(look);
+      const odd = set.filter((q, i) => L.filter((y) => y === L[i]).length === 1); if (odd.length === 1 && new Set(L).size === 2) lit[0] = odd[0];
+    }
     if (lit.length === 1) return named ? set.map((q) => (q.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 20)).join('/').slice(0, 120) || `${set.length} of them` : lit[0] === x ? 1 : 0;
   }
   return null;

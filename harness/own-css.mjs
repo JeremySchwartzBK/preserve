@@ -565,12 +565,22 @@ async function layoutCss(base, stage, layout, report) {
     // from 1,100 down; ours stayed 30 px. Webflow round 1, 2026-12-10). Those values are written per width, marked
     // important because nothing else outranks a style attribute.
     const inl0 = await page.evaluate(() => window.__oc.inlineVarDecls()), inlineWidth = [];
+    // An !important declaration a width no longer has gives way to the element's own style attribute where that sets the
+    // property, not to the browser's default: Fiesta Factory writes its colour grid three times, each style="display:grid"
+    // and hidden at the other widths by "display:none!important". Ours put the one for 1,024 back as a plain block, one
+    // colour under the other, 13,468 tall for 544 (Shopify set 3, 2026-12-30). PRESERVE_OFF=ownStyleBack
+    const toOwnStyle = async (d) => {
+      const want = []; for (const i in d) for (const x of d[i][''] || []) if (x[1] === 'revert' && x[2]) want.push([i, x[0]]);
+      if (!want.length || ruleOff('ownStyleBack')) return;
+      const own = await page.evaluate((want) => want.map(([i, k]) => { const e = document.querySelector(`[data-pz="${i}"][style]`), v = e && e.style.getPropertyValue(k); return v && !v.includes('var(') && !e.style.getPropertyPriority(k) ? v : null; }), want);
+      want.forEach(([i, k], n) => { if (own[n] !== null) d[i][''].find((x) => x[0] === k && x[1] === 'revert')[1] = own[n]; });
+    };
     for (const [a, z] of ranges) {
       if (W >= a && W <= z) continue;
       const w = Math.min(z, Math.max(a, Math.round((a + Math.min(z, a + 400)) / 2)));
       await page.setViewportSize({ width: w, height: H }); await sleep(250); await swipersBack();
       const now = await page.evaluate(() => window.__oc.capture());
-      const d = diffAll(rest, now);
+      const d = diffAll(rest, now); await toOwnStyle(d);
       if (Object.keys(d).length) widthRules.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, d });
       const inlW = await page.evaluate(() => window.__oc.inlineVarDecls()), di = {};
       for (const i in inl0) for (const k in inl0[i]) if (inlW[i]?.[k] !== undefined && inlW[i][k] !== inl0[i][k]) (di[i] ||= {})[k] = inlW[i][k];

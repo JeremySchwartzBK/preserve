@@ -2,6 +2,7 @@
 // the pointer, and nothing in the check looked at them unless they were Squarespace's: ten Shopify copies passed with at
 // least one that opened nothing (Cranks and Coffee, Girlfriend, Tote Label, found by trying them by hand, 2026-12-27).
 // Platforms other than Squarespace, desktop only. PRESERVE_OFF=headerMenuCheck
+import { ruleOff } from './rules.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_ITEMS = 12;
 // At least this many of the 42 looked-at points must be newly covered on the live page before it counts as a menu.
@@ -34,11 +35,20 @@ export async function probeHeaderMenus(page, places = {}) {
     }
     return out;
   });
-  const rest = await grid(), out = {};
+  let rest = await grid(); const out = {};
   for (const [t, x, y] of items) {
     await page.mouse.move(700, 885); await sleep(350);
     await page.mouse.move(x, y, { steps: 5 }); await sleep(800);
     places[t] = (await grid()).flatMap((v, k) => (v[0] !== rest[k][0] && v[1] && !rest[k][1] ? [k] : []));
+    // What still stands there once the pointer has left is no menu of this item's: a window that came by itself while it
+    // was pointed at (Fiesta Factory's rewards sign-up counted as the menu of three items; 2026-12-30). A menu may take
+    // a moment to go. PRESERVE_OFF=menusLeave
+    if (places[t].length && !ruleOff('menusLeave')) {
+      const then = await grid(), stay = (g) => places[t].filter((k) => g[k][0] === then[k][0] && g[k][0] !== rest[k][0]);
+      await page.mouse.move(700, 885); let g = rest, left = places[t];
+      for (let n = 0; n < 5 && left.length; n++) { await sleep(400); g = await grid(); left = stay(g); }
+      if (left.length) { places[t] = places[t].filter((k) => !left.includes(k)); rest = g; }
+    }
     out[t] = places[t].length;
   }
   await page.mouse.move(700, 885); await sleep(350);

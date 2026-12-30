@@ -41,10 +41,10 @@ ${dead ? '' : "<script>let i=0;const M=[...document.querySelectorAll('.m')],go=(
 const awayPage = '<!doctype html><body style="margin:0;height:900px"><section data-section-id="s9"><div style="position:relative;height:60px"><button aria-label="See more" style="position:absolute;left:-45px;top:15px;width:30px;height:30px;padding:0;border:0;background:#c00"></button></div></section></body></html>';
 // Labels under a slideshow, the site marking the current one; `off` brings the slide after each label's own (Sharge, 2026-12-30).
 const labelPage = (off) => `<!doctype html><body style="margin:0;height:900px"><section data-section-id="s1"><div style="position:relative;height:500px"><div id="pic" style="height:400px;background:hsl(0,60%,50%)"></div>
-<div>${['Winter offers', 'New battery', 'Disk series'].map((t, k) => `<button class="lab" aria-current="${k === 2}" style="width:200px;height:60px;cursor:pointer">${t}</button>`).join('')}</div></div></section>
-<script>var L=[].slice.call(document.querySelectorAll('.lab'));L.forEach(function(b,k){b.onclick=function(){var n=(k+${off ? 1 : 0})%3;pic.style.background='hsl('+(n*110)+',60%,50%)';L.forEach(function(x,j){x.setAttribute('aria-current',String(j===n))})}})</script></body></html>`;
+<div>${['Winter offers', 'New battery', 'Disk series'].map((t, k) => `<button class="lab" aria-current="${k === 2}" style="width:200px;height:60px;cursor:pointer;background:${off === 'look' && k === 2 ? '#111' : '#eee'}">${t}</button>`).join('')}</div></div></section>
+<script>var L=[].slice.call(document.querySelectorAll('.lab'));L.forEach(function(b,k){b.onclick=function(){var n=(k+${off === true ? 1 : 0})%3;pic.style.background='hsl('+(n*110)+',60%,50%)';L.forEach(function(x,j){${off === 'look' ? "x.style.background=j===n?'#111':'#eee'" : "x.setAttribute('aria-current',String(j===n))"}})}})</script></body></html>`;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'press-'));
-for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage, away: awayPage, labels: labelPage(), labelsOff: labelPage(true), fold: foldPage(), foldDead: foldPage(true), strip: stripPage(), stripDead: stripPage(true) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
+for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage, away: awayPage, labels: labelPage(), labelsOff: labelPage(true), labelsLook: labelPage('look'), fold: foldPage(), foldDead: foldPage(true), strip: stripPage(), stripDead: stripPage(true) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
 try {
@@ -67,10 +67,11 @@ try {
   ok('one that cannot be made in the copy still counts', awCopy && typeof awCopy.reacted === 'number');
   process.env.PRESERVE_PLATFORM = 'shopify';
   const lab = (k, isCopy) => probeControls(b, `${base}/${k}/desktop`, 'desktop', { isCopy });
-  const [ll, lc, lo] = await Promise.all([lab('labels'), lab('labels', true), lab('labelsOff', true)]);
+  const [ll, lc, lo, lk] = await Promise.all([lab('labels'), lab('labels', true), lab('labelsOff', true), lab('labelsLook', true)]);
   const wrong = (c) => compareControls(ll, c, 'desktop')['control-does-nothing'].filter((x) => /makes another one the current one/.test(x.detail)).length;
   ok('a label that brings another label’s slide in the copy is caught', wrong(lo) >= 1);
   ok('one that brings its own is not', wrong(lc) === 0 && Object.values(ll.controls).some((c) => c.took === 1));
+  ok('nor one that lights up without taking the name with it (Fiesta Factory’s dots)', wrong(lk) === 0 && Object.values(lk.controls).some((c) => c.took === 1));
   process.env.PRESERVE_OFF = 'pressTakesMark';
   ok('the switch leaves it out', Object.values((await lab('labels')).controls).every((c) => c.took == null));
   delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;
