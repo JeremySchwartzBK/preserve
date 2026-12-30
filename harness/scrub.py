@@ -39,6 +39,10 @@ def fix_face(m):
         rule = rule[:src.start(1)] + ','.join(parts) + rule[src.end(1):]
     return rule
 
+# A whole address at Squarespace, as it stands in text, in an escaped attribute or in a script's own data (with "\/").
+_ch = r'(?:[^\s"\'<>()&\\]|\\/)'
+HOSTED = re.compile(r'(?:https?:)?(?:\\?/){2}' + _ch + r'*(?:squarespace\.com|squarespace-cdn|sqspcdn' + (r'|myshopify\.com|cdn\.shopify\.com|shopifycloud' if SHOP else '') + r')' + _ch + r'*', re.I)
+
 def scrub_css(css):
     css = re.sub(r'/\*.*?\*/', '', css, flags=re.S)
     css = FACE.sub(fix_face, css)
@@ -53,15 +57,19 @@ for f in htmls:
     h = re.sub(r'<script[^>]*type="application/(?:ld\+)?json"[^>]*>.*?</script>', '', h, flags=re.S)
     h = re.sub(r'(<style[^>]*>)(.*?)(</style>)', lambda m: m.group(1) + scrub_css(m.group(2)) + m.group(3), h, flags=re.S)
     h = re.sub(r'style="([^"]*)"', lambda m: 'style="' + URL.sub(lambda u: 'none' if bad(u.group(2).replace('&quot;', '')) else u.group(0), m.group(1)) + '"', h)
+    # A saved widget is one attribute holding a whole document (srcdoc): only the addresses in it go, never the widget. A
+    # ticket seller's cards named the owner's old "....squarespace.com" address in their settings, and both widgets were
+    # empty in the copy (2026-12-29).
+    h = re.sub(r'\ssrcdoc="[^"]*"', lambda m: HOSTED.sub('#', m.group(0)), h)
     # Attributes still naming Squarespace (data-block-css, data-src, links to squarespace.com...): links go nowhere, the rest go.
     # Not a link to a place on this same page ("#tab-squarespace"): it is no address, and the site's own code may
     # find its links by it (a site about Squarespace whose tabs are "#...-squarespace" and "#...-shopify": the
     # first tab's link went dead, the second tab's list showed under the first; spot check 4, 2026-12-18).
     h = re.sub(r'\s(href)="(?!#)[^"]*(?:squarespace|sqspcdn)[^"]*"', r' \1="#"', h, flags=re.I)
-    h = re.sub(r'\s(?!class=|id=|href=)([\w:-]+)="[^"]*(?:squarespace\.com|squarespace-cdn|sqspcdn|/frozen-opt/)[^"]*"', '', h, flags=re.I)
+    h = re.sub(r'\s(?!class=|id=|href=|srcdoc=)([\w:-]+)="[^"]*(?:squarespace\.com|squarespace-cdn|sqspcdn|/frozen-opt/)[^"]*"', '', h, flags=re.I)
     if SHOP:
         h = re.sub(r'\s(href)="[^"]*(?:myshopify\.com|cdn\.shopify\.com|shopifycloud)[^"]*"', r' \1="#"', h, flags=re.I)
-        h = re.sub(r'\s(?!class=|id=|href=)([\w:-]+)="[^"]*(?:myshopify\.com|cdn\.shopify\.com|shopifycloud)[^"]*"', '', h, flags=re.I)
+        h = re.sub(r'\s(?!class=|id=|href=|srcdoc=)([\w:-]+)="[^"]*(?:myshopify\.com|cdn\.shopify\.com|shopifycloud)[^"]*"', '', h, flags=re.I)
     after += len(SQ.findall(h))
     open(f, 'w', encoding='utf8').write(h)
 print('squarespace/typekit mentions', before, '->', after)

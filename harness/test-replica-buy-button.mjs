@@ -79,6 +79,10 @@ try {
   // (Squarespace, 2026-12-29). One inside a link, and a box with no player's address, are left alone.
   const $ = cheerio.load('<section style="height:120px"><div class="ps-video-wrapper" id="ig" data-html="&lt;iframe width=&quot;6&quot; src=&quot;https://www.instagram.com/p/x/embed/&quot;&gt;&lt;/iframe&gt;"><div role="button" tabindex="0" id="pl" style="width:40px;height:40px">Play</div></div><a href="/x"><div class="ps-video-wrapper" id="ln" data-html="&lt;iframe src=&quot;https://www.instagram.com/p/x/embed/&quot;&gt;&lt;/iframe&gt;">a</div></a><div class="ps-video-wrapper" id="no" data-html="">b</div></section>');
   assert.deepEqual(['#ig', '#ln', '#no'].map((q) => otherPlayer($, $(q)[0])), [true, false, false]);
+  // On a phone the page's body carries the mark of a recorded menu: the play buttons speak all the same, but for one whose
+  // own press was recorded.
+  const acts = (t) => cheerio.load(`<body data-pv-at="0"><b data-pv-at="1">Menu</b><div id="v" data-html="&lt;iframe src=&quot;https://www.instagram.com/p/x/embed/&quot;&gt;"><i data-pv-at="2">Play</i></div><script type="application/x-preserve-acts" id="preserve-acts-data">[{"k":"c","t":["${t}"],"ch":{"0":{}}}]</script></body>`);
+  assert.deepEqual(['1', '2'].map((t) => { const q = acts(t); return otherPlayer(q, q('#v')[0]); }), [true, false]);
   for (const [name, html] of [['the copy', (x) => x], ['the viewer', currentReplica]]) for (const press of ['click', 'Enter']) {
     await p.setContent('<!doctype html>' + html(`<body>${$('section').parent().html()}${REPLICA_SCRIPT}${NO_PLAYER_SCRIPT}</body>`));
     if (press === 'click') await p.click('#pl'); else { await p.focus('#pl'); await p.keyboard.press('Enter'); }

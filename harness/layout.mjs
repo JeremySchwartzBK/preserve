@@ -96,18 +96,27 @@ const measure = () => {
       };
       const onPage = (q) => q && q.right > 0 && q.left < vw;
       // Text lines: distinct line tops of the text that shows (slides parked off to the side don't count).
-      const tops = new Set(), paint = [];
+      const tops = new Set(), dim = new Set(), paint = [];
+      // (And where each line stands with a moving letter back on its line: compareLayout, linesDancing.)
+      const rest = new Set(), moves = el.getAnimations({ subtree: true }).length > 0, lift = new Map();
+      const liftOf = (e) => { if (!moves || !e || e === el) return 0; if (!lift.has(e)) { let y = 0; if (e.getAnimations().length) { const t = getComputedStyle(e).transform; if (t !== 'none') y = new DOMMatrixReadOnly(t).m42 - (e.offsetHeight ? (e.getBoundingClientRect().height - e.offsetHeight) / 2 : 0); } lift.set(e, y + liftOf(e.parentElement)); } return lift.get(e); };
       const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       for (let n; (n = tw.nextNode());) {
-        if (!n.textContent.trim() || !n.parentElement || !shown(n.parentElement)) continue;
+        if (!n.textContent.trim() || !n.parentElement) continue;
+        if (!shown(n.parentElement)) {
+          // (Lines still waiting to fade in are counted apart: compareLayout, linesStillFading.)
+          const cs = getComputedStyle(n.parentElement);
+          if (cs.display !== 'none' && cs.visibility !== 'hidden' && (/[1-9]/.test(cs.transitionDuration) || cs.animationName !== 'none')) { const rg = document.createRange(); rg.selectNodeContents(n); for (const q of rg.getClientRects()) if (q.width > 2 && q.height > 4 && onPage(q)) dim.add(Math.round((q.top + sy) / 6)); }
+          continue;
+        }
         const rg = document.createRange(); rg.selectNodeContents(n);
         for (const q0 of rg.getClientRects()) {
           const q = q0.width > 2 && q0.height > 4 ? cut(q0, n.parentElement, true) : null; if (!q) continue;
-          if (onPage(q)) tops.add(Math.round((q.top + sy) / 6));
+          if (onPage(q)) { tops.add(Math.round((q.top + sy) / 6)); rest.add(Math.round((q.top - liftOf(n.parentElement) + sy) / 6)); }
           paint.push(box(q));
         }
       }
-      b.lines = tops.size;
+      b.lines = tops.size; const faint = [...dim].filter((t) => !tops.has(t)).length; if (faint) b.linesFaint = faint; if (rest.size !== tops.size) b.linesRest = rest.size;
       const pics = [], full = [], glide = [], every = [], turn = [], glides = new Map();
       for (const p of el.querySelectorAll('img,svg,canvas,video,picture,[style*="background-image"],.preserve-embed-still')) {
         if (p.closest('svg') && p.tagName.toLowerCase() !== 'svg') continue;
@@ -521,8 +530,16 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     const edge = !ruleOff('picEdgeWhole') && !gi && !gl && fewer && lp[2] && cp[2] && same([lp[2], lp[3]], [cp[2], cp[3]]);
     if (lp && cp && !among && !oneSide && !edge && !turns && !(lb.frames?.length) && !lb.picUnknown && !cb.picUnknown && !((lb.picWaits || cb.picWaits) && !ruleOff('picNotArrived')) && (off(lp[0], cp[0], L.pic, L.picPx) || off(lp[1], cp[1], L.pic, L.picPx)))
       out['picture-size-differs'].push({ at: at(k, lb), detail: `${where}a picture in ${name} is ${cp[0]}×${cp[1]} px, ${lp[0]}×${lp[1]} on the live page` });
-    if (sameText && !lb.code && !lb.clipped && !cb.clipped && lb.lines >= 2 && cb.lines >= 1 && Math.abs(lb.lines - cb.lines) > L.lines && Math.abs(lb.lines - cb.lines) >= lb.lines / 4)
-      out['text-wraps-differently'].push({ at: at(k, lb), detail: `${where}${name} takes ${cb.lines} lines in the Preserve, ${lb.lines} on the live page` });
+    // Lines that had not faded in yet when the live page was measured are lines all the same: a film page's list, whose
+    // lines come in one after another, read as 10 lines on the live page and 15 in the copy, and has 15 on both
+    // (2026-12-30). PRESERVE_OFF=linesStillFading
+    const fading = lb.linesFaint && !ruleOff('linesStillFading') && Math.abs(lb.lines + lb.linesFaint - cb.lines - (cb.linesFaint || 0)) <= L.lines;
+    // Letters that dance up and down, each in its own time, stand at as many heights as there are letters: a heading of
+    // three lines read as 10 lines in the copy and eight on the live page (2026-12-30). With each letter back on its
+    // line the count is the text's own. PRESERVE_OFF=linesDancing
+    const own = (x) => (!ruleOff('linesDancing') && x.linesRest) || x.lines, ln = own(lb), cn = own(cb);
+    if (sameText && !fading && !lb.code && !lb.clipped && !cb.clipped && ln >= 2 && cn >= 1 && Math.abs(ln - cn) > L.lines && Math.abs(ln - cn) >= ln / 4)
+      out['text-wraps-differently'].push({ at: at(k, lb), detail: `${where}${name} takes ${cn} lines in the Preserve, ${ln} on the live page` });
     if ((cb.spill || 0) - (lb.spill || 0) > L.spill)
       out['part-cut-off'].push({ at: at(k, lb), detail: `${where}${name} runs ${cb.spill} px past the edge of the window` });
     (lb.frames || []).forEach((f, i) => {

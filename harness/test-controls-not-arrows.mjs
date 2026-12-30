@@ -67,6 +67,14 @@ try {
   assert.equal((await v.evaluate(FIND, 0)).filter((c) => c.kind === 'dot').length, 3, 'the row of two dots and the dot with a pointer are controls, the ornament is not');
   await v.setContent(dots); await v.evaluate('window.BUYX = /add to (cart|bag)|buy now/i; window.__pvLoneDot = 1');
   assert.equal((await v.evaluate(FIND, 0)).filter((c) => c.kind === 'dot').length, 4, 'with the rule off the ornament is pressed as a dot again');
+  // Dots on a card that opens when pressed belong to the card; a slideshow's plain dots under the same hand do not
+  // (a ticket shop, 2026-12-30). PRESERVE_OFF=dotOnCard.
+  const D = '<span class="lv-dot" style="display:inline-block;width:10px;height:10px"></span>';
+  const card = `<!doctype html><body><main><div class="ev-card" style="width:300px;height:300px;cursor:pointer"><span class="badge"><span class="badge-dot" style="display:inline-block;width:8px;height:8px"></span> 3 left</span><p>Saturday morning workshop for beginners</p>${D}${D}${D}</div>
+    <div class="hero-slider" style="width:400px;height:200px;cursor:pointer"><p>Words on the slide that is on show now</p><div>${D}${D}</div></div></main></body>`;
+  const cd = await b.newPage({ viewport: { width: 1200, height: 800 } }), dotsIn = async (off) => { await cd.setContent(card); await cd.evaluate(`window.BUYX = /add to (cart|bag)|buy now/i; window.__pvDotOnCard = ${off}`); return (await cd.evaluate(FIND, 0)).filter((c) => c.kind === 'dot').length; };
+  assert.equal(await dotsIn(0), 2, 'the slideshow keeps its two dots, the card has none');
+  assert.equal(await dotsIn(1), 6, 'with the rule off the four on the card are pressed as well');
   // The slides beside the one that shows are named "swiper-slide-prev" and "swiper-slide-next": pictures, not arrows
   // (Sharge's press logos, 2026-12-27). The row's own arrow still is one. PRESERVE_OFF=slidesNotArrows.
   const sl = `<!doctype html><body><main><div class="swiper-slide item swiper-slide-prev" style="width:170px;height:54px">A</div>

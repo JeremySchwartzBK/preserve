@@ -55,5 +55,25 @@ assert.deepEqual(await page(low('drawer subscription-popup', '<input type="email
   assert.equal(await at(`<span>Read us</span><a href="https://elsewhere.us/">Blog</a>${no}`), 0, 'a link to another name stays');
   assert.equal(await at(`<a href="/">Brandname</a><a href="https://brandname.us/">US</a>${no}`), 0, 'a header with the logo linked home stays');
 }
+// An advert pinned at the bottom that can be closed and leads only to other sites (2026-12-29): its links decide.
+{
+  const at = async (inner, { off = false, sqs = false, style = 'bottom:20px;right:20px;width:344px;height:82px;z-index:999998' } = {}) => {
+    const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><style>body{margin:0}</style>${sqs ? '<div class="sqs-layout"></div>' : ''}<main>${'<p>Story</p>'.repeat(150)}</main><div id="ad" style="position:fixed;background:#eee;${style}">${inner}</div>` }));
+    await p.goto('https://www.brandname.com/');
+    if (off) await p.evaluate(() => { window.__pvNoAdCard = 1; });
+    await p.evaluate(markPromos); const n = await p.evaluate(() => document.querySelectorAll('#ad[data-preserve-promo]').length); await p.close(); return n;
+  };
+  const x = '<button aria-label="Close">×</button>', ad = `<a href="https://elsewhere.com/x">New watches are here</a>${x}`;
+  assert.equal(await at(ad), 1, 'the advert is dropped');
+  assert.equal(await at(ad, { sqs: true }), 1, 'on a Squarespace page too');
+  assert.equal(await at(ad, { off: true }), 0, 'with the switch off it stays');
+  assert.equal(await at(`${ad}<a href="/shop">Shop</a>`), 0, 'a box that also links into the site stays');
+  assert.equal(await at('<a href="https://elsewhere.com/x">Book a table</a>'), 0, 'a pinned link that cannot be closed stays');
+  assert.equal(await at(`<p>Now playing</p>${x}`), 0, 'a box with no link out stays');
+  assert.equal(await at(ad, { style: 'top:90px;right:20px;width:344px;height:82px;z-index:999998' }), 0, 'a box in the upper part of the window stays');
+  const bar = { style: 'top:0;left:0;right:0;height:60px;z-index:999998' };
+  assert.equal(await at(ad, bar), await at(ad, { ...bar, off: true }), 'a bar at the top is judged as before');
+}
 await browser.close();
 console.log('form sheets: ok');
