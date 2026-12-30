@@ -5054,6 +5054,36 @@ export async function pageDirection(page) {
     return { kept, names };
   });
 }
+// How far down a visitor's page the header changes, asked of the page opened afresh. A theme can work the depth out again
+// whenever the window changes size, and by the time the header is read our recorder has changed it many times over:
+// Ivankyo's bar takes its pinned look 324 px down for a visitor and 1,060 px down after a resize, so the copy had no bar
+// at the top for a screen of scrolling and the check held it for an entrance it lost (Shopify held-back stores,
+// 2026-12-30). Only for changes read more than 250 px down, and only where the fresh page makes the same change more
+// than 100 px away from there. Not Squarespace until a site check there. PRESERVE_OFF=headerFreshDepth
+export async function headerFreshDepth(page) {
+  const vp = page.viewportSize();
+  const want = await page.evaluate(() => {
+    const o = new Map();
+    for (const e of document.querySelectorAll('[data-pv-hscroll]')) { let l; try { l = JSON.parse(e.getAttribute('data-pv-hscroll')); } catch { continue; }
+      for (const [c, y] of l) { if (!(y > 250) || o.has(y) || !/^[a-zA-Z_][\w-]*$/.test(c)) continue;
+        const own = [...e.classList].filter((x) => /^[a-zA-Z_][\w-]*$/.test(x) && !l.some((q) => q[0].replace(/^!/, '') === x));
+        const sel = e.id && !/\d{5,}/.test(e.id) ? '#' + CSS.escape(e.id) : e.localName + own.map((x) => '.' + x).join('');
+        if (document.querySelectorAll(sel).length === 1) o.set(y, { y, c, sel }); } }
+    return [...o.values()].slice(0, 3);
+  });
+  if (!want.length) return 0;
+  const p = await page.context().newPage(); const moved = [];
+  try {
+    if (vp) await p.setViewportSize(vp); await p.goto(page.url(), { waitUntil: 'load', timeout: 40000 }).catch(() => {}); await sleep(3000);
+    const far = Math.max(...want.map((w) => w.y)) + 120;
+    for (let y = 0; y <= far && moved.length < want.length; y += 24) {
+      const on = await p.evaluate(async ([y, want]) => { scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 70)); return want.map((w) => { const e = document.querySelector(w.sel); return !!(e && e.classList.contains(w.c)) && scrollY > y - 30; }); }, [y, want]);
+      want.forEach((w, i) => { if (on[i] && !moved.some((m) => m[0] === w.y)) moved.push([w.y, Math.max(1, y - 12)]); });
+    }
+  } finally { await p.close().catch(() => {}); }
+  const L = moved.filter(([a, b]) => b > 30 && Math.abs(a - b) > 100); if (!L.length) return 0;
+  return page.evaluate((L) => { let n = 0; for (const e of document.querySelectorAll('[data-pv-hscroll]')) { let l; try { l = JSON.parse(e.getAttribute('data-pv-hscroll')); } catch { continue; } let did = false; for (const q of l) { const m = L.find((x) => x[0] === q[1]); if (m) { q[1] = m[1]; did = true; n++; } } if (did) e.setAttribute('data-pv-hscroll', JSON.stringify(l)); } return n; }, L);
+}
 
 // A header whose look switches once the page scrolls a little way, by a class name some code puts on it (Jon Keen,
 // Dec 7 audit: code the owner pasted into the page's head adds "scrollNav" past 100 px, and the header turns navy and
@@ -8797,6 +8827,7 @@ export async function capture(url, outDir, opts = {}) {
     if (!ruleOff('scrollLinked')) (info.scrollLinked ||= {})[prof] = await scrollLinked(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('settingsScroll')) (info.settingsScroll ||= {})[prof] = await page.evaluate(markSettingsScroll).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('headerScroll')) (info.headerScroll ||= {})[prof] = await headerScroll(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (otherPlatform() && !ruleOff('headerScroll') && !ruleOff('headerFreshDepth')) (info.headerFreshDepth ||= {})[prof] = await headerFreshDepth(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('scrollSpy')) (info.scrollSpy ||= {})[prof] = await scrollSpy(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (otherPlatform() && !ruleOff('pageDirection')) (info.pageDirection ||= {})[prof] = await pageDirection(page).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('timedMotion')) (info.timedMotion ||= {})[prof] = await timedMotion(page, { hover: prof === 'desktop' }).catch((e) => ({ error: String(e.message).split('\n')[0] }));
