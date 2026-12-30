@@ -334,19 +334,20 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // A slideshow that plays by itself changes picture whether dragged or not, so a drag counted only when its
           // picture changed read as "drags" on the live page and could fail here on timing alone (Marine Federal,
           // 2026-12-03: flagged twice, both false). Drag right after it steps, so its next step can't be mistaken for it.
-          const drag = async (still = false) => {
+          let span = 0; // how long the last look lasted, from the step it began after to its second picture
+          const drag = async (still = false, more = 0) => {
             if (r.autoplay) { const p0 = await shot(g.i); for (let t = 0; t < WATCH_MS && p0; t += 250) { await sleep(250); const p1 = await shot(g.i); if (p1 && moved(p0, p1)) { for (let k = 0, q = p1; k < 8; k++) { await sleep(250); const q1 = await shot(g.i); if (q1 === q) break; q = q1; } break; } } }
             // A still gallery is looked at once its picture has stopped changing, before the drag and after it: tiles
             // that fade a label in under the pointer were still fading out 200 ms after the pointer left, so a plain grid
             // read as "drags" on the live page and held a good copy (spot check 3, 2026-12-17, gap row 250).
             const rest = async () => { let q = await shot(g.i); for (let k = 0; k < 8 && q; k++) { await sleep(300); const q1 = await shot(g.i); if (!q1 || !moved(q, q1)) return q1 || q; q = q1; } return q; };
-            const before = r.autoplay ? await shot(g.i) : await rest();
+            const t0 = Date.now(), before = r.autoplay ? await shot(g.i) : await rest();
             // A page a little wider than the phone's screen slides sideways as a whole under a swipe (Detour Coffee's is
             // 6 px too wide): that is the page moving, not the gallery, and nothing can be said about the gallery
             // (behavior.mjs's drag test knows the same; here two plain grids read as "drags on the live page").
             const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
             const x0 = await left();
-            if (still) await sleep(300);
+            if (still) await sleep(300 + more);
             // On a phone a visitor swipes with a finger: touch through the browser's own input, as behavior.mjs does. A
             // mouse drag there is nothing a visitor does: Spence's product row scrolls under a finger in the phone copy,
             // while the theme's own mouse dragging (kept for desktop) is what the mouse found on the live page (first
@@ -363,6 +364,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
             await sleep(1200); await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); }).catch(() => {}); await page.mouse.move(0, 0); await sleep(200);
             if (await left() !== x0) { await page.evaluate((x) => scrollTo(x, scrollY), x0).catch(() => {}); return 'unknown'; }
             const after = r.autoplay ? await shot(g.i) : await rest();
+            span = Date.now() - t0;
             return !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
           };
           // Even right after a step, a slideshow whose next step comes soon changes during the drag and reads as "drags"
@@ -376,7 +378,13 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           const judge = !isCopy && otherPlatform() && !ruleOff('dragMovesParts');
           let was = null;
           const idle = r.autoplay && (await drag(true)) !== 'fail'; if (judge && !idle) was = await parts();
+          const idleFor = span;
           r.drag = idle ? 'unknown' : await drag();
+          // The look with no drag speaks only for as long as it lasted. Pressing and moving takes longer than it on a
+          // busy machine or a heavy page, and the slideshow's own next step then fell into the drag alone and read as
+          // "drags" (its own test, on GitHub, 2026-12-30). A drag that seemed to work is timed once more with no drag,
+          // for longer than it lasted: a change then is the slideshow's own. PRESERVE_OFF=dragTimedLonger
+          if (r.autoplay && r.drag === 'pass' && !ruleOff('dragTimedLonger') && (await drag(true, Math.max(0, span - idleFor) + 400)) !== 'fail') r.drag = 'unknown';
           const stood = was && r.drag === 'pass' && was === await parts();
           // A slideshow whose turns the state watch above does not see (a fade every six and a half seconds: nothing
           // moves, one picture goes see-through over another) reads as still, and a turn that falls into the drag
