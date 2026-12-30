@@ -1174,6 +1174,14 @@ export async function loadPlaceholders(page) {
 // the site played the gallery by itself, on the same timer. The timer is the site's setting where Squarespace records
 // one (gallery blocks), otherwise measured here by watching the gallery before touching it. Swiper sliders have their
 // own player (SLIDER_SCRIPT), and carousels from a site's own code are not Squarespace's, so both are left out. The gallery is put back on its first slide before the page is saved.
+// The page's own repeating timers, noted from the start: a row that its owner's code turns every ten seconds can stand
+// still all through a nine-second watch. On one capture of a site it was seen to turn, on the next it was not, and
+// that phone copy never moved by itself (2026-12-30). Read by recordGalleries (__pvPace: the longest timer still
+// running of 2.5 to 16 seconds). PRESERVE_OFF=timerPace
+export const PACE_INIT = `(() => { if (window.__pvPace) return; const M = new Map(), set = window.setInterval, clr = window.clearInterval;
+  window.setInterval = function (f, ms, ...a) { const id = set.call(window, f, ms, ...a); if (ms >= 2500 && ms <= 16000) M.set(id, +ms); return id; };
+  window.clearInterval = function (id) { M.delete(id); return clr.call(window, id); };
+  window.__pvPace = () => Math.max(0, ...M.values()); })()`;
 export async function recordGalleries(page, opts = {}) {
   await page.evaluate(([a, b, c, d, e]) => { window.__pvPickFrame = e; window.__pvDotsByPlace = d; window.__pvPlainPicks = a; window.__pvMarkOrder = b; window.__pvStatedPace = c; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked'), otherPlatform() && !ruleOff('statedPace'), otherPlatform() && !ruleOff('dotsByPlace'), otherPlatform() && !ruleOff('pickersInFrame')]).catch(() => {});
   const out = await recordGalleriesInPage(page, opts);
@@ -1710,12 +1718,14 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           const on = at.some((a) => /auto-?(play|rotate|slide|advance)(-enabled)?$/.test(a.name) && a.value !== '');
           for (const a of at) { const v = +a.value; if (!(v > 1) || !(/auto-?(play|rotate|slide|advance)$/.test(a.name) || (on && /(speed|interval|delay|frequency|duration|time)$/.test(a.name)))) continue; const ms = v <= 60 ? v * 1000 : v; if (ms >= 2000 && ms <= 30000) stated = Math.max(stated, ms); }
         }
+        const pace = window.__pvPace ? window.__pvPace() : 0; if (pace > stated) stated = pace;
         while (performance.now() - t0 < (seen.length ? watchMs : Math.max(watchMs, stated ? stated + 3000 : 0))) { await sleep(200); await note(snap()); }
         if (stagedWatch && seen.length === 1) while (seen.length === 1 && performance.now() - seen[0] < 31000) { await sleep(200); await note(snap()); }
         // The watch may end on a change: its later stages are let through before the first slide is noted.
         if (stagedWatch && seen.length && performance.now() - seen[seen.length - 1] < 1600) await sleep(1600 - (performance.now() - seen[seen.length - 1]));
         for (let i = 1; i < seen.length; i++) dwell = Math.max(dwell, seen[i] - seen[i - 1]);
         if (seen.length >= 2) auto = Math.max(1500, Math.round((seen[1] - seen[0]) / 250) * 250);
+        else if (seen.length === 1 && pace > watchMs - 1500) auto = pace;
         else if (seen.length === 1) auto = Math.max(2000, Math.round((seen[0] - t0) / 500) * 500);
       }
       if (inst) { try { inst._clearAutoplay?.(); inst.set?.('autoplay', false); } catch {} }
@@ -8505,6 +8515,7 @@ export async function capture(url, outDir, opts = {}) {
     // PV_DEBUG_PROMO=1 (with PV_DEBUG_CLS set, which prints the lines): each part marked as a pop-up, and from where.
     if (process.env.PV_DEBUG_PROMO) await ctx.addInitScript(() => { const o = Element.prototype.setAttribute; Element.prototype.setAttribute = function (k, v) { if (k === 'data-preserve-promo') console.log('PVCLS promo ' + this.tagName + '#' + this.id + '.' + String(this.className).slice(0, 40) + ' y' + Math.round(scrollY) + ' ' + (new Error().stack || '').split('\n').slice(2, 4).join(' | ').slice(0, 200)); return o.call(this, k, v); }; });
     await ctx.addInitScript(VIEW_INIT);
+    if (!ruleOff('timerPace')) await ctx.addInitScript(PACE_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
     if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst'), early: otherPlatform() && !ruleOff('introEarly'), endOnly: otherPlatform() && !ruleOff('introEndOnly'), lost: otherPlatform() && !ruleOff('introLostFrames') });

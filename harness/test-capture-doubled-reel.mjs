@@ -76,6 +76,18 @@ const row = async (off) => {
 const on = await row(); assert.ok(on?.strip && on.how === 'timer' && on.steps < 30, 'a self-playing strip, part of it watched: ' + JSON.stringify(on));
 assert.equal(on.strip.endless, true, 'it goes on');
 assert.equal((await row('timerGoesOn')).strip.endless, false, 'with the rule off it ends where the watch did');
+
+// A row turned every seven seconds by a timer, met right after a turn with a watch of only two: the page's own timer
+// says how long to wait. PACE_INIT; PRESERVE_OFF=timerPace leaves it out of the capture.
+const { PACE_INIT } = await import('./capture.mjs');
+const slow = async (noted) => {
+  const c = await browser.newContext({ viewport: { width: 1200, height: 700 } }); if (noted) await c.addInitScript(PACE_INIT);
+  const p = await c.newPage(); await p.route('https://slow.test/**', (r) => r.fulfill({ contentType: 'text/html', body: long.replace('}, 1500);', '; window.__turns = (window.__turns || 0) + 1; }, 7000);') }));
+  await p.goto('https://slow.test/'); await p.waitForFunction(() => window.__turns, null, { timeout: 12000 }); await p.waitForTimeout(400);
+  const r = (await recordGalleries(p, { watchMs: 2000, maxSteps: 2, maxMs: 20000 })).find((x) => x.kind === 'gallery-reel'); await c.close(); return r;
+};
+const seen = await slow(true); assert.equal(seen?.how, 'timer', 'the row is seen to turn: ' + JSON.stringify(seen)); assert.equal(seen.auto, 7000, 'at the pace of its timer');
+assert.notEqual((await slow(false))?.how, 'timer', 'without the note the watch ends before it turns');
 await browser.close();
 console.log('capture doubled reel: ok');
 process.exit(0);
