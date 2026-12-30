@@ -4,7 +4,7 @@ import { launch } from './lib.mjs';
 import { auditProject } from './portfolio-audit.mjs';
 const labels = JSON.parse(fs.readFileSync('/mnt/project-files/outreach/portfolio-audit-eval/labels.json'));
 const known = {};
-for (const f of ['/tmp/eval1/results.json', '/tmp/eval2/results.json']) for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(f)))) if (v.liveUrl) known[k] = v.liveUrl;
+for (const f of ['/mnt/project-files/outreach/portfolio-audit-eval/runs-2026-12-28/eval1-results.json', '/mnt/project-files/outreach/portfolio-audit-eval/runs-2026-12-28/eval2-results.json']) for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(f)))) if (v.liveUrl) known[k] = v.liveUrl;
 const h = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const todo = labels.map((l) => ({ ...l, truth: l.live || known[l.id] })).filter((l) => l.truth);
 const pick = [...todo.filter((l) => l.live), ...todo.filter((l) => !l.live)].slice(0, +process.argv[2] || 40);
