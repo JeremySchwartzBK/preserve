@@ -21,7 +21,7 @@ create table if not exists payment_settings (
   paying_from       timestamptz,                              -- null: Accept is free (as before payments)
   home_cents        int not null default 3500 check (home_cents >= 0),   -- $35 (Jeremy, 2026-12-29)
   page_cents        int not null default 500 check (page_cents >= 0),
-  first_pages_free  boolean not null default true,            -- the launch special: on at launch (Jeremy, 2026-12-26)
+  first_pages_free  boolean not null default false,           -- the launch special: deferred (Jeremy, 2026-12-29)
   -- Packs (Jeremy, 2026-12-29): 1 for $35, 5 for $150, 10 for $250. Extra pages are $5 and never discounted.
   packs             jsonb not null default '[{"preserves": 5, "cents": 15000}, {"preserves": 10, "cents": 25000}]',
   unaccept_hours    int not null default 24 check (unaccept_hours between 0 and 720),
