@@ -8616,6 +8616,7 @@ export async function capture(url, outDir, opts = {}) {
     if (ruleOff('shadeBeside')) await page.evaluate(() => { window.__pvNoShadeBeside = 1; }).catch(() => {});   // PRESERVE_OFF=shadeBeside: only a veil named as the menu's is the menu's (lib.mjs menuVeil)
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
     // A pop-up's lock on the page goes with the pop-up, now and whenever one opens later (lib.mjs unlockPromoLock).
+    if (ruleOff('promoLockNamed')) await page.evaluate(() => { window.__pvNoNamedLock = 1; }).catch(() => {});
     if (otherPlatform() && !ruleOff('promoLock')) { const u = await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); if (u) { (info.promoLock ||= {})[prof] = u; await sleep(300); } }
     // A page a smooth-scrolling library holds in place is let go, so it scrolls with the window (lib.mjs unholdPage).
     { const u = await unholdPage(page).catch(() => ''); if (u) (info.unheld ||= {})[prof] = u; }

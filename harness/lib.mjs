@@ -317,7 +317,13 @@ export async function addStyle(page, css) {
 // sel = OVERLAY_SELECTORS joined. -> how many properties it took off now.
 export function unlockPromoLock(sel) {
   const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed' || ((h.position === 'absolute' || b.position === 'absolute') && document.documentElement.scrollHeight <= innerHeight + 2 && document.body.scrollHeight > innerHeight * 1.5); };
+  // A class that carries a sign-up service's own name (Klaviyo's "klaviyo-prevent-body-scrolling") is its pop-up's lock
+  // whatever else is so: also with the pop-up set aside already, and when it lands in the same moment as a press of
+  // ours. Puntaloca's desktop copy was saved with it and could not be scrolled at all (Shopify held-back stores,
+  // 2026-12-30). window.__pvNoNamedLock (PRESERVE_OFF=promoLockNamed) switches it off.
+  const named = (c) => !window.__pvNoNamedLock && /(klaviyo|attentive|privy|justuno|omnisend|wisepops|optimonk|optinmonster|poptin|wheelio|postscript|mailchimp)/i.test(c);
   const promoOpen = () => {
+    if ([document.documentElement, document.body].some((e) => [...e.classList].some(named))) return true;
     let list = []; try { list = [...document.querySelectorAll(sel + ',[data-preserve-promo]')]; } catch { list = [...document.querySelectorAll('[data-preserve-promo]')]; }
     const need = innerWidth * innerHeight * 0.5;
     for (const e of list) for (const x of [e, ...e.querySelectorAll('iframe, div')].slice(0, 40)) {
@@ -334,7 +340,7 @@ export function unlockPromoLock(sel) {
   const own = (window.__pvPressLock ||= { cls: new Set(), style: false, at: -1e9 }).cls, st = window.__pvPressLock;
   const once = () => {
     if (!rootLocked() || !promoOpen()) return 0;
-    if (st.style) return 0;
+    if (st.style && ![document.documentElement, document.body].some((e) => [...e.classList].some(named))) return 0;
     const undo = [];
     for (const e of [document.documentElement, document.body]) for (const p of ['overflow', 'overflow-y', 'overflow-x', 'position', 'inset', 'top', 'right', 'bottom', 'left', 'height']) {
       const v = e.style.getPropertyValue(p), pr = e.style.getPropertyPriority(p);
@@ -368,7 +374,7 @@ export function unlockPromoLock(sel) {
     const mo = new MutationObserver((recs) => { if (busy || runs > 20) return;
       const pressed = performance.now() - st.at < 700;
       for (const r of recs) {
-        if (r.attributeName === 'class') { if (pressed) { const was = words(r.oldValue); for (const c of r.target.classList) if (!was.has(c)) own.add(c); } }
+        if (r.attributeName === 'class') { if (pressed) { const was = words(r.oldValue); for (const c of r.target.classList) if (!was.has(c) && !named(c)) own.add(c); } }
         else if (r.attributeName === 'style') st.style = pressed && /overflow|position/.test(r.target.getAttribute('style') || '');
       }
       busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
