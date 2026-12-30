@@ -7150,6 +7150,15 @@ const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns, autoFade]) => {
     if (!e.__pvWs) e.__pvWs = number(e);
     out[e.__pvWs] = o;
   }
+  // The page's body itself, for the room it leaves above and below: a template pins its small header at the narrower
+  // widths and pushes the page down by that bar's height, written on the body. Saved at a wide window, the copy had
+  // no such room and its first screen stood 76 px up, under the bar, at 1024 (2026-12-30). Listed at every width,
+  // empty where nothing is written, so a room that comes only at some widths is seen.
+  if (!window.__pvNoBodyRoom) {
+    const b = document.body, o = {}; for (const q of ['margin-top', 'margin-bottom', 'padding-top', 'padding-bottom']) { const v = b.style.getPropertyValue(q); if (v && !(ownsPad && q === 'padding-top')) o[q] = v; }
+    if (!b.__pvWs) b.__pvWs = 'w' + (++window.__pvWsN);
+    out[b.__pvWs] = o;
+  }
   return out;
 };
 const WS_NUM = /-?\d*\.?\d+(?:e-?\d+)?/g;
@@ -7427,6 +7436,7 @@ export const wsFullAtSave = () => {
 
 export async function widthSizes(page, prof) {
   const vp = page.viewportSize(); if (!vp) return 0;
+  if (ruleOff('bodyRoom')) await page.evaluate(() => { window.__pvNoBodyRoom = 1; }).catch(() => {});   // PRESERVE_OFF=bodyRoom
   const W = vp.width, H = vp.height;
   const widths = (prof === 'mobile' ? [320, 344, 360, 375, 414, 430] : [1024, 1152, 1280, 1360, 1536, 1632, 1728, 1920, 2240, 2560]).filter((w) => w !== W);
   // The pointer rests wherever the last step left it, often mid-window. As the window changes width the page moves
@@ -7580,7 +7590,7 @@ export async function widthSizes(page, prof) {
     if (base == null || back == null || at0(s0b, id, p) !== base || wsSame(back, base)) continue;
     (fixed[id] ||= {})[p] = base; putBack++;
   }
-  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; for (const q of ['font-size', 'line-height', 'letter-spacing']) if (T[id][q] && !e.style.getPropertyValue(q)) e.style.setProperty(q, getComputedStyle(e).getPropertyValue(q)); } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
+  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of [document.body, ...document.body.getElementsByTagName('*')]) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; for (const q of ['font-size', 'line-height', 'letter-spacing']) if (T[id][q] && !e.style.getPropertyValue(q)) e.style.setProperty(q, getComputedStyle(e).getPropertyValue(q)); } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
   // A row that grew on the way: a reel that keeps copies of its pictures to fill the window makes more of them in a
   // wide window and leaves them where it last put them when the window narrows again. One lay over the slide at the
   // left edge, so the copy showed the same picture twice at rest (Spartan Seal's reel, gap row 223). A part that

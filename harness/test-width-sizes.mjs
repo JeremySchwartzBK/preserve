@@ -140,5 +140,22 @@ fit();addEventListener('resize',fit);</script></body>`;
   };
   assert.deepEqual(await cut(), ['cover 0% 0%', 'cover 50% 0%'], 'cut where the narrower window showed it');
   assert.deepEqual(await cut(true), ['cover 50% 0%', 'cover 50% 0%'], 'with the rule off both are taken as centred');
+
+  // The room a template leaves above the page for a bar it pins at narrower widths only, written on the body.
+  // PRESERVE_OFF=bodyRoom
+  const ROOM = `<!doctype html><body><style>body{margin:0}#bar{position:fixed;top:0;left:0;right:0;height:76px;background:#234;display:none}@media(max-width:1200px){#bar{display:block}}main{height:2000px}</style><div id="bar"></div><main>Page</main><script>
+function room(){var b=document.getElementById('bar');document.body.style.marginTop=b.offsetHeight?b.offsetHeight+'px':''}room();addEventListener('resize',room);</script></body>`;
+  const room = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await pg.route('https://room.test/**', (r) => r.fulfill({ contentType: 'text/html', body: ROOM }));
+    await pg.goto('https://room.test/'); await sleep(200); await widthSizes(pg, 'desktop'); delete process.env.PRESERVE_OFF;
+    const html = (await pg.content()).replace(/<script>[\s\S]*?<\/script>/, '').replace('</body>', WIDTH_SIZES_SCRIPT + '</body>'); await pg.close();
+    const c = await browser.newPage({ viewport: { width: 1440, height: 900 } }); await c.setContent(html); const out = [];
+    for (const w of [1440, 1024, 1440]) { await c.setViewportSize({ width: w, height: 900 }); await sleep(120); out.push(await c.evaluate(() => document.querySelector('main').getBoundingClientRect().top)); }
+    await c.close(); return out;
+  };
+  assert.deepEqual(await room(), [0, 76, 0], 'the copy leaves the room where the live page does');
+  assert.deepEqual(await room('bodyRoom'), [0, 0, 0], 'with the rule off the bar covers the page');
 } finally { await browser.close(); }
 console.log('width sizes: ok');
