@@ -5,7 +5,7 @@
 // Usage: node test-header-rest.mjs
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
-import { headerScroll, noteRest, putRest } from './capture.mjs';
+import { headerScroll, noteRest, putRest, putSpacers } from './capture.mjs';
 const b = await launch();
 try {
   const p = await b.newPage({ viewport: { width: 390, height: 664 } });
@@ -38,5 +38,15 @@ try {
   await headerScroll(p);
   await p.evaluate(putRest);
   assert.equal(await p.evaluate(() => document.getElementById('header').className), 'header', 'the site header\'s shrink off, not the list header\'s');
+  // The box a theme makes as tall as its held bar, left tall at the top of the page (Kerimé Ataker, 2026-12-30): no
+  // room on arrival, none in the copy, at any width. One that had room on arrival, or has something in it, is left.
+  for (const off of [false, true]) {
+    await p.setContent('<!doctype html><body style="margin:0;height:4000px"><header class="site-header"><div style="height:80px">Shop</div><div id="sp"></div><div id="kept" style="height:20px"></div><div id="words"></div></header></body>');
+    await p.evaluate((off) => { if (off) window.__pvNoSpacers = 1; else delete window.__pvNoSpacers; }, off);
+    await p.evaluate(noteRest);
+    await p.evaluate(() => { sp.style.height = '78px'; sp.setAttribute('data-pv-ws', '{"~":1440,"height":[[1024,"78px"],[1440,"0px"]]}'); kept.style.height = '30px'; words.textContent = 'Sale'; words.style.height = '30px'; });
+    await p.evaluate(putSpacers);
+    assert.deepEqual(await p.evaluate(() => [sp.style.height, sp.hasAttribute('data-pv-ws'), kept.style.height, words.style.height]), off ? ['78px', true, '30px', '30px'] : ['0px', false, '30px', '30px'], 'the empty box takes no room at the top' + (off ? ' (rule off: as before)' : ''));
+  }
   console.log('header rest: ok');
 } finally { await b.close(); }

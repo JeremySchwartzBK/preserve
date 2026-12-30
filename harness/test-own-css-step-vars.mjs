@@ -90,7 +90,7 @@ assert.ok(/margin-top:-\d/.test(loose), 'the rule off: the page moves with the b
 // A part "as tall as the window less the header" follows the header of a narrower window (Skinolift's first photo, 2026-12-30),
 // and at the width it was made at it does not move as the header changes.
 const tall = `<!doctype html><html style="--nav-height: 57px" data-pv-mvars='[{"n":"--nav-height","o":"r","t":"e","ids":[1]}]'><head><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>body{margin:0}header{height:57px;background:#c33}@media(max-width:370px){header{height:48px}}#t{height:calc(100vh - var(--nav-height));background:#246}</style></head><body><header data-pv-mv="1">menu</header><div id="t">Photo</div><p>Words</p>${MEASURED_VARS_SCRIPT}</body></html>`;
+<style>body{margin:0}header{height:14.6154vw;background:#c33}#t{height:calc(100vh - var(--nav-height));background:#246}</style></head><body><header data-pv-mv="1">menu</header><div id="t">Photo</div><p>Words</p>${MEASURED_VARS_SCRIPT}</body></html>`;
 const b2 = await launch();
 for (const off of [false, true]) {
   if (off) process.env.PRESERVE_OFF = 'measuredKept'; else delete process.env.PRESERVE_OFF;
@@ -98,7 +98,7 @@ for (const off of [false, true]) {
   for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), tall);
   await ownCss(stage);
   const at = async (w) => { const p = await b2.newPage({ viewport: { width: w, height: 800 } }); await p.goto('file://' + path.join(stage, 'mobile.html')); await p.waitForTimeout(300); const h = () => p.evaluate(() => document.querySelector('header').nextElementSibling.offsetHeight); const one = await h(); await p.evaluate(() => document.querySelector('header').style.setProperty('height', '20px', 'important')); await p.waitForTimeout(300); const two = await h(); await p.close(); return [one, two]; };
-  assert.deepEqual(await at(390), [743, 743], 'the width it was made at'); assert.deepEqual(await at(360), off ? [743, 743] : [752, 752], off ? 'the rule off: the other phone\'s header, as before' : 'a narrower phone with a lower header');
+  assert.deepEqual(await at(390), [743, 743], 'the width it was made at'); assert.deepEqual(await at(360), off ? [743, 743] : [747, 747], off ? 'the rule off: the other phone\'s header, as before' : 'a narrower phone with a lower header');
 }
 delete process.env.PRESERVE_OFF; await b2.close();
 const { asStepVar } = await import('./own-css.mjs');

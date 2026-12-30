@@ -2894,7 +2894,7 @@ export async function scrollReveals(page) {
   // My Cure Store's rows as that card reached the top, and what the card does when pointed at was kept as an entrance;
   // Shopify working set, 2026-12-29. PRESERVE_OFF=revealPointerOff)
   if (otherPlatform() && !ruleOff('revealPointerOff')) { await parkPointer(page).catch(() => {}); await sleep(150); }
-  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide, heldToo, outerFirst, thinToo, stripDrawn]) => {
+  const c = await page.evaluate(([first, siteHeader, hidToo, goneToo, marqNamed, shutToo, marqWide, heldToo, outerFirst, thinToo, stripDrawn, scaleNone]) => {
     // A line drawn by its stroke is as thin as it likes: its box leaves the stroke's own width out. SoccerMaxx's hand-drawn
     // underline was 6 px tall on a phone and passed over, simply there in the copy; on a desktop it was wide enough to
     // be kept (Shopify, 2026-12-28). Not Squarespace until a site check. PRESERVE_OFF=thinDrawn
@@ -2937,7 +2937,10 @@ export async function scrollReveals(page) {
       // the page reaches them, then faded in as they widened; simply there in the copy, an entrance held as lost on
       // the phone, 2026-12-26. Not Squarespace until a site check. PRESERVE_OFF=revealShutToo)
       const shut = shutToo && !gone && (e.style.width === '0px' || e.style.height === '0px') && parseFloat(e.style.opacity) < 0.05 && (e.textContent || '').trim() !== '';
-      const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && !shut && !thin(e, r) && (gone || !unloaded))) continue;
+      // …nor one its own style shrinks to nothing, to grow as it shows: the dots on Cober Collective's lookbook photo stand
+      // at scale(0) until the page reaches them (Shopify held-back stores, 2026-12-30). PRESERVE_OFF=revealScaleNone
+      const shrunk = scaleNone && !gone && /scale(3d|X|Y)?\(\s*0(\.0+)?\s*[,)]/.test(e.style.transform) && e.offsetWidth >= 8 && e.offsetHeight >= 8;
+      const r = (gone ? e.parentElement : e).getBoundingClientRect(); if (r.top + scrollY < vh * first || ((r.width < 8 || r.height < 8) && !shut && !shrunk && !thin(e, r) && (gone || !unloaded))) continue;
       if (gone) {
         if (ownOf(e, own) || getComputedStyle(e.parentElement).display === 'none') continue;
         e.setAttribute('data-preserve-rv', String(k++)); e.setAttribute('data-preserve-rvg', ''); last = Math.max(last, r.top + scrollY);
@@ -2989,12 +2992,12 @@ export async function scrollReveals(page) {
       k = 300;
     }
     return { k, last, vh, H: document.documentElement.scrollHeight - vh, t0: document.timeline.currentTime, own, first };
-  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo'), otherPlatform() && !ruleOff('marqueeWide'), otherPlatform() && !ruleOff('revealHeldInside'), otherPlatform() && !ruleOff('revealOuterFirst'), otherPlatform() && !ruleOff('thinDrawn'), otherPlatform() && !ruleOff('stripDrawn')]);
+  }, [otherPlatform() ? 0.6 : 1, otherPlatform() && !ruleOff('headerInContent'), otherPlatform() && !ruleOff('revealHiddenToo'), otherPlatform() && !ruleOff('revealGoneToo'), otherPlatform() && !ruleOff('marqueeNamed'), otherPlatform() && !ruleOff('revealShutToo'), otherPlatform() && !ruleOff('marqueeWide'), otherPlatform() && !ruleOff('revealHeldInside'), otherPlatform() && !ruleOff('revealOuterFirst'), otherPlatform() && !ruleOff('thinDrawn'), otherPlatform() && !ruleOff('stripDrawn'), otherPlatform() && !ruleOff('revealScaleNone')]);
   // Small steps: where on the screen an entrance starts is only known to within a step, and a wheel click is 100 px. At
   // an eighth of the window the copy started many of them a click late (Fondation Rilke, Kaka Home; frame comparison
   // 2026-12-12).
   const step = Math.max(16, Math.round(c.vh / 36));
-  const seen = await page.evaluate(async ({ photo, lost, step, last, H, t0, own, first, lateToo, lateInside, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft, poseLate, delayTop, tinyW }) => {
+  const seen = await page.evaluate(async ({ photo, lost, step, last, H, t0, own, first, lateToo, lateInside, other, lag, laid, grow, trTrack, seenTrack, slowWide, unseenNot, loopsLeft, poseLate, delayTop, tinyW, inLate }) => {
     const P = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'clipPath', 'filter', 'strokeDashoffset', 'width'];
     // Animations by target, read once a frame (a pseudo-element's are listed under its element, with its name).
     let byT = new Map(); const index = () => { byT = new Map(); for (const a of document.getAnimations()) { const t = a.effect && a.effect.target; if (t) { const l = byT.get(t) || []; l.push(a); byT.set(t, l); } } };
@@ -3142,13 +3145,13 @@ export async function scrollReveals(page) {
     let late = 0;
     // (inside: a part within a candidate that was hidden as a whole, so nothing inside it could be seen to be hidden;
     // its own animation starting as the holder switches on is its entrance. Lindsay Letters, 2026-12-22.)
-    const join = (e, inside) => {
+    const join = (e, inside, withHolder) => {
       if (late >= 200 || e.closest(own) || (!inside && e.closest('[data-preserve-rv]'))) return false;
       // (Where it stands as laid out: the start pose of the entrance now starting may hold it below the window's
       // foot. A footer that slides up from a fifth of its height lower read as still out of sight; Escale Designs,
       // 2026-12-22. Not Squarespace until a site check. PRESERVE_OFF=revealLaidTop)
-      const r = e.getBoundingClientRect(), rt = laid ? Math.min(r.top, lt(e)) : r.top; if (r.width < 8 || r.height < 8 || r.bottom <= 0 || rt >= innerHeight || r.top + scrollY < innerHeight * first) return false;
-      if (getComputedStyle(e).visibility === 'hidden') return false;
+      const r = e.getBoundingClientRect(), rt = laid ? Math.min(r.top, lt(e)) : r.top; if (r.width < 8 || r.height < 8 || r.bottom <= 0 || rt >= innerHeight * (withHolder ? 1.6 : 1) || r.top + scrollY < innerHeight * first) return false;
+      if (getComputedStyle(e).visibility === 'hidden' && !withHolder) return false;
       const fe = e.closest('.fe-block'); if (fe && fe.querySelector('script[data-block-animations]')) return false;
       // Only an animation that runs once and changes how the part shows from its first frame to its last.
       if (!e.getAnimations().some((a) => { const tm = a.effect && a.effect.getTiming(); if (!tm || a.effect.pseudoElement || !isFinite(tm.iterations) || a.playState === 'finished') return false; const k = a.effect.getKeyframes(); return k.length >= 2 && P.some((p) => k[0][p] != null && String(k[0][p]) !== String(k[k.length - 1][p])); })) return false;
@@ -3193,7 +3196,14 @@ export async function scrollReveals(page) {
     await frame();
     for (const e of els) { if (e.hasAttribute('data-preserve-rvg')) { e.removeAttribute('data-preserve-rvg'); e.__pvGone = true; }
       e.__pvL0 = lookOf(e); e.__pvL0k = e.__pvL0.join('|'); if (e.tagName === 'IMG' && !e.complete) { const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 8) e.__pvUnl = true; } }
-    const nested = () => { for (const [t, l] of byT) { if (!(t instanceof Element) || t.hasAttribute('data-preserve-rv')) continue; const h = t.parentElement && t.parentElement.closest('[data-preserve-rv]'); if (!h || h.__pvLate || !l.some((a) => a.startTime == null || a.startTime > t0)) continue; join(t, true); } };
+    // (Inside a holder, also one that itself joined on the way down, a part with an entrance of its own from nothing at
+    // all, by the stylesheet: Kerimé Ataker's sections fade in and their words and photos then fade in one after another, 0.2 s
+    // apart; only the sections were kept, and the words were simply there (Shopify working set, 2026-12-30).
+    // Such a part comes in with its section, so it can still stand below the window's foot, or be marked hidden for the
+    // length of its delay, when it starts.
+    // Other platforms. PRESERVE_OFF=revealInsideLate)
+    const ownFade = (l) => inLate && l.some((a) => (a.animationName || a.transitionProperty === 'opacity') && a.effect && isFinite(a.effect.getTiming().iterations) && (() => { const k = a.effect.getKeyframes(); return k.length >= 2 && k[0].opacity != null && +k[0].opacity <= 0.02 && +k[k.length - 1].opacity > 0.5; })());
+    const nested = () => { for (const [t, l] of byT) { if (!(t instanceof Element) || t.hasAttribute('data-preserve-rv')) continue; const h = t.parentElement && t.parentElement.closest('[data-preserve-rv]'), w = h && ownFade(l); if (!h || (h.__pvLate && !w) || !l.some((a) => a.startTime == null || a.startTime > t0)) continue; join(t, true, w); } };
     const all = () => { index(); if (other) nested(); active = 0; for (const e of els) take(e); };
     // To the page's end as it is now: a page that grows while it is scrolled (pictures fetched late, parts a script
     // lays out as they come near) ended below where its height at the start said, and what comes in over that last
@@ -3232,7 +3242,7 @@ export async function scrollReveals(page) {
     for (const t1 = performance.now() + 2700; loopsLeft && els.some((e) => e.__pvTr && e.__pvTr.h) && performance.now() < t1;) { await frame(); all(); }
     document.removeEventListener('animationstart', on, true); document.removeEventListener('transitionrun', on, true); document.removeEventListener('load', came, true); counting = false;
     return els.filter((e) => e.__pvRv).length;
-  }, { photo: otherPlatform() && !ruleOff('revealAfterPhoto'), lost: otherPlatform() && !ruleOff('revealLostFrames'), step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, delayTop: otherPlatform() && !ruleOff('revealDelayTop'), tinyW: otherPlatform() && !ruleOff('revealTinyWidth'), lateToo: otherPlatform() && !ruleOff('revealLateHidden'), lateInside: otherPlatform() && !ruleOff('revealLateInside'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') , poseLate: otherPlatform() && !ruleOff('revealPoseLate')});
+  }, { photo: otherPlatform() && !ruleOff('revealAfterPhoto'), lost: otherPlatform() && !ruleOff('revealLostFrames'), step, last: c.last, H: c.H, t0: c.t0, own: c.own, first: c.first, delayTop: otherPlatform() && !ruleOff('revealDelayTop'), tinyW: otherPlatform() && !ruleOff('revealTinyWidth'), inLate: otherPlatform() && !ruleOff('revealInsideLate'), lateToo: otherPlatform() && !ruleOff('revealLateHidden'), lateInside: otherPlatform() && !ruleOff('revealLateInside'), other: otherPlatform() && !ruleOff('nestedReveals'), lag: !ruleOff('revealLag'), laid: otherPlatform() && !ruleOff('revealLaidTop'), grow: !ruleOff('revealsToEnd'), trTrack: otherPlatform() && !ruleOff('revealTransitionsTracked'), seenTrack: !ruleOff('revealTrackSeen'), slowWide: otherPlatform() && !ruleOff('revealSlowSteps'), unseenNot: otherPlatform() && !ruleOff('revealStillUnseen'), loopsLeft: otherPlatform() && !ruleOff('revealLoopsLeft') , poseLate: otherPlatform() && !ruleOff('revealPoseLate')});
   if (!seen) { await page.evaluate(() => document.querySelectorAll('[data-preserve-rv]').forEach((e) => { e.removeAttribute('data-preserve-rv'); e.removeAttribute('data-preserve-rvg'); })); await page.evaluate((y) => scrollTo(0, y), y0); return 0; }
   // Let the last ones finish, note how each ended up, then back to the top: the ones still shown there are one-time
   // reveals.
@@ -3824,6 +3834,8 @@ export function noteRest() {
     b.__pvArrow0 = [getComputedStyle(b).display !== 'none', b.style.getPropertyValue('display')];
   }
   const m = (window.__pvRest = new Map()), shown = (window.__pvRestShown = new Set());
+  // (And the empty boxes in the site's top bar that take no room on arrival: putSpacers.)
+  window.__pvSpacers = window.__pvNoSpacers ? [] : [...document.querySelectorAll('header *, [id*="header" i] *, [class*="header" i] *')].filter((e) => !e.firstElementChild && !/^(img|video|svg|iframe|canvas|input|br|hr|style|script|source|path)$/i.test(e.tagName) && !e.textContent.trim() && /^(0(px)?)?$/.test(e.style.height) && e.parentElement.getClientRects().length && e.getBoundingClientRect().height < 1);
   for (const e of document.body.querySelectorAll('*')) {
     if (e.closest('header, [id^="preserve"]')) continue;
     const cs = getComputedStyle(e); if (cs.position !== 'fixed') continue;
@@ -3915,6 +3927,21 @@ export function putArrowsRest() {
     if (was && was[0] && was[1] && was[1] !== 'none') b.style.setProperty('display', was[1]); else b.style.removeProperty('display');
     if (getComputedStyle(b).display === 'none') { b.style.setProperty('display', 'none'); continue; }
     n++;
+  }
+  return n;
+}
+// The empty box a theme makes as tall as its top bar once the bar is held by the window, so that the page under it does
+// not jump. Kerimé Ataker's theme does so as soon as the page has gone past its line of announcements; with that line
+// left out it has nothing to go past, so any change of the window's width made the box 78 px tall at the very top, and
+// the copy opened with an empty band under the bar (Shopify working set, 2026-12-30). A box that was empty and took no
+// room when the page arrived takes none at the top of the copy, at any width. -> how many. PRESERVE_OFF=restSpacers
+export function putSpacers() {
+  if (scrollY > 5) return 0; let n = 0;
+  for (const e of window.__pvSpacers || []) {
+    if (!e.isConnected || e.firstElementChild || e.textContent.trim()) continue;
+    let ws = null; try { ws = JSON.parse(e.getAttribute('data-pv-ws')); } catch {}
+    if (ws && 'height' in ws) { delete ws.height; if (Object.keys(ws).some((k) => k !== '~')) e.setAttribute('data-pv-ws', JSON.stringify(ws)); else e.removeAttribute('data-pv-ws'); n++; }
+    if (/^[\d.]+px$/.test(e.style.height) && parseFloat(e.style.height) > 0) { e.style.height = '0px'; n++; }
   }
   return n;
 }
@@ -4748,7 +4775,7 @@ export async function scrollDirection(page) {
     const mo = new MutationObserver(note); mo.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
     window.__pvScrollNamesOff = () => { note(mo.takeRecords()); mo.disconnect(); delete window.__pvScrollNamesOff; };
   }).catch(() => {});
-  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back, downSeen, holds, restAway]) => {
+  const r = await page.evaluate(async ([inner, longer, later, longerUp, fine, walk, back, downSeen, holds, restAway, notDepth]) => {
     const P = ['opacity', 'transform', 'translate', 'visibility', 'clipPath', 'filter', 'backgroundColor', 'height', 'boxShadow'];
     const H = document.documentElement.scrollHeight - innerHeight; if (H < 600) return { held: 0, kept: 0 };
     const frame = () => new Promise((r) => requestAnimationFrame(r)), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -4880,6 +4907,17 @@ export async function scrollDirection(page) {
     }
     let kept = 0; const picked = [];
     els.forEach((e, i) => { if (key(up[i]) !== Ld[i] && key(dn[i]) === Ld[i] && up[i].length > 1 && dn[i].length > 1 && !picked.some((j) => els[j].contains(e))) picked.push(i); });
+    // A bar that takes its place at one DEPTH looks like one that turns with the direction when that depth lies between
+    // the two ends of the walk: Ivankyo's pins itself some 1,060 px down, the walk went from 1,200 to 800 and back, and
+    // the copy's bar played the movement without ever being pinned (Shopify held-back stores, 2026-12-30). So the same
+    // walk is made once more further down: a part that does not change there is told by the depth, and is left to the
+    // header recorder. Other platforms. PRESERVE_OFF=dirNotDepth
+    if (notDepth && picked.length && D + 900 <= H) {
+      await go(D, D + 800); await wait(500); const a = els.map((e) => lookOf(e).join('|'));
+      await go(D + 800, D + 300, 25); await wait(500); const b = els.map((e) => lookOf(e).join('|'));
+      for (let j = picked.length - 1; j >= 0; j--) if (a[picked[j]] === Ld[picked[j]] && b[picked[j]] === a[picked[j]]) picked.splice(j, 1);
+      await go(D + 300, D - 100); await go(D - 100, D); await wait(400); // (left as the walk above left it: having come down)
+    }
     if (!picked.length) { scrollTo(0, 0); await wait(500); return { held: nHeld, kept: 0, ...(window.__pvDebug ? { dbg: els.map((e, i) => [Ld[i], key(up[i]), key(dn[i]), up[i].length, dn[i].length]) } : {}) }; }
     // A header that lies in the page's flow at the top and is only pinned once the page has gone past it: the pinning
     // belongs to the record too. Dawn's header section gets "sticky" from a class its script adds below the header; the
@@ -4948,7 +4986,7 @@ export async function scrollDirection(page) {
     });
     scrollTo(0, 0); await wait(700);
     return { held: nHeld, kept, ...(walkTop ? { walkTop: true } : {}) };
-  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth'), otherPlatform() && !ruleOff('dirDownSeen'), otherPlatform() && !ruleOff('dirHolds'), otherPlatform() && !ruleOff('dirRestAway')]);
+  }, [otherPlatform() && !ruleOff('dirInner'), !ruleOff('dirLongerDown'), otherPlatform() && !ruleOff('dirHeldLater'), otherPlatform() && !ruleOff('dirLongerUp'), otherPlatform() && !ruleOff('dirFineSteps'), otherPlatform() && !ruleOff('dirWalkTop'), otherPlatform() && !ruleOff('dirBackToDepth'), otherPlatform() && !ruleOff('dirDownSeen'), otherPlatform() && !ruleOff('dirHolds'), otherPlatform() && !ruleOff('dirRestAway'), otherPlatform() && !ruleOff('dirNotDepth')]);
   await page.evaluate(() => window.__pvScrollNamesOff && window.__pvScrollNamesOff()).catch(() => {});
   return r;
 }
@@ -5071,7 +5109,9 @@ export async function headerScroll(page) {
   const fixed = await page.evaluate(() => document.body.classList.contains('tweak-fixed-header'));
   const top = await at(0); if (!top) return { header: false };
   const H = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
-  const ys = [10, 30, 60, 100, 150, 220, 320, 480, 700, 1000].filter((y) => y <= H);
+  // (And a bar can take its place further down than that, once the opening picture has gone by: Ivankyo's at some
+  // 1,060 px. Other platforms. PRESERVE_OFF=headerDeeper)
+  const ys = [10, 30, 60, 100, 150, 220, 320, 480, 700, 1000, ...(attrs && !ruleOff('headerDeeper') ? [1400, 1900] : [])].filter((y) => y <= H);
   const steps = []; for (const y of ys) steps.push([y, await at(y)]);
   const back = await at(0);
   const own = (c) => /^(preserve|pv-|data-pv)/.test(c) || (fixed && c === 'shrink');
@@ -8584,6 +8624,7 @@ export async function capture(url, outDir, opts = {}) {
     if (otherPlatform() && !ruleOff('loadMore')) { const lm = await loadMore(page); if (lm && (lm.error || lm.length)) { (info.loadMore ||= {})[prof] = lm; await sleep(500); } }
     { const n = await noteRowPlaces(page); if (n) (info.rowPlaces ||= {})[prof] = { noted: n }; }
     if (!otherPlatform() || ruleOff('styleUnlock')) await page.evaluate(() => { window.__pvNoStyleUnlock = true; }).catch(() => {});
+    if (!otherPlatform() || ruleOff('restSpacers')) await page.evaluate(() => { window.__pvNoSpacers = 1; }).catch(() => {});
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (otherPlatform() && !ruleOff('currentFirst')) await page.evaluate(noteCurrent).catch(() => {});
     if (!ruleOff('classCycles')) await page.evaluate(classCyclesArm).catch(() => {});
@@ -8836,6 +8877,7 @@ export async function capture(url, outDir, opts = {}) {
     // part's "other widths" mark with it: Billow's copy then showed its 1440 picture label beside the 1024 one. Noted
     // here, put back just before the page is saved.
     if (otherPlatform() && !ruleOff('posterFilms') && process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions')) { const pf = await posterFilms(page, prof).catch(() => null); if (pf && pf.tried) { (info.posterFilms ||= {})[prof] = { tried: pf.tried, kept: pf.n }; for (const u of pf.urls) emptied.add(u); } }
+    { const sp = await page.evaluate(putSpacers).catch(() => 0); if (sp) (info.restSpacers ||= {})[prof] = sp; }
     const keepVariantMarks = !ruleOff('widthVariants') && !ruleOff('keepMarks') && prof !== 'mobile' && info.widthVariants?.[prof] > 0;
     if (keepVariantMarks) await page.evaluate(noteMarks).catch(() => {});
     if (!ruleOff('embedStandIns')) await embedStandIns(page).catch(() => []);
@@ -8850,6 +8892,7 @@ export async function capture(url, outDir, opts = {}) {
     // after the window has settled (see dropMarkCopies).
     if (!ruleOff('galleryMarkCopies')) { const mc = await page.evaluate(dropMarkCopies).catch(() => 0); if (mc) (info.galleryMarkCopies ||= {})[prof] = mc; }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
+    await page.evaluate(putSpacers).catch(() => 0);
     if (otherPlatform() && !ruleOff('currentAtSave')) { const pc = await page.evaluate(putCurrent).catch(() => 0); if (pc) (info.currentAtSave ||= {})[prof] = pc; }
     if (!ruleOff('galleryArrowsRest')) { if (ruleOff('galleryArrowsStart')) await page.evaluate(() => { window.__pvNoArrow0 = 1; }).catch(() => {}); const ar = await page.evaluate(putArrowsRest).catch(() => 0); if (ar) (info.galleryArrowsRest ||= {})[prof] = ar; }
     if (!ruleOff('unlockRoot')) { const u = await page.evaluate(unlockRoot).catch(() => 0); if (u) (info.unlockRoot ||= {})[prof] = u; }
