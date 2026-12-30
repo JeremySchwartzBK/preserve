@@ -37,8 +37,10 @@ const stripPage = (dead) => `<!doctype html><body style="margin:0"><div id="all"
 <button class="s__prev" aria-label="Previous" style="position:absolute;left:0;top:0;width:32px;height:32px;z-index:2">&lt;</button><button class="s__next" aria-label="Next" style="position:absolute;right:0;top:0;width:32px;height:32px;z-index:2">&gt;</button>
 <div class="m">Free shipping over fifty</div><div class="m" style="display:none">Ten new boards this week</div><div class="m" style="display:none">Returns within a month</div></div></section></div>
 ${dead ? '' : "<script>let i=0;const M=[...document.querySelectorAll('.m')],go=(d)=>{M[i].style.display='none';i=(i+d+3)%3;M[i].style.display=''};document.querySelector('.s__prev').onclick=()=>go(-1);document.querySelector('.s__next').onclick=()=>go(1)</script>"}</body></html>`;
+// A menu button the page keeps outside the window's left edge, where nobody can press it (LeTAO, 2026-12-30).
+const awayPage = '<!doctype html><body style="margin:0;height:900px"><section data-section-id="s9"><div style="position:relative;height:60px"><button aria-label="See more" style="position:absolute;left:-45px;top:15px;width:30px;height:30px;padding:0;border:0;background:#c00"></button></div></section></body></html>';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'press-'));
-for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage, fold: foldPage(), foldDead: foldPage(true), strip: stripPage(), stripDead: stripPage(true) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
+for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage, away: awayPage, fold: foldPage(), foldDead: foldPage(true), strip: stripPage(), stripDead: stripPage(true) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
 try {
@@ -54,6 +56,11 @@ try {
   ok('the part that leaves the page is not held against the copy', !dead['control-does-nothing'].some((x) => /More about/.test(x.detail)));
   const extra = compareControls(live, await probeControls(b, `${base}/extra/desktop`, 'desktop', { isCopy: true }), 'desktop');
   ok('a copy with one plain part more is still compared, by the parts’ words', extra['control-does-nothing'].some((x) => /practice|services/.test(x.detail)));
+  const away = async (o, isCopy) => { if (o) process.env.PRESERVE_OFF = o; const r = await probeControls(b, `${base}/away/desktop`, 'desktop', { isCopy }); delete process.env.PRESERVE_OFF; return Object.values(r.controls).find((c) => /See more/.test(c.label)); };
+  const [aw, awOff, awCopy] = [await away(), await away('pressMade'), await away(null, true)];
+  ok('a press that could not be made on the live page gives no verdict', aw && aw.reacted === null);
+  ok('without the rule whatever moved meanwhile counted as its doing', awOff && typeof awOff.reacted === 'number');
+  ok('one that cannot be made in the copy still counts', awCopy && typeof awCopy.reacted === 'number');
   process.env.PRESERVE_OFF = 'pressCheck';
   const off = await probeControls(b, `${base}/live/desktop`, 'desktop');
   ok('the switch turns it off', !Object.values(off.controls).some((c) => c.kind === 'press'));

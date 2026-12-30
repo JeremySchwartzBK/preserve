@@ -376,13 +376,17 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         await hold(c.frame);
         const a = await shot(page); await sleep(TIMES.at(-1)); const b = await shot(page);
         const idle = changed(a, b, box), y0 = await page.evaluate(() => scrollY);
-        await h.click({ timeout: 3000 }).catch(() => {}); presses++;
+        // A press that could not be made on the live page says nothing about the copy. LeTAO's desktop page keeps its
+        // phone menu's button 35 px outside the window's left edge, where nobody can reach it; the click failed on
+        // both sides, the live hero's slideshow turned in that moment, and the copy was held for a dead button
+        // (Shopify working set, 2026-12-30). One the copy alone can't press is still a miss. PRESERVE_OFF=pressMade
+        const made = await h.click({ timeout: 3000 }).then(() => true, () => false); presses++;
         await sleep(TIMES.at(-1));
         const left = page.url().split('#')[0] !== before.split('#')[0] || Math.abs((await page.evaluate(() => scrollY).catch(() => y0)) - y0) > 4;
         if (left && page.url().split('#')[0] !== before.split('#')[0]) { await page.goBack().catch(() => {}); await sleep(1500); }
         const opened = c.fold && !left && await h.evaluate((e) => { const x = e.nextElementSibling; return !!x && getComputedStyle(x).visibility !== 'hidden' && x.getBoundingClientRect().height > 8; }).catch(() => false);
         const after = left ? 0 : c.fold ? +opened : changed(b, await shot(page), box);
-        Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: r3(after), left });
+        Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: !made && !isCopy && !left && !ruleOff('pressMade') ? null : r3(after), left });
         // The pointer then leaves the page, not for the window's corner, which is still the site's top bar: a menu the
         // press opened stays open in a copy while the pointer is anywhere in its bar, lay over the hero, and the
         // hero's arrow was read as doing nothing (Yellowbox, whose arrow works, 2026-12-26).
