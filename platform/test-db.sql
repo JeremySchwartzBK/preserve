@@ -752,6 +752,7 @@ set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000009a1')
 select withdraw_gift((select v::uuid from gf where k = 'gid'));
 reset role;
 select t.fails(format('select gift_preview(%L)', (select v from gf where k = 'tok')), 'not-found');
+select t.is((select fonts_studio_id::text from copy where id = (select v from gf where k = 'new')), (select v from gf where k = 'studio'), 'gift: serves with the giver''s fonts');
 delete from copy where id = (select v from gf where k = 'src');
 select t.is((select count(*)::int from gift), 0, 'gifts go with the giver''s Preserve');
 select t.is((select count(*)::int from copy where id = (select v from gf where k = 'new')), 1, 'the claimed copy stays');
@@ -778,6 +779,7 @@ insert into gf values ('onew', claim_gift((select v from gf where k = 'otok')));
 reset role;
 select t.is((select paid_with || '/' || coalesce(accepted_at::text, 'none') from copy where id = (select v from gf where k = 'onew')), 'claim/none', 'outreach: not accepted yet');
 select t.is((select count(*)::int from copy_pin where copy_id = (select v from gf where k = 'onew')), 0, 'outreach: no Tour or Team carried');
+select t.is((select fonts_studio_id from copy where id = (select v from gf where k = 'onew')), null, 'outreach: fonts are asked as usual');
 select finish_clone((select v from gf where k = 'onew'));
 select t.is((select status || '/' || coalesce(live_version::text, 'none') from copy where id = (select v from gf where k = 'onew')), 'review/none', 'outreach: lands in review');
 select t.is((select count(*)::int from copy_version where copy_id = (select v from gf where k = 'onew') and approved_at is null), 1, 'outreach: version waits for Accept');

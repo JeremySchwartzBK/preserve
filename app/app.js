@@ -258,7 +258,7 @@ const adobeFaces = (f) => (f.faces?.length ? f.faces.map((x) => x.family) : [f.i
 const adobeHas = (f) => { const a = store.adobe?.(); return f.holder === 'platform' && a?.state === 'ok' && adobeFaces(f).some((x) => a.families?.[x]?.css); };
 // An Adobe font the person's Adobe plan doesn't include (Adobe refused to add it): its row says so (Jeremy, 2026-11-23).
 const adobeNotInPlan = (f) => { const a = store.adobe?.(); return f.holder === 'platform' && a?.state === 'ok' && adobeFaces(f).some((x) => a.families?.[x]?.plan === false); };
-const usesAdobe = (c) => (c.fonts || []).some((f) => f.holder === 'platform');
+const usesAdobe = (c) => !c.fontsFromGiver && (c.fonts || []).some((f) => f.holder === 'platform');   // a gift keeps the giver's Adobe fonts
 // Before Adobe is connected (Jeremy, 2026-12-01), the review shows the real Adobe fonts, loaded the way the live site
 // loads them (runner/adobe.mjs adobeLive), until the person says they have no Adobe account for this Preserve: that
 // sets each Adobe font to its substitute. Visitors never see the real fonts without a connection: an accepted

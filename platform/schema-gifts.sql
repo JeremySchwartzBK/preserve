@@ -17,7 +17,7 @@
 -- says "<name>, we preserved <title> for you." Their copy carries no Tour or Team and lands in review in their studio,
 -- where Accept is free (approve_copy below); after that it is like any accepted Preserve.
 -- Undo: drop function team_gifts, make_gift, withdraw_gift, gift_preview, claim_gift, clones_due, finish_clone,
---   fail_clone; drop table copy_clone, gift cascade; alter table copy drop column gift_id, drop column cloned_from.
+--   fail_clone; drop table copy_clone, gift cascade; alter table copy drop column gift_id, drop column cloned_from, drop column fonts_studio_id.
 -- Safe to run again.
 
 create table if not exists gift (
@@ -49,6 +49,11 @@ revoke all on gift from anon, authenticated;
 
 alter table copy add column if not exists gift_id uuid references gift (id) on delete set null;
 alter table copy add column if not exists cloned_from text;   -- the Preserve a claimed copy was made from (lineage, takedowns)
+-- A gift to a Team member keeps the giver's font choices: their "I have the rights", their uploaded fonts and their
+-- Adobe Fonts connection serve the gifted copy too, and the collaborator is never asked about fonts (Jeremy,
+-- 2026-12-30). Serving (runner.mjs syncServing) reads fonts from this studio when it is set. Not for made-for-you
+-- copies: those designers confirm fonts in review as usual (Jeremy, 2026-11-23).
+alter table copy add column if not exists fonts_studio_id uuid references studio (id) on delete set null;
 -- Also made by schema-payments.sql; here too so the two files work in either order. Keep the two lists the same.
 alter table copy add column if not exists accepted_at timestamptz;
 alter table copy add column if not exists paid_with text;
@@ -179,11 +184,11 @@ begin
 
   cid := new_copy_id();
   insert into copy (id, studio_id, source_url, title, status, created_by, page_count, next_version, tour_start,
-      ready_emailed_at, accepted_at, paid_with, gift_id, cloned_from)
+      ready_emailed_at, accepted_at, paid_with, gift_id, cloned_from, fonts_studio_id)
     values (cid, s, c.source_url, c.title, 'processing', auth.uid(), c.page_count, c.next_version,
       case when g.carry_tour then c.tour_start end, now(),
       case when g.kind = 'team' then now() end,   -- a made-for-you copy is accepted by its new owner, in review
-      'claim', g.id, c.id);
+      'claim', g.id, c.id, case when g.kind = 'team' then coalesce(c.fonts_studio_id, c.studio_id) end);
   -- The same pages under the same ids (the files are kept under them); the entry page the insert trigger made goes.
   delete from copy_page where copy_id = cid;
   insert into copy_page select (jsonb_populate_record(null::copy_page, to_jsonb(p) || jsonb_build_object('copy_id', cid))).*

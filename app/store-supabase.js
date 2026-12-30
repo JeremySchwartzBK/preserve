@@ -140,7 +140,8 @@ function shape(r) {
   return {
     id: r.id, url: r.source_url, title: r.title || host, status: r.status, created: r.created_at, live: r.live_version,
     tourStart: r.tour_start || {},
-    paidWith: r.paid_with || null,  // 'claim': a gift from someone's Team (schema-gifts.sql)
+    // A gift from someone's Team (schema-gifts.sql) uses the giver's fonts: nothing about fonts is asked here.
+    fontsFromGiver: !!r.fonts_studio_id,
     tourDraft: drafts.get(r.id) || null,
     name: names.find((n) => n.is_current)?.name || r.id, oldNames: names.filter((n) => !n.is_current).map((n) => n.name),
     versions: versions.map((v) => ({ v: v.version, at: v.created_at })),

@@ -492,11 +492,11 @@ async function main() {
         (select max(version) from copy_version v where v.copy_id = c.id) as latest,
         (select jsonb_object_agg(version, jsonb_build_object('fmt', storage_format, 'pages', pages, 'fonts', fonts)) from copy_version v where v.copy_id = c.id) as stored,
         coalesce((select jsonb_agg(jsonb_build_object('font_id', f.font_id, 'decision', f.decision, 'studio_font_id', f.studio_font_id)) from copy_font f where f.copy_id = c.id), '[]') as font_choices,
-        coalesce((select jsonb_agg(jsonb_build_object('id', sf.id, 'font_key', sf.font_key, 'state', sf.state, 'asset', sf.asset, 'created_at', sf.created_at)) from studio_font sf where sf.studio_id = c.studio_id), '[]') as studio_fonts,
+        coalesce((select jsonb_agg(jsonb_build_object('id', sf.id, 'font_key', sf.font_key, 'state', sf.state, 'asset', sf.asset, 'created_at', sf.created_at)) from studio_font sf where sf.studio_id = coalesce(c.fonts_studio_id, c.studio_id)), '[]') as studio_fonts,
         (select name from copy_name n where n.copy_id = c.id and n.is_current) as name,
         (select jsonb_build_object('state', a.state, 'kit', a.kit_id, 'families', a.families, 'accepted_too', a.accepted_too,
             'accepted_after', exists (select 1 from copy_version v where v.copy_id = c.id and v.version = c.live_version and v.approved_at >= a.connected_at))
-          from studio_adobe a where a.studio_id = c.studio_id and a.secret_id is not null) as adobe,
+          from studio_adobe a where a.studio_id = coalesce(c.fonts_studio_id, c.studio_id) and a.secret_id is not null) as adobe,  -- a gift uses the giver's fonts (schema-gifts.sql)
         (select case when b.applied is null then jsonb_build_object('on', false) else b.applied || jsonb_build_object('on', true) end
           from studio_brand b where b.studio_id = c.studio_id) as brand,  -- what was applied, not the picks being made (schema-brand-apply.sql)
         coalesce((select array_agg(name) from copy_name n where n.copy_id = c.id and not n.is_current), '{}') as old,
