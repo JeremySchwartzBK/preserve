@@ -136,6 +136,18 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
     const by = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent)[1].u.by.map((k) => document.querySelector(`[data-pv-at="${k}"]`)?.innerText ?? document.querySelector(`[data-pv-at="${k}"]`)?.textContent));
     assert.deepEqual(by, off ? [] : ['Back'], off + ' the way back'); await p.context().close();
   }
+  // A row that only holds the title of a fold-out list (Guests on Earth): one row, which folds in again.
+  for (const off of ['', 'levelsHolder']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}a,button,summary{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><a href="/h">Home</a><a href="/k">Kits</a><div role="button"><details><summary>Learn</summary><a href="/m">Mission</a><a href="/w">Works</a><a href="/b">Blog</a><a href="/g">Good</a></details></div><a href="/c">Contact</a></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open')</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://holds.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://holds.test/');
+    const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; assert.equal(out.kept, off ? 2 : 1, off + JSON.stringify(out));
+    if (!off) assert.deepEqual(await p.evaluate(() => { const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[1]; return [document.querySelector(`[data-pv-at="${d.t[0]}"]`).localName, d.u.again]; }), ['summary', true]);
+    await p.context().close();
+  }
   // A list that says one of its rows is open, a row that says it is the one, and a way back that is a link to this very
   // page (Kidznbaby): the copy hid the open row with the others, and no row had a way back.
   for (const off of ['', 'levelsOwnMark', 'levelsBackLink']) {

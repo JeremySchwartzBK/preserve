@@ -358,7 +358,16 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
             if (!u && says.length) u = { by: says.slice(0, 1) }; // it says it leads back
           }
           let one = null; if (pairs) for (const f of found) if (f.i === i && f.path.join() === q.path.join() && does(f) === does({ ch: r.ch, u: u || {} }) && await inOne(f.row, q.row)) { one = f; break; }
-          if (one) { (one.also ||= []).push(q.row); paired++; out.pairs = (out.pairs || 0) + 1; }
+          // A row that only holds another one opening the very same thing, and has no way back of its own (its middle moved as
+          // it grew, and the second press landed on what it had opened), is no row: with the inner one open, a press found the
+          // outer one still shut and opened it again. Guests on Earth's "Learn" never folded in (2026-12-30).
+          // PRESERVE_OFF=levelsHolder
+          const opens = (ch) => JSON.stringify(ch.map(([k, d]) => [String(k), Object.entries(d).filter(([a]) => !/tab-?index/i.test(a)).map(([a, v]) => [a, v[1]]).sort()]).filter(([, l]) => l.length).sort());
+          const twin = !one && !ruleOff('levelsHolder') && found.filter((f) => f.i === i && f.path.join() === q.path.join() && !!f.u.again !== !!u?.again && !f.u.by && !u?.by && opens(f.ch) === opens(r.ch));
+          let holder = null; for (const f of twin || []) { const [o, n] = u?.again ? [f.row, q.row] : [q.row, f.row]; if (await page.evaluate(([o, n]) => { const L = window.__pvLv, x = L.els.get(o), y = L.els.get(n); return !!x && !!y && x !== y && x.contains(y); }, [o, n]).catch(() => false)) { holder = u?.again ? f : q; break; } }
+          if (holder) { skip('holds the row'); if (holder !== q) found.splice(found.indexOf(holder), 1); }
+          if (holder === q) { /* the inner row is kept already */ }
+          else if (one) { (one.also ||= []).push(q.row); paired++; out.pairs = (out.pairs || 0) + 1; }
           else found.push({ ...q, i, ch: r.ch, u: u || {} });
           // The words round an arrow, a link with an address of its own: whether they open the level too is seen by pressing
           // them, after all the arrows (Premiata's "Sneakers" does, its "Zaini" goes to a page).
