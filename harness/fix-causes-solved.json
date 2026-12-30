@@ -60,5 +60,6 @@
  {"key": "no-stand-in:gallery-block-video-slide-overlay", "pr": 676, "what": "A play button for a player the copy does not start brings up the replica note", "since": null, "covers": ["first:4688d8b6-8106-4c82-b671-6105a0ca125f:0"]},
  {"key": "no-stand-in:gallery-block-video-slide-play-overlay", "pr": 676, "what": "A play button for a player the copy does not start brings up the replica note", "since": null, "covers": ["first:cc48e055-3f3f-44cf-8d27-f7e0ea0a2ea0:2"]},
  {"key": "capture:third-party-embed-iframe-widget", "pr": 687, "what": "A saved widget that names a Squarespace address keeps its content in the copy", "since": null, "covers": ["first:1f4386ac-3e2c-4227-9d8b-2a2c15dae67e:0", "first:1f4386ac-3e2c-4227-9d8b-2a2c15dae67e:2"]},
- {"key": "capture:third-party-event-ticketing-embed-iframe", "pr": 687, "what": "A saved widget that names a Squarespace address keeps its content in the copy", "since": null, "covers": ["first:1f4386ac-3e2c-4227-9d8b-2a2c15dae67e:1"]}
+ {"key": "capture:third-party-event-ticketing-embed-iframe", "pr": 687, "what": "A saved widget that names a Squarespace address keeps its content in the copy", "since": null, "covers": ["first:1f4386ac-3e2c-4227-9d8b-2a2c15dae67e:1"]},
+ {"key": "capture:gallery-grid-auto-columns-masonry-layout", "pr": 687, "what": "Photo walls laid in rows or columns: every photo gets its place at each window width", "since": null, "covers": ["first:7a167ce9-3088-4607-824e-64f658b4a6fa:0"]}
 ]
