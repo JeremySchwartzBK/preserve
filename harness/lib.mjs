@@ -870,6 +870,22 @@ export function markPromos() {
       return pts.some((x) => m.contains(x)) && !pts.includes(e);
     });
   }
+  // The box such a layer dims the page for, where the two stand side by side: an owner's own offer pop-up, written as an
+  // empty dimmed layer and a dialog beside it, lost only the layer, and its dialog stood at the foot of the copy as
+  // plain content, 285 px of it (cause list, 2026-12-30). A pinned box above the layer that calls itself a dialog, can be
+  // closed and holds no way around the site goes with its layer. Every platform. window.__pvNoDimDialog
+  function dialogOver(dim, z) {
+    if (window.__pvNoDimDialog) return 0;
+    let k = 0;
+    for (const d of document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog')) {
+      const c = getComputedStyle(d), r = d.getBoundingClientRect();
+      if (d.closest('[data-preserve-promo],header,#header,nav') || c.position !== 'fixed' || c.display === 'none' || c.visibility === 'hidden' || !r.width || !r.height || (+c.zIndex || 0) < z) continue;
+      if (d.contains(dim) || inMenu(d) || holdsSiteWays(d)) continue;
+      if (![...d.querySelectorAll('button,[role="button"],a')].some((x) => CLOSE.test(x.textContent || '') || /close|dismiss/i.test((x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('class') || '')))) continue;
+      d.setAttribute('data-preserve-promo', ''); k++;
+    }
+    return k;
+  }
   for (const e of document.querySelectorAll('body *')) {
     const s = getComputedStyle(e);
     if (s.position !== 'fixed' || s.display === 'none' || e.closest('header,#header,[data-preserve-promo]') || inMenu(e)) continue;
@@ -883,7 +899,7 @@ export function markPromos() {
     // read too, or the backdrop of a theme's own pop-up was no dimmed layer to us. Not on Squarespace until a site check.
     const bgNew = !bg && !SQS ? s.backgroundColor.match(/^color\(\s*[\w-]+\s+[^/)]+(?:\/\s*([\d.]+)(%?))?\s*\)$/) : null;
     const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : bgNew ? (bgNew[1] === undefined ? 1 : +bgNew[1] * (bgNew[2] ? 0.01 : 1)) * +s.opacity : 0;
-    if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95 && !(!SQS && menuVeil(e))) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95 && !(!SQS && menuVeil(e))) { e.setAttribute('data-preserve-promo', ''); n++; if (!e.children.length) n += dialogOver(e, +s.zIndex || 0); continue; }
     // A layer over the whole window that holds nothing but a consent app's boxes is that app's holder: dimmed more
     // lightly than the modal rule above asks, it stayed in the live reference pictures after the notice inside it was
     // hidden by name, and Eddie Rocket's copy read as differing over the whole first screen (consent.studio, 2026-12-15).

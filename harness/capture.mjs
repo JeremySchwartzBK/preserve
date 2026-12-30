@@ -8609,6 +8609,7 @@ export async function capture(url, outDir, opts = {}) {
     if (ruleOff('adCard')) await page.evaluate(() => { window.__pvNoAdCard = 1; }).catch(() => {});   // PRESERVE_OFF=adCard: a pinned advert that can be closed stays
     if (ruleOff('sisterStore')) await page.evaluate(() => { window.__pvNoSisterStore = 1; }).catch(() => {});   // PRESERVE_OFF=sisterStore: a "go to our other country's site" bar stays
     if (ruleOff('shadeBeside')) await page.evaluate(() => { window.__pvNoShadeBeside = 1; }).catch(() => {});   // PRESERVE_OFF=shadeBeside: only a veil named as the menu's is the menu's (lib.mjs menuVeil)
+    if (ruleOff('dimDialog')) await page.evaluate(() => { window.__pvNoDimDialog = 1; }).catch(() => {});   // PRESERVE_OFF=dimDialog: a pop-up's dimmed layer goes alone, its dialog stays (lib.mjs dialogOver)
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
     // A pop-up's lock on the page goes with the pop-up, now and whenever one opens later (lib.mjs unlockPromoLock).
     if (otherPlatform() && !ruleOff('promoLock')) { const u = await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); if (u) { (info.promoLock ||= {})[prof] = u; await sleep(300); } }
