@@ -7003,7 +7003,10 @@ export async function shadowStills(page, outDir, prof, info) {
         if (a instanceof CSSAnimation || a instanceof CSSTransition || !a.effect || a.effect.target !== e || a.effect.pseudoElement) continue;
         const t = a.effect.getTiming(); if (t.iterations !== Infinity || !(+t.duration >= 100) || mv.includes(e)) continue;
         const skip = /^(offset|computedOffset|easing|composite)$/, dash = (k) => k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
-        const kf = a.effect.getKeyframes().map((f) => `${+(f.computedOffset * 100).toFixed(3)}%{${Object.keys(f).filter((k) => !skip.test(k)).map((k) => `${dash(k)}:${f[k]}`).join(';')};animation-timing-function:${f.easing}}`).join('');
+        // (Its values by name are written out: the copy's own stylesheet does not carry a name only a sealed part uses, and
+        // Aglaiaco's strip, "var(--transform-logical-flip) * -100%", ran on the spot; 2026-12-30.)
+        const own = getComputedStyle(e), plain = (v) => { let t = String(v); for (let n = 0; n < 5 && /var\(/.test(t); n++) t = t.replace(/var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/g, (m, k, or) => own.getPropertyValue(k).trim() || (or || '').trim() || m); return t; };
+        const kf = a.effect.getKeyframes().map((f) => `${+(f.computedOffset * 100).toFixed(3)}%{${Object.keys(f).filter((k) => !skip.test(k)).map((k) => `${dash(k)}:${plain(f[k])}`).join(';')};animation-timing-function:${f.easing}}`).join('');
         if (/[<>]/.test(kf)) continue;
         const k = mv.length, name = `pv-sm-${i}-${kept.length}-${k}`; mv.push(e); e.setAttribute('data-pv-sm', k);
         mcss += `@keyframes ${name}{${kf}}[data-pv-sm="${k}"]{animation:${name} ${+t.duration}ms ${t.easing} ${+t.delay}ms infinite ${a.playbackRate < 0 && t.direction === 'normal' ? 'reverse' : t.direction} ${t.fill === 'auto' ? 'none' : t.fill}!important}`;

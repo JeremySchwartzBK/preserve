@@ -131,6 +131,16 @@ export async function botCheckedBlocks(page) {
   return [...out];
 }
 
+// How much taller one slide of a self-playing slideshow is than another, by the slideshow's own record (data-pv-gal
+// steps), in page pixels: the live photo and the copy's catch different slides, and all that stands below moves by it.
+// Dos Foxes' hero at 360 wide, 149 px between two slides, was more than the comparison lines up by itself, and an
+// identical page read as 14.5% different (Shopify held-back stores, 2026-12-30). Runs in the page.
+export const SLIDE_HEIGHTS = () => Math.max(0, ...[...document.querySelectorAll('[data-pv-gal]')].map((g) => { try {
+  const j = JSON.parse(g.getAttribute('data-pv-gal')); if (!(j.auto > 0) || !Array.isArray(j.steps)) return 0; const seen = new Map();
+  for (const st of j.steps) (st || []).forEach((x, k) => { const h = /(?:^|;)\s*height:\s*([\d.]+)px/.exec(x?.[1] || ''); if (h) { if (!seen.has(k)) seen.set(k, []); seen.get(k).push(+h[1]); } });
+  return Math.max(0, ...[...seen.values()].map((l) => Math.max(...l) - Math.min(...l)));
+} catch { return 0; } }));
+
 export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {}, lap = () => {}, addTime = null } = {}) {
   fs.mkdirSync(outDir, { recursive: true });
   const browser = await launch();
@@ -263,19 +273,21 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
             const held = await fresh.page.evaluate((ids) => ids.map((id) => document.getElementById(id)).filter(Boolean).map((b) => { const r = b.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((m) => m.w > 0 && m.h > 0), blocked).catch(() => []);
             timed.push(...held); r.botCheckedLeftOut = held.length;
           }
+          const slides = otherPlatform() && !ruleOff('widthsSlideHeights') ? await fresh.page.evaluate(SLIDE_HEIGHTS).catch(() => 0) : 0;
           await fresh.ctx.close();
-          return { cf, atW, timed, drawn };
+          return { cf, atW, timed, drawn, slides };
           });
-          let lf, blocked, lf2, cf, atW, timed, drawn, mf;
+          let lf, blocked, lf2, cf, atW, timed, drawn, slides, mf;
           if (together) {
             [{ lf, blocked }, mf] = await Promise.all([doLive(), doMoved()]);
-            [lf2, { cf, atW, timed, drawn }] = await Promise.all([doLive2(), doFresh(blocked)]);
+            [lf2, { cf, atW, timed, drawn, slides }] = await Promise.all([doLive2(), doFresh(blocked)]);
             lap(null);
           } else {
-            ({ lf, blocked } = await doLive()); lf2 = await doLive2(); ({ cf, atW, timed, drawn } = await doFresh(blocked)); mf = await doMoved();
+            ({ lf, blocked } = await doLive()); lf2 = await doLive2(); ({ cf, atW, timed, drawn, slides } = await doFresh(blocked)); mf = await doMoved();
           }
           r.firstScreen = await diffPct(lf + '.png', cf + '.png', null, timed, dpr);
-          r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr);
+          // (The slides' own heights are added to what the comparison lines up, 300 of 800 wide. PRESERVE_OFF=widthsSlideHeights)
+          r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr, null, slides > 4 ? { shift: 300 + Math.min(400, Math.ceil(slides * 800 / w * 1.2)) } : {});
           if (timed.length - drawn.length - (r.roundLeftOut || 0)) r.slideshowsLeftOut = timed.length - drawn.length - (r.roundLeftOut || 0);
           // (What is left out as a drawing is left out here too: its frames are not the page differing from itself.)
           r.liveNoise = { firstScreen: await diffPct(lf + '.png', lf2 + '.png', null, drawn, dpr), fullPage: await diffPct(lf + '-full.png', lf2 + '-full.png', null, drawn, dpr) };

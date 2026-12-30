@@ -197,6 +197,32 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
     const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; assert.equal(out.kept, off ? 0 : 2, off + JSON.stringify(out)); assert.equal(sent, 0, off + ' no choice is pressed');
     await p.context().close();
   }
+  // The opener beside its form, naming a window that leaves the menu for the end of the page as it opens, drawn round by a
+  // sealed part (Aglaiaco's "USD $", 2026-12-30): it opens over the menu in the copy, and its own X shuts it alone.
+  for (const off of ['', 'levelsPicker']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}x-pop{display:none;position:fixed;inset:0;z-index:9}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><a href="/a">Home</a><a href="/b">Coffee</a><a href="/n">News</a><a href="/c">Contact</a><div id="home"><button type="button" class="t localization-toggle" aria-expanded="false" aria-controls="w" aria-haspopup="dialog">USD $</button><x-pop id="w"><form action="/localization" method="post">${['Mexico', 'Canada', 'Chile', 'Peru', 'Spain'].map((x) => `<button type="submit" name="country_code" value="${x}">${x}</button>`).join('')}</form></x-pop></div></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>class X extends HTMLElement{constructor(){super();const s=this.attachShadow({mode:'open'});s.innerHTML='<div part="overlay" style="position:fixed;inset:0;background:rgba(0,0,0,.4)"></div><div part="content" style="position:absolute;left:0;right:0;bottom:0;height:400px;background:#fff"><button part="close-button" aria-label="Close" style="position:absolute;right:0;top:0;width:44px;height:44px;z-index:1">x</button><slot></slot></div>';for(const q of s.querySelectorAll('[part=overlay],button'))q.onclick=()=>this.shut()}show(){document.body.append(this);this.style.display='block';this.setAttribute('open','')}shut(){this.style.display='';this.removeAttribute('open');home.append(this)}}customElements.define('x-pop',X);
+addEventListener('keydown',(e)=>{if(e.key==='Escape'){if(w.hasAttribute('open'))w.shut();else box.classList.remove('open')}});burger.onclick=()=>box.classList.toggle('open');document.querySelector('.t').onclick=()=>w.show()</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF; let sent = 0;
+    const ctx = await b.newContext({ ...PROFILES.mobile.context }), p = await ctx.newPage(); await p.route('http://win.test/**', (r) => { if (/locali/.test(r.request().url())) sent++; return r.fulfill({ contentType: 'text/html', body: src }); }); await p.goto('http://win.test/');
+    const out = await recordMenuLevels(p); assert.equal(out.kept, off ? 0 : 1, off + JSON.stringify(out)); assert.equal(sent, 0, off + ' no choice is pressed');
+    if (!off) {
+      const { shadowStills } = await import('./capture.mjs'), { SHADOW_SCRIPT, ACT_SCRIPT } = await import('./build.mjs'), os = await import('node:os');
+      await shadowStills(p, os.tmpdir(), 'mobile', {});
+      const saved = await p.evaluate(() => { document.querySelectorAll('script:not([type])').forEach((x) => x.remove()); return '<!doctype html>' + document.documentElement.outerHTML; });
+      const c = await ctx.newPage(); await c.setContent(saved.replace('</body>', SHADOW_SCRIPT + ACT_SCRIPT + '</body>')); await c.waitForTimeout(300);
+      const see = () => c.evaluate(() => { const v = (e) => !!e && e.checkVisibility() && e.getBoundingClientRect().height > 0, w = document.getElementById('w'); return [v(document.getElementById('box')), v(w), Math.round(innerHeight - w.querySelector('button').getBoundingClientRect().top)].join(); });
+      const tap = async (x, y) => { await c.touchscreen.tap(x, y); await c.waitForTimeout(900); return see(); }, W = await c.evaluate(() => [innerWidth, innerHeight]);
+      assert.match(await tap(30, 20), /^true,false/, 'the menu opens');
+      const at = await c.evaluate(() => { const r = document.querySelector('.t').getBoundingClientRect(); return [r.x + 20, r.y + 20]; });
+      assert.equal(await tap(...at), 'true,true,400', 'the window opens over it, in its box');
+      assert.match(await tap(W[0] - 20, W[1] - 380), /^true,false/, 'its X shuts it alone');
+      await tap(...at); assert.match(await tap(200, 100), /^true,false/, 'and so does the shade');
+    }
+    delete process.env.PRESERVE_OFF; await ctx.close();
+  }
   // Tabs over a menu's lists, with a heading that says which one is out (Penny Skateboards): one takes the other's place,
   // the first can be gone back to, and the heading starts on the first one's words.
   for (const off of ['', 'levelsTabs', 'levelsTabs,levelsWordsBack']) {

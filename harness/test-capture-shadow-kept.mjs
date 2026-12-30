@@ -56,7 +56,7 @@ customElements.define('marquee-text',class extends HTMLElement{constructor(){sup
   for (const off of ['', 'shadowMoves']) {
     process.env.PRESERVE_OFF = off; const q = await b.newPage({ viewport: { width: 800, height: 600 } }); await q.setContent(STRIP); await q.waitForTimeout(200); await shadowStills(q, out, 'desktop', {});
     const kept = await q.evaluate(() => document.getElementById('t').outerHTML); await q.close();
-    const c = await b.newPage({ viewport: { width: 800, height: 600 } }); await c.setContent(`<!doctype html><body style="margin:0;--flip:1">${kept}${SHADOW_SCRIPT}</body>`);
+    const c = await b.newPage({ viewport: { width: 800, height: 600 } }); await c.setContent(`<!doctype html><body style="margin:0">${kept}${SHADOW_SCRIPT}</body>`);
     const x = () => c.evaluate(() => document.querySelector('#t b').getBoundingClientRect().left); const x0 = await x(); await c.waitForTimeout(1000); const d = await x() - x0; await c.close();
     assert.ok(off ? d === 0 : d < -60 && d > -400, `the strip glides on at its own pace ${off}: ${d}`);
   }

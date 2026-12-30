@@ -80,7 +80,10 @@ export const LEVELS_INIT = () => {
     first: new Map(),
     saved(e) { let c = L.twin.get(e); while (c && !c.isConnected && !window.__pvNoShared && L.first.has(c)) c = L.first.get(c); return c && c.isConnected ? c : e && e.isConnected ? e : null; },
     // Before a row is pressed: the page as it is, and the part of it the row belongs to (the press can take the row away).
-    mind(k) { L.follow(); const row = L.els.get(k); L.a = L.snap(); L.sc = L.scope(row); L.over = new Set(); for (let p = row; p; p = p.parentElement) L.over.add(p); },
+    mind(k) { L.follow(); const row = L.els.get(k); L.a = L.snap(); L.sc = L.scope(row); L.win = L.window(row); L.over = new Set(); for (let p = row; p; p = p.parentElement) L.over.add(p); },
+    // The window a country or language opener names, where it holds that form: it may leave the menu for the end of the page
+    // as it opens (Aglaiaco's "USD $", a theme's <x-popover>, 2026-12-30). PRESERVE_OFF=levelsPicker
+    window(row) { const w = !window.__pvNoLvPick && row && document.getElementById(row.getAttribute('aria-controls') || ''); return w && !w.contains(row) && w.querySelector('form[action*="/localization"]') ? w : null; },
     ref(e) { for (const [k, x] of L.els) if (x === e) return k; L.els.set(++L.n, e); return L.n; },
     // The words of a part with nothing but words in it count too: Yellowbox has one heading over all its levels and writes
     // the row's name in it at each press, so every level in the copy stood under the last one's, "Sale" (2026-12-28).
@@ -92,7 +95,7 @@ export const LEVELS_INIT = () => {
     diff(a, b) {
       const s = L.sc, out = [];
       for (const [e, now] of b) {
-        const was = a.get(e); if (!was || !(s.contains(e) || L.over.has(e))) continue;
+        const was = a.get(e); if (!was || !(s.contains(e) || L.over.has(e) || L.win?.contains(e))) continue;
         const d = {}; for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) if (was[k] !== now[k]) d[k] = [was[k] ?? null, now[k] ?? null];
         if (Object.keys(d).length) out.push([L.ref(e), d, e.localName]);
         if (d['::words']) L.worded.add(e);
@@ -157,7 +160,9 @@ export const LEVELS_INIT = () => {
         const n = [text(e), e.getAttribute('aria-label'), e.id, e.getAttribute('class'), e.getAttribute('aria-controls')].join(' ');
         // (The opener of a country or language picker is a row like another: its list folds out under it. Dos Foxes' "EN" and
         // "USD $" opened nothing in the copy, 2026-12-30. The choices in the list, which send the form, are not pressed.)
-        if (!window.__pvNoLvPick && e.closest('form[action*="/localization"]')) return e.matches('summary,button[type="button"][aria-controls],button[type="button"][aria-expanded]');
+        // It may also stand beside the form, naming the window that holds it (Aglaiaco's "USD $").
+        const PICK = 'form[action*="/localization"]', named = document.getElementById(e.getAttribute('aria-controls') || '');
+        if (!window.__pvNoLvPick && (e.closest(PICK) || (named && !named.contains(e) && named.querySelectorAll('a,button:not([type="submit"])').length < 4 && named.querySelector(PICK)))) return e.matches('summary,button[type="button"][aria-controls],button[type="button"][aria-expanded]');
         if (/close|cart|search|\bbag\b|log ?in|account|country|currency|language|locali[sz]|subscribe|sign ?up|wishlist|(?<![a-z])back/i.test(n)) return false;
         // Every row that says it holds more, a bare button, a link to nowhere, or a link whose list item holds a list.
         if (e.matches('summary,[aria-expanded],[aria-controls],[aria-haspopup]') || ((homemade(e) || title(e)) && text(e))) return true;
@@ -328,7 +333,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
           for (const [k, a, v, tag] of left) if (!has.has(String(k))) { has.add(String(k)); r.ch.push([k, { [a]: v }, tag]); out.standing = (out.standing || 0) + 1; }
         }
         const keep = () => page.evaluate((k) => window.__pvLv.keep(k), q.row);
-        const at1 = await showing(), more = await page.evaluate((l) => l.filter((k) => window.__pvLv.sc.contains(window.__pvLv.els.get(k))), at1.filter((x) => !at0.includes(x))); // (A slideshow beside the menu brings its own.)
+        const at1 = await showing(), more = await page.evaluate((l) => l.filter((k) => { const L = window.__pvLv, e = L.els.get(k); return L.sc.contains(e) || !!L.win?.contains(e); }), at1.filter((x) => !at0.includes(x))); // (A slideshow beside the menu brings its own.)
         const deeper = q.path.length ? [] : await page.evaluate(([l, off]) => { // (Of the menu, that is: a strip of quotes moving behind it brings its own buttons in. Tote Label, 2026-12-28.)
           const L = window.__pvLv, s = L.sc, drawn = off ? L.fresh(L.a) : [];
           return L.rows(l).filter((k) => s.contains(L.els.get(k)) && !drawn.some((e) => e.contains(L.els.get(k)))); }, [more, ruleOff('menuDrawn')]);
@@ -337,7 +342,13 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         // for the slideshow next to it; Shopify working set, 2026-12-29. PRESERVE_OFF=levelsLeads)
         if (went > went0 && !ruleOff('levelsLeads')) skip('goes to another page');
         else if (!more.length || !(r.ch.length || r.fresh)) skip('nothing opened'); else if (r.fresh > 4) skip('drawn anew');
-        else {
+        // Such a window lies over the menu: its choices send a form and are not pressed for a way back. Escape is; its own X
+        // and the shade do the same in the copy. What is drawn round it in a sealed part is noted as it stands open.
+        else if (await page.evaluate((l) => { const L = window.__pvLv, w = L.win; if (!w || !l.some((k) => w.contains(L.els.get(k))) || L.sc.contains(w)) return false;
+          const sr = w.shadowRoot; if (sr && sr.querySelector('slot')) { w.__pvShOpen = sr.innerHTML; w.__pvShByOpen = w.hasAttribute('open'); } return true; }, more)) {
+          await page.keyboard.press('Escape').catch(() => {}); await settle();
+          found.push({ ...q, i, ch: r.ch, u: wentBack(await showing(), [], more) ? { esc: true } : {} }); out.windows = (out.windows || 0) + 1;
+        } else {
           await keep();
           // The way back: the same row again, else the first of what the new level shows that leads back.
           if (await press(q.row) && wentBack(await showing(), at0, more)) u = { again: true };
