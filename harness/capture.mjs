@@ -20,7 +20,7 @@ import { recordCompareDrag } from './compare-drag.mjs';
 import { recordRowDots } from './row-dots.mjs';
 import { recordSwiperCounts } from './swiper-count.mjs';
 import { ruleOff } from './rules.mjs';
-import { scrollCorners } from './scroll-corners.mjs';
+import { turningStops, gatherStops } from './scroll-corners.mjs';
 import { boxFilms } from './box-films.mjs';
 import { plays } from './plays.mjs';
 import { drawnAnimations } from './lottie.mjs';
@@ -4159,7 +4159,6 @@ export function markSettingsScroll() {
 }
 
 export async function scrollLinked(page) {
-  await page.evaluate(`window.__pvCorners = ${ruleOff('scrollCorners') ? 'null' : scrollCorners}`).catch(() => {});
   if (ruleOff('trackRuleBox')) await page.evaluate(() => { window.__pvNoRuleBox = 1; }).catch(() => {});
   if (ruleOff('scrollWidthHeight')) await page.evaluate(() => { window.__pvNoScrollBoth = 1; }).catch(() => {});
   if (ruleOff('scrollClipShare')) await page.evaluate(() => { window.__pvNoClipShare = 1; }).catch(() => {});
@@ -4552,8 +4551,32 @@ export async function scrollLinked(page) {
   // way down, and a box the page's code moves as it scrolls (a picture's frame held by the window and slid into view)
   // then read from where it sat there. Modern Human HR's first picture, inside such a frame, was saved over two
   // thousand off and stood out of sight from the top of the page (2026-12-14).
+  // The places between two stops where a kept part's look turns (scroll-corners.mjs) are read as well, as settled as the
+  // others were; at most forty, and no longer than forty seconds. PRESERVE_OFF=scrollCorners
+  const extra = new Set();
+  if (keep.length && samples.length === ys.length && !ruleOff('scrollCorners')) {
+    const nums = (v) => { const m = v && v[0], n = !m ? null : m === 'none' ? [1, 0, 0, 1, 0, 0] : (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n && n.length === 6 ? [...n, +v[1], v[2] || 0, Math.max(0, v[3] ?? 0), Math.max(0, v[4] ?? 0)] : null; };
+    const opt = { ends: [null, null, null, null, null, null, [0, 1]], small: [0.01, 0.01, 0.01, 0.01, 2, 2, 0.02, 0.3, 2, 2] };
+    const t1 = Date.now(), rows = [];
+    for (const y of gatherStops(keep.map((i) => turningStops(ys, samples.map((q) => nums(q[i])), opt)))) {
+      if (Date.now() - t1 > 40000) break;
+      if (inSteps && y > 4) { await page.evaluate((y) => scrollTo(0, y), y - 4); await sleep(50); }
+      await page.evaluate((y) => scrollTo(0, y), y); await sleep(250);
+      let a = await read(), still = false;
+      for (let t = 0; t < 12 && !still; t++) { await sleep(250); const b = await read(); still = keep.every((i) => b[i] && a[i] && (same(b[i], a[i]) || close(b[i], a[i], 0.6, 0.003))); a = b; }
+      if (still) rows.push([y, a]);
+    }
+    for (const [y, a] of rows) { const j = ys.findIndex((q) => q > y); if (j < 1) continue; ys.splice(j, 0, y); samples.splice(j, 0, a); }
+    for (const [y] of rows) extra.add(ys.indexOf(y));
+    if (process.env.PV_DEBUG_SL) console.log('scrollLinked turning places', rows.map((q) => q[0]));
+  }
   await page.evaluate(() => scrollTo(0, 0)); await sleep(400);
-  await page.evaluate(([keep, ys, samples, pctBase, noFlat]) => {
+  await page.evaluate(([keep, ys, samples, pctBase, noFlat, extra]) => {
+    // A place read because another part turns there says nothing of a part that goes straight on through it.
+    const num = (v) => [...(v[0] === 'none' ? [1, 0, 0, 1, 0, 0] : (v[0].slice(v[0].indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number)), v[1], v[2] || 0, v[3] || 0, v[4] || 0];
+    const straight = (i, j) => { let a = j - 1, b = j + 1; while (extra.includes(a)) a--; while (extra.includes(b)) b++; if (!samples[a] || !samples[b]) return false;
+      const A = num(samples[a][i]), V = num(samples[j][i]), B = num(samples[b][i]); if (A.length !== V.length || B.length !== V.length || String(samples[a][i][6]) !== String(samples[j][i][6]) || String(samples[b][i][6]) !== String(samples[j][i][6])) return false;
+      const k = (ys[j] - ys[a]) / (ys[b] - ys[a]), p = V.length - 4; return V.every((v, c) => Math.abs(v - A[c] - (B[c] - A[c]) * k) <= (c === p ? 0.01 : c > p || (p === 6 ? c > 3 : c > 11 && c < 15) ? 0.6 : 0.004)); };
     // Positions are measured from the box the effect scrolls with: its parent, or, inside a section that sticks while you
     // scroll, the box around that section (a sticky box's own top moves with the scroll, so it can't be the measure).
     const sticky = (e) => { let s = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'sticky') s = x; return s; };
@@ -4641,7 +4664,7 @@ export async function scrollLinked(page) {
       // (Or the written height, when the width stays as it is: a line that grows down the page.)
       const wq = varies(3) ? 3 : varies(4) ? 4 : 0, wide = wq > 0;
       const wv = (v) => (wide ? v[wq] : 0);
-      ys.forEach((y, j) => { const v = samples[j][i], last = pts[pts.length - 1], next = samples[j + 1] && samples[j + 1][i];
+      ys.forEach((y, j) => { if (extra.includes(j) && straight(i, j)) return; const v = samples[j][i], last = pts[pts.length - 1], next = samples[j + 1] && samples[j + 1][i];
         // Drop points in the middle of a flat stretch.
         if (last && last[1] === v[0] && last[2] === v[1] && (last[3] || 0) === (v[2] || 0) && (last[4] || 0) === wv(v) && next && next[0] === v[0] && next[1] === v[1] && (next[2] || 0) === (v[2] || 0) && wv(next) === wv(v)) return;
         pts.push(wide ? [Math.round(y - top), v[0], v[1], v[2] || 0, v[wq]] : blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
@@ -4652,7 +4675,7 @@ export async function scrollLinked(page) {
       // record's other halves (the cut-down box, the hidden mark, a written translate) have something to say. Not on
       // Squarespace until a site check. PRESERVE_OFF=scrollFlatDropped
       if (noFlat && pts.length && pts.every((q) => q.slice(1).join('|') === pts[0].slice(1).join('|')) && !(samples.some((s) => s[i][6] !== samples[0][i][6]) && samples.every((s) => s[i][6])) && !e.hasAttribute('data-preserve-slv') && !e.hasAttribute('data-preserve-slt') && !e.hasAttribute('data-preserve-sll')) continue;
-      e.setAttribute('data-pv-scroll', JSON.stringify(window.__pvCorners ? window.__pvCorners(pts) : pts));
+      e.setAttribute('data-pv-scroll', JSON.stringify(pts));
       // What the box is cut down to at each place, where that changes down the page (read above); the stand-in cuts
       // it the same way in between. And the two marks from the reading: hidden where see-through, and the move that
       // was written as "translate", now part of the transform the stand-in writes.
@@ -4691,7 +4714,7 @@ export async function scrollLinked(page) {
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
     document.querySelectorAll('[data-preserve-slw],[data-preserve-slh],[data-preserve-sll],[data-preserve-slv],[data-preserve-slt]').forEach((e) => { for (const x of ['slw', 'slh', 'sll', 'slv', 'slt']) e.removeAttribute('data-preserve-' + x); });
     scrollTo(0, 0);
-  }, [keep, ys, samples, otherPlatform() && !ruleOff('scrollShareOfSize'), otherPlatform() && !ruleOff('scrollFlatDropped')]);
+  }, [keep, ys, samples, otherPlatform() && !ruleOff('scrollShareOfSize'), otherPlatform() && !ruleOff('scrollFlatDropped'), [...extra]]);
   await sleep(600);
   return keep.length;
 }

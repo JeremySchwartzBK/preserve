@@ -123,7 +123,7 @@
   {"name": "A section background that fades in with the scroll is replayed with the scroll, not popped on", "file": "test-capture-backdrop.mjs", "secs": 36},
   {"name": "Scroll effects are recorded on a page whose smooth scrolling names the page itself as scrolling", "file": "test-scroll-linked-lenis.mjs", "secs": 30},
   {"name": "A scroll-linked part hidden once its section is passed is still recorded", "file": "test-scroll-linked-hidden-after.mjs", "secs": 20},
-  {"name": "A part that drifts as the page scrolls inside a gallery slide is recorded", "file": "test-scroll-linked-in-slide.mjs", "secs": 60},
+  {"name": "A part that drifts as the page scrolls inside a gallery slide is recorded", "file": "test-scroll-linked-in-slide.mjs", "secs": 75},
   {"name": "Scroll effects: parts seen changing on the walk down are looked at first", "file": "test-scroll-linked-many.mjs", "secs": 60},
   {"name": "A figure that breathes on a timer is not taken for a scroll effect", "file": "test-scroll-linked-back-forth.mjs", "secs": 70},
   {"name": "Letters of a kind past the sixty are recorded as the page scrolls", "file": "test-scroll-linked-alike-more.mjs", "secs": 30},

@@ -64,5 +64,6 @@
  {"key": "capture:gallery-grid-auto-columns-masonry-layout", "pr": 687, "what": "Photo walls laid in rows or columns: every photo gets its place at each window width", "since": null, "covers": ["first:7a167ce9-3088-4607-824e-64f658b4a6fa:0"]},
  {"key": "our-script:preserve-parallax", "pr": 687, "what": "Checked on a fresh copy of the site it was seen on, Dec 30: the phone's first screen is as on live at 360 and 390", "since": null, "covers": ["first:a5023754-797c-4ed2-80f6-23668c4bdef1:0"]},
  {"key": "our-script:preserve-motion", "pr": 687, "what": "Checked on a fresh copy of the site it was seen on, Dec 30: the phone's first screen is as on live at 360 and 390", "since": null, "covers": ["first:a5023754-797c-4ed2-80f6-23668c4bdef1:1"]},
- {"key": "our-script:preserve-parallax7", "pr": 687, "what": "Checked on a fresh copy of the site it was seen on, Dec 30: the phone's first screen is as on live at 360 and 390", "since": null, "covers": ["first:4e0db339-ce17-4799-b5db-fbed570abd51:0"]}
+ {"key": "our-script:preserve-parallax7", "pr": 687, "what": "Checked on a fresh copy of the site it was seen on, Dec 30: the phone's first screen is as on live at 360 and 390", "since": null, "covers": ["first:4e0db339-ce17-4799-b5db-fbed570abd51:0"]},
+ {"key": "our-script:preserve-scroll-fx", "pr": 687, "what": "Scroll effects are read at the places where they turn, between two stops", "since": null, "covers": ["first:f28c1c34-f7b4-4105-b362-cfeffcb1f75a:0"]}
 ]
