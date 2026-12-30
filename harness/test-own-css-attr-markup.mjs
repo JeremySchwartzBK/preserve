@@ -11,12 +11,14 @@ const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pvoca-'));
 fs.mkdirSync(path.join(stage, 'a'));
 const page = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif} .sqsrte-large{font-size:30px} .sqs-block{padding:20px}</style></head><body>
 <div class="sqs-block"><a class="sqs-block-image-link" href="#" data-description="<p class=&quot;sqsrte-large&quot; style=&quot;white-space:pre-wrap;&quot;>forgaing<br>mushrooms</p>"><span class="sqsrte-large">Shop</span></a></div>
+<div class="sqs-video" data-config-native-video="{&quot;recordTypeLabel&quot;:&quot;sqsp-hosted-video&quot;,&quot;id&quot;:&quot;6af&quot;}"></div><img alt="" elementtiming="sqs-section-background">
 </body></html>`;
 for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), page);
 const r = await ownCss(stage);
 for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
 const out = fs.readFileSync(path.join(stage, 'desktop.html'), 'utf8');
 assert.ok(!/sqsrte-|sqs-/.test(out), `no Squarespace class names left: ${out.match(/.{40}(sqsrte-|sqs-).{40}/)?.[0]}`);
+assert.ok(!/elementtiming/.test(out) && /ps-hosted-video&quot;,&quot;id&quot;:&quot;6af/.test(out), 'a setting keeps its shape, with our naming in it');
 assert.ok(/class=&quot;rte-large&quot;/.test(out), 'the caption markup keeps its renamed class');
 // A top bar the scroll turns by an attribute and a height it writes ("~height=90px" in the marks): the scrolled look's
 // rules ask for the attribute alone (B2B Lifelikes, 2026-12-27).

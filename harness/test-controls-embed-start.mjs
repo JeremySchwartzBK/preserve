@@ -31,8 +31,12 @@ ${kind === 'film' ? FILM : ''}
 ${kind === 'note' ? NOTED : ''}
 ${kind === 'copy' ? EMBED_SCRIPT : ''}</body></html>`;
 
+// Two films with a play button each; in the copy both answer with the one note, which fades after four seconds.
+const pair = (live) => `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif;background:#eee}.f{position:relative;width:500px;height:300px;margin:20px;background:#888}.f button{position:absolute;left:210px;top:110px;width:80px;height:80px;background:#c00;border:0}.f.on{background:#123}</style></head><body><section data-section-id="s1">
+${[1, 2].map((n) => `<div class="f"><button class="w-big-play-button" aria-label="Play Video: Story ${n}"></button></div>`).join('')}<p style="height:900px">Words.</p></section><script>var n,t;document.querySelectorAll('button').forEach(function(b){b.addEventListener('click',function(){${live ? "b.parentNode.classList.add('on')" : "if(!n){n=document.createElement('div');n.style.cssText='position:fixed;right:10px;bottom:10px;width:280px;background:#fff';n.textContent='You\u2019re viewing an interactive replica of a real website.'}if(!n.isConnected)document.body.appendChild(n);n.style.opacity=1;clearTimeout(t);t=setTimeout(function(){n.style.opacity=0},4000)"}})})</script></body></html>`;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'embed-start-'));
 for (const k of ['live', 'copy', 'dead', 'film', 'note']) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), page(k)); }
+for (const [k, l] of [['twolive', true], ['twonote', false]]) { fs.mkdirSync(path.join(root, k)); fs.writeFileSync(path.join(root, k, 'desktop.html'), pair(l)); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
 const off = process.env.PRESERVE_OFF;
@@ -44,6 +48,10 @@ try {
   assert.equal(nothing(compareControls(live, await probeControls(b, `${base}/dead/desktop`, 'desktop', { isCopy: true }), 'desktop')), 1, 'a play button that starts nothing is still caught');
   assert.equal(nothing(compareControls(live, await probeControls(b, `${base}/film/desktop`, 'desktop', { isCopy: true }), 'desktop')), 0, 'a press that starts a film already in place works');
   assert.equal(nothing(compareControls(live, await probeControls(b, `${base}/note/desktop`, 'desktop', { isCopy: true }), 'desktop')), 0, 'a play button that shows the replica note has answered');
+  // Two such buttons, the second pressed while the first one's note is still up.
+  const two = (d) => probeControls(b, `${base}/${d}/desktop`, 'desktop', { isCopy: d !== 'twolive' }), twoLive = await two('twolive');
+  assert.equal(Object.values(twoLive.controls).filter((c) => c.reacted >= 0.05).length, 2, 'both change the live page');
+  assert.equal(nothing(compareControls(twoLive, await two('twonote'), 'desktop')), 0, 'the second button has answered too');
   process.env.PRESERVE_OFF = 'playNoteCounts';
   assert.equal(nothing(compareControls(live, await probeControls(b, `${base}/note/desktop`, 'desktop', { isCopy: true }), 'desktop')), 1, 'with that rule off it reads as nothing, as before');
   process.env.PRESERVE_OFF = 'filmStartCounts';

@@ -334,19 +334,20 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           // A slideshow that plays by itself changes picture whether dragged or not, so a drag counted only when its
           // picture changed read as "drags" on the live page and could fail here on timing alone (Marine Federal,
           // 2026-12-03: flagged twice, both false). Drag right after it steps, so its next step can't be mistaken for it.
-          const drag = async (still = false) => {
+          let span = 0; // how long the last look lasted, from the step it began after to its second picture
+          const drag = async (still = false, more = 0) => {
             if (r.autoplay) { const p0 = await shot(g.i); for (let t = 0; t < WATCH_MS && p0; t += 250) { await sleep(250); const p1 = await shot(g.i); if (p1 && moved(p0, p1)) { for (let k = 0, q = p1; k < 8; k++) { await sleep(250); const q1 = await shot(g.i); if (q1 === q) break; q = q1; } break; } } }
             // A still gallery is looked at once its picture has stopped changing, before the drag and after it: tiles
             // that fade a label in under the pointer were still fading out 200 ms after the pointer left, so a plain grid
             // read as "drags" on the live page and held a good copy (spot check 3, 2026-12-17, gap row 250).
             const rest = async () => { let q = await shot(g.i); for (let k = 0; k < 8 && q; k++) { await sleep(300); const q1 = await shot(g.i); if (!q1 || !moved(q, q1)) return q1 || q; q = q1; } return q; };
-            const before = r.autoplay ? await shot(g.i) : await rest();
+            const t0 = Date.now(), before = r.autoplay ? await shot(g.i) : await rest();
             // A page a little wider than the phone's screen slides sideways as a whole under a swipe (Detour Coffee's is
             // 6 px too wide): that is the page moving, not the gallery, and nothing can be said about the gallery
             // (behavior.mjs's drag test knows the same; here two plain grids read as "drags on the live page").
             const left = () => page.evaluate(() => Math.round((window.visualViewport ? visualViewport.pageLeft : 0) || scrollX)).catch(() => 0);
             const x0 = await left();
-            if (still) await sleep(300);
+            if (still) await sleep(300 + more);
             // On a phone a visitor swipes with a finger: touch through the browser's own input, as behavior.mjs does. A
             // mouse drag there is nothing a visitor does: Spence's product row scrolls under a finger in the phone copy,
             // while the theme's own mouse dragging (kept for desktop) is what the mouse found on the live page (first
@@ -363,6 +364,7 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
             await sleep(1200); await page.evaluate(() => { document.activeElement?.blur(); getSelection()?.removeAllRanges(); }).catch(() => {}); await page.mouse.move(0, 0); await sleep(200);
             if (await left() !== x0) { await page.evaluate((x) => scrollTo(x, scrollY), x0).catch(() => {}); return 'unknown'; }
             const after = r.autoplay ? await shot(g.i) : await rest();
+            span = Date.now() - t0;
             return !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
           };
           // Even right after a step, a slideshow whose next step comes soon changes during the drag and reads as "drags"
@@ -376,7 +378,13 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
           const judge = !isCopy && otherPlatform() && !ruleOff('dragMovesParts');
           let was = null;
           const idle = r.autoplay && (await drag(true)) !== 'fail'; if (judge && !idle) was = await parts();
+          const idleFor = span;
           r.drag = idle ? 'unknown' : await drag();
+          // The look with no drag speaks only for as long as it lasted. Pressing and moving takes longer than it on a
+          // busy machine or a heavy page, and the slideshow's own next step then fell into the drag alone and read as
+          // "drags" (its own test, on GitHub, 2026-12-30). A drag that seemed to work is timed once more with no drag,
+          // for longer than it lasted: a change then is the slideshow's own. PRESERVE_OFF=dragTimedLonger
+          if (r.autoplay && r.drag === 'pass' && !ruleOff('dragTimedLonger') && (await drag(true, Math.max(0, span - idleFor) + 400)) !== 'fail') r.drag = 'unknown';
           const stood = was && r.drag === 'pass' && was === await parts();
           // A slideshow whose turns the state watch above does not see (a fade every six and a half seconds: nothing
           // moves, one picture goes see-through over another) reads as still, and a turn that falls into the drag
@@ -397,24 +405,38 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
       // ended there, nothing could be pressed and it read as broken (AI Fringe, 2026-12-10). Other platforms only for now.
       const off = () => page.evaluate(([i, gone]) => { const b = document.querySelector(`[data-pv-gn="${i}"]`); return !!b && (b.getAttribute('aria-disabled') === 'true' || b.disabled === true || /(^|[\s_-])disabled\b/.test(String(b.className)) || (gone && !b.getClientRects().length)); }, [g.i, otherPlatform()]).catch(() => false);
       let stuck = false;
-      if (g.arrow) for (let k = 0; k < 6 && (stuck = await off()); k++) {
+      const stepBack = async () => {
         const back = await page.evaluate(([i, sel]) => {
           const n = document.querySelector(`[data-pv-gn="${i}"]`), blk = n && (n.closest('[id^="block-"],.sqs-block,.ps-block,[data-block-id],section[data-section-id],.shopify-section[id],[data-pv-part]') || n.parentElement);
           const p = blk && [...blk.querySelectorAll(sel)].find((e) => e.getAttribute('aria-disabled') !== 'true' && !e.disabled && !/(^|[\s_-])disabled\b/.test(String(e.className)));
           if (p) p.setAttribute('data-pv-gp', i); return !!p;
         }, [g.i, PREV_SEL]).catch(() => false);
-        if (!back) break;
+        if (!back) return false;
         await page.locator(`[data-pv-gp="${g.i}"]`).first().click({ timeout: 3000 }).catch(() => {}); await sleep(900);
         await page.evaluate((i) => document.querySelector(`[data-pv-gp="${i}"]`)?.removeAttribute('data-pv-gp'), g.i).catch(() => {});
-      }
+        return true;
+      };
+      if (g.arrow) for (let k = 0; k < 6 && (stuck = await off()); k++) if (!(await stepBack())) break;
       if (g.arrow && stuck && (await off())) r.next = 'unknown';
       else if (g.arrow) {
-        const before = await shot(g.i);
-        { const nb = page.locator(`[data-pv-gn="${g.i}"]`); await nb.click({ timeout: 3000 }).catch(async () => { const r = await nb.boundingBox().catch(() => null); if (r) await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); }); }
-        await sleep(1200);
-        await page.evaluate(() => document.activeElement?.blur()); await page.mouse.move(0, 0); await sleep(200);
-        const after = await shot(g.i);
-        r.next = !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
+        const press = async () => {
+          const before = await shot(g.i);
+          { const nb = page.locator(`[data-pv-gn="${g.i}"]`); await nb.click({ timeout: 3000 }).catch(async () => { const r = await nb.boundingBox().catch(() => null); if (r) await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); }); }
+          await sleep(1200);
+          await page.evaluate(() => document.activeElement?.blur()); await page.mouse.move(0, 0); await sleep(200);
+          const after = await shot(g.i);
+          return !before || !after ? 'unknown' : moved(before, after) ? 'pass' : 'fail';
+        };
+        r.next = await press();
+        // A blog row whose later pages show nothing, live as in the copy: the drag moves the copy on to the first empty
+        // page (the live row takes no drag), "next" goes from there to another empty one, and the picture stays as it
+        // was (60-site test, 2026-12-29). A "next" that changed nothing after a drag that did is stepped back until the
+        // picture changes, and pressed once more from there. PRESERVE_OFF=galNextFromBack
+        if (r.next === 'fail' && r.drag === 'pass' && !ruleOff('galNextFromBack')) for (let k = 0; k < 4; k++) {
+          const p0 = await shot(g.i); if (!(await stepBack())) break;
+          const p1 = await shot(g.i); if (!p0 || !p1 || !moved(p0, p1)) continue;
+          r.next = await press(); break;
+        }
         if (r.next === 'pass') r.blankSlides = Math.max(r.blankSlides, await blank(g.i));
       }
       out.push(r);
@@ -926,8 +948,10 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // taken when the first screen has something to ask about, the live page and the copy could differ in nothing but
       // that. Spence's tab headings, 92 px below a phone's first screen, were held as an entrance the copy had lost
       // while the copy played it exactly as the live page does (Shopify working set, 2026-12-22). Such a part goes on
-      // to the next screen as it stood before the detour. Not Squarespace until a site check there. PRESERVE_OFF=dipKeepsAhead
-      if (dipped && otherPlatform() && !ruleOff('dipKeepsAhead')) { const foot = (await page.evaluate(() => scrollY + innerHeight).catch(() => 0)); for (const [k, c] of C) { const n = ahead.get(k); if (foot && c[1] >= foot && n && changed(c, n)) ahead.set(k, c); } }
+      // to the next screen as it stood before the detour. On Squarespace too since 2026-12-30: a film page's quote 175 px below the first
+      // screen, played as on the live page, was held as lost, since only the copy's first screen had something to ask
+      // about. PRESERVE_OFF=dipKeepsAhead
+      if (dipped && !ruleOff('dipKeepsAhead')) { const foot = (await page.evaluate(() => scrollY + innerHeight).catch(() => 0)); for (const [k, c] of C) { const n = ahead.get(k); if (foot && c[1] >= foot && n && changed(c, n)) ahead.set(k, c); } }
       if (process.env.PV_DEBUG_ENT_SEL) { const ks = await page.evaluate((s) => [...document.querySelectorAll(s)].map((e) => e.__pvLk).filter(Boolean), process.env.PV_DEBUG_ENT_SEL).catch(() => []); for (const k of ks) console.log('ENTSEL screen', i, JSON.stringify({ a: A.get(k), b: B.get(k), c: C.get(k), linked: linked.has(k), self: selfMoving.has(k), beside: B.has(k) && beside(B.get(k)), cand: cand.includes(k) })); }
       for (const [k, b] of B) {
         const a = A.get(k), c = C.get(k); if (!changed(a, b) || changed(b, c) || linked.has(k) || beside(b) || selfMoving.has(k)) continue;

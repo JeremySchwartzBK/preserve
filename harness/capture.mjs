@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import sharp from 'sharp';
 import { recordScrollers } from './scrollers.mjs';
-import { slottedHelper, PROFILES, launch, sleep, nudgeSize, phoneRootClip, unholdPage, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
+import { intoView, slottedHelper, PROFILES, launch, sleep, nudgeSize, phoneRootClip, unholdPage, parkPointer, watchPointerMarks, unstickPointerMarks, OVERLAY_SELECTORS, markPromos, keepOwnLayers, passEntryScreens, LATE_STARTS, lateStarts, embedStandIns, SQS_GALLERY_SEL, NEXT_SEL, PREV_SEL, fullPageShot, OVERLAY_HIDE_CSS, addStyle, otherPlatform, pastBotWall, isBotWall, BOT_WALL_MESSAGE, unlockPromoLock, wbandCss } from './lib.mjs';
 import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES, markStreamVideos, streamsSeen, streamVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
@@ -1200,10 +1200,12 @@ export async function recordGalleries(page, opts = {}) {
   // was told the reel can't be swiped, and the check found the live one swiping and the copy not (Nov 29 showcase re-run).
   // (On a phone, a sideways swipe the carousel doesn't claim is the browser's "back": Volatus' Webflow slider let it
   // through, the page went back to nothing mid-capture, and the phone copy was saved empty (second Webflow round,
-  // 2026-12-10). The page's edges don't pass a swipe on while these tests run. Other platforms only for now.)
+  // 2026-12-10). The page's edges don't pass a swipe on while these tests run. On every platform since
+  // 2026-12-29: a Squarespace phone page with a ticket seller's frames went back to nothing at this step every time,
+  // and on the runner its trip cards were missing from the copy. PRESERVE_OFF=swipeKeepsPage)
   // (One that came up after pop-ups were set aside, during the recording above, is set aside first: PRESERVE_OFF=promosLate.)
   if (otherPlatform() && !ruleOff('promosLate')) await page.evaluate(markPromos).catch(() => 0);
-  await page.evaluate(([sel, other]) => { const st = document.createElement('style'); st.id = 'pv-swipe-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}' + (other ? 'html,body{overscroll-behavior-x:none!important}' : ''); document.head.appendChild(st); }, [(otherPlatform() && !ruleOff('passHidesInside') ? OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']) : OVERLAY_SELECTORS).join(','), otherPlatform()]).catch(() => {});   // (and what is inside one: scrollers.mjs recordScrollers)
+  await page.evaluate(([sel, other]) => { const st = document.createElement('style'); st.id = 'pv-swipe-pass'; st.textContent = sel + '{visibility:hidden!important;pointer-events:none!important}' + (other ? 'html,body{overscroll-behavior-x:none!important}' : ''); document.head.appendChild(st); }, [(otherPlatform() && !ruleOff('passHidesInside') ? OVERLAY_SELECTORS.flatMap((x) => [x, x + ' *']) : OVERLAY_SELECTORS).join(','), !ruleOff('swipeKeepsPage')]).catch(() => {});   // (and what is inside one: scrollers.mjs recordScrollers)
   try { await swipeTests(page, out); } finally { await page.evaluate(() => document.getElementById('pv-swipe-pass')?.remove()).catch(() => {}); }
   return out;
 }
@@ -6907,7 +6909,7 @@ export async function shadowStills(page, outDir, prof, info) {
     if (!el) continue;
     if (onTheMove && Date.now() - stillsT0 > 120000) { await el.evaluate((e) => e.removeAttribute('data-preserve-still')).catch(() => {}); info.shadowStillsLeft = (info.shadowStillsLeft || 0) + 1; continue; }
     if (onTheMove) await el.scrollIntoViewIfNeeded({ timeout: 2500 }).catch(() => el.evaluate((e) => e.scrollIntoView({ block: 'center', inline: 'nearest' })).catch(() => {}));
-    else await el.scrollIntoViewIfNeeded().catch(() => {});
+    else await intoView(el);
     // The mouse rests wherever the last step left it; scrolling can bring a menu link under it, and the menu panel that
     // opens lands in the photo (see below). Parked in the corner first, on other platforms.
     if (otherPlatform()) await parkPointer(page, 0, 0);
@@ -7456,7 +7458,7 @@ export async function widthSizes(page, prof) {
     // window from those that were simply somewhere else each time (a slideshow going on to its next slide).
     for (const w of [widths[0], widths[widths.length - 3] || widths[widths.length - 1]]) again[w] = await at(w);
   } finally { await page.setViewportSize({ width: W, height: H }).catch(() => {}); await sleep(900); if (auto) await toldAgain(); s1 = await snap().catch(() => ({})); C0 = await bases(); await page.evaluate((y) => { if (Math.abs(scrollY - y) > 2) scrollTo(0, y); }, y0).catch(() => {}); }
-  const tables = {}, fixed = {}, tryFull = []; let n = 0, moving = 0, notBack = 0, classes = 0;
+  const tables = {}, fixed = {}, tryFull = [], wall = []; let n = 0, moving = 0, notBack = 0, classes = 0;
   if (process.env.PV_DEBUG_WS) console.log('ws parts seen', Object.keys(s0).length, 'svg d', Object.values(s0).filter((o) => o['@d']).length, 'widths', Object.keys(S).join(' '));
   // Every part and property seen at any width: one the page writes only at some widths (a card that starts a new row
   // at two across and not at three) reads '' where it is not written, and the copy takes it off there.
@@ -7498,10 +7500,23 @@ export async function widthSizes(page, prof) {
       const steady = Object.keys(forms).length > 1 && Object.values(forms).find((f) => f.size === 1 && [...f][0] !== '' && rows.filter((r) => f.has(r[1])).length >= rows.length / 3);
       // (Seen at fewer widths than that, a form in per cent is tried on the part itself, below: wsFullMeasured.)
       const pct = !steady && Object.keys(forms).length > 1 ? Object.values(forms).find((f) => f.size === 1 && /^\d+(\.\d+)?%$/.test([...f][0])) : null;
-      if (steady) (fixed[id] ||= {})[p] = [...steady][0]; else { notBack++; if (pct && /^(width|height)$/.test(p)) tryFull.push([id, p, [...pct][0]]); if (process.env.PV_DEBUG_WS) console.log('jumpy', id, p, JSON.stringify(T).slice(0, 400)); }
+      if (steady) (fixed[id] ||= {})[p] = [...steady][0]; else { notBack++; if (pct && /^(width|height)$/.test(p)) tryFull.push([id, p, [...pct][0]]); if (/^(transform|left|top)$/.test(p)) wall.push([id, p, T]); if (process.env.PV_DEBUG_WS) console.log('jumpy', id, p, JSON.stringify(T).slice(0, 400)); }
       continue;
     }
     (tables[id] ||= {})[p] = T; n++;
+  }
+  // A wall of photos laid in rows starts its rows with other photos at other widths, so a photo's place can jump from
+  // row to row at more widths than the two allowed above. Such a photo was left at its place for the capture width
+  // while its neighbours moved, and at 1024 five of 31 photos lay over others (a film site's photo wall, 2026-12-30).
+  // Its place read the same on every second look, like the rest, so where the page places most of the parts beside it
+  // by the window's width it gets its table too. PRESERVE_OFF=wsWallPlaces
+  if (wall.length && !ruleOff('wsWallPlaces')) {
+    const kin = await page.evaluate((ids) => { const by = {}; for (const e of document.body.getElementsByTagName('*')) if (e.__pvWs) by[e.__pvWs] = e; return ids.map((id) => { const e = by[id]; return e && e.isConnected && e.parentElement ? [...e.parentElement.children].filter((x) => x !== e && x.tagName === e.tagName).map((x) => x.__pvWs || 0) : []; }); }, wall.map((x) => x[0])).catch(() => []);
+    const got = wall.map(([, p], i) => { const k = kin[i] || []; return k.length >= 4 && k.filter((x) => tables[x]?.[p]).length > k.length / 2; });
+    // Between two widths a photo that changed rows steps, it does not drift across the wall: a place that changes by
+    // more than the window did (half as much again, and 10 px) is another row's.
+    const steps = (T) => T.map((r, i) => { const q = T[i + 1]; if (!q || r[2]) return r; const x = wsNums(r[1]), y = wsNums(q[1]); return wsShape(r[1]) !== wsShape(q[1]) || x.some((v, k) => Math.abs(y[k] - v) > 1.5 * (q[0] / r[0] - 1) * Math.max(Math.abs(v), Math.abs(y[k])) + 10) ? [r[0], r[1], 1] : r; });
+    wall.forEach(([id, p, T], i) => { if (!got[i]) return; (tables[id] ||= {})[p] = steps(T); n++; notBack--; for (const x of kin[i]) if (tables[x]?.[p]) tables[x][p] = steps(tables[x][p]); });
   }
   // A size the page wrote in per cent at only a width or two and in pixels at the rest, in no order, was left as
   // saved: a wall of pictures whose boxes follow the window kept some pictures at the 425 px they were given at the
@@ -8163,7 +8178,7 @@ async function fontSamples(page, outDir, info) {
     if (!el) continue;
     await el.evaluate((e) => e.removeAttribute('data-pv-fsample')).catch(() => {});
     if (info.fontSamples[f.family]) continue;   // an earlier candidate for this font already worked
-    await el.scrollIntoViewIfNeeded().catch(() => {}); await sleep(300);
+    await intoView(el); await sleep(300);
     // A fixed header that doesn't hold the words would otherwise land in the picture.
     await el.evaluate((w) => { for (const e of document.querySelectorAll('body *')) if (getComputedStyle(e).position === 'fixed' && !e.contains(w)) { e.dataset.preserveHid = e.style.visibility || '-'; e.style.visibility = 'hidden'; } }).catch(() => {});
     // The words' box, if a visitor sees them there: the page's topmost element at their middle is theirs (or inside them).
@@ -8507,6 +8522,7 @@ export async function capture(url, outDir, opts = {}) {
     if (ruleOff('chatWindow')) await page.evaluate(() => { window.__pvNoChatWin = 1; }).catch(() => {});
     if (ruleOff('chatBubble')) await page.evaluate(() => { window.__pvNoChat = 1; }).catch(() => {});   // PRESERVE_OFF=chatBubble: the copy keeps a chat bubble
     if (ruleOff('formSheets')) await page.evaluate(() => { window.__pvNoFormSheets = 1; }).catch(() => {});   // PRESERVE_OFF=formSheets: a closable sheet with a form needs seven spots, as before
+    if (ruleOff('adCard')) await page.evaluate(() => { window.__pvNoAdCard = 1; }).catch(() => {});   // PRESERVE_OFF=adCard: a pinned advert that can be closed stays
     if (ruleOff('sisterStore')) await page.evaluate(() => { window.__pvNoSisterStore = 1; }).catch(() => {});   // PRESERVE_OFF=sisterStore: a "go to our other country's site" bar stays
     if (ruleOff('shadeBeside')) await page.evaluate(() => { window.__pvNoShadeBeside = 1; }).catch(() => {});   // PRESERVE_OFF=shadeBeside: only a veil named as the menu's is the menu's (lib.mjs menuVeil)
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);

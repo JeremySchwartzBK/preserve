@@ -29,5 +29,10 @@ assert.ok(varies.resized.pct > 2, `the copy moves on resize: ${varies.resized.pc
 assert.ok(varies.resized.pct <= 2 + varies.liveNoise.resized.pct, `as much as the live page moves by itself: ${varies.resized.pct}% vs ${varies.liveNoise.resized.pct}%`);
 const steady = await run(false);
 assert.ok(steady.resized.pct > 2 + steady.liveNoise.resized.pct, `a steady live page still catches it: ${steady.resized.pct}% vs ${steady.liveNoise.resized.pct}%`);
+// One bad photo of the resized copy does not count: opened and resized once more, the two are the same.
+let copies = 0; const once = http.createServer((q, s) => { s.setHeader('content-type', 'text/html'); s.end(body(q.url.startsWith('/c') && ++copies === 3 ? 100 : 0)); });
+await new Promise((r) => once.listen(0, '127.0.0.1', r)); const ob = `http://127.0.0.1:${once.address().port}`;
+const bad = (await resizeCheck(`${ob}/live`, `${ob}/c`, fs.mkdtempSync(path.join(os.tmpdir(), 'pv-rlv-')), { widths: { desktop: [1024] } })).desktop[0]; once.close();
+assert.ok(bad.resizedFirst > 2 && bad.resized.pct < 0.5, `looked at again: ${bad.resizedFirst}% then ${bad.resized.pct}%`);
 console.log('resize live varies: ok');
 process.exit(0);

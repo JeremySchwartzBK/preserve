@@ -14,7 +14,7 @@
 // }
 // compareControls(live, copy, prof) -> { code: [{ at, detail }] }
 import { PNG } from 'pngjs';
-import { PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle, gotoSteady, parkPointer, otherPlatform } from './lib.mjs';
+import { intoView, PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle, gotoSteady, parkPointer, otherPlatform } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 import { ruleOff } from './rules.mjs';
 
@@ -161,6 +161,15 @@ const FIND = (start) => {
       const cls = String(e.getAttribute('class') || ''), sibs = e.parentElement ? [...e.parentElement.children].filter((x) => x !== e && x.tagName === e.tagName && String(x.getAttribute('class') || '').split(/\s+/)[0] === cls.split(/\s+/)[0]) : [];
       if (!sibs.length) continue;
     }
+    // A dot on a card that is pressed as a whole is the card's ornament: a ticket shop marks "3 left" with a dot and the
+    // level with three, 144 of them on one page, each with the hand its card gives it. Pressed, the card opens, and the
+    // copy was held for "pressing a dot does nothing" though its cards open as well (2026-12-30). Nothing of its own
+    // to press (no button, link, role or label), and the outermost box that gives it the hand holds a picture or a
+    // line of words and is no slideshow. PRESERVE_OFF=dotOnCard
+    if (kind === 'dot' && !window.__pvDotOnCard && !says && s.cursor === 'pointer' && !e.matches('button, a, [role], [aria-label], [tabindex], [onclick]')) {
+      let card = e; while (card.parentElement && card.parentElement !== document.body && getComputedStyle(card.parentElement).cursor === 'pointer') card = card.parentElement;
+      if (card !== e && !card.closest('[class*="slide" i], [class*="slick" i], [class*="swiper" i], [class*="carousel" i], [class*="gallery" i]') && (card.querySelector('img, picture, video') || card.textContent.trim().length > 20)) continue;
+    }
     // A slideshow's own pause button stops what moves: there is nothing to see happen after the press, and what the
     // pictures did show on the live page was the slideshow's next step falling into them, 61% of the window, against
     // a copy that happened to rest (Opro Mouthguards' "Pause slideshow", held by this alone, 2026-12-22). Not judged
@@ -303,6 +312,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (ruleOff('pressCheck')) await f.evaluate(() => { window.__pvNoPress = 1; }).catch(() => {});   // PRESERVE_OFF=pressCheck
       if (!otherPlatform() || ruleOff('slidesNotArrows')) await f.evaluate(() => { window.__pvSlideNames = 1; }).catch(() => {});
       if (ruleOff('mapControls')) await f.evaluate(() => { window.__pvMapCtl = 1; }).catch(() => {});   // PRESERVE_OFF=mapControls
+      if (ruleOff('dotOnCard')) await f.evaluate(() => { window.__pvDotOnCard = 1; }).catch(() => {});   // PRESERVE_OFF=dotOnCard
       if (ruleOff('loneDot')) await f.evaluate(() => { window.__pvLoneDot = 1; }).catch(() => {});   // PRESERVE_OFF=loneDot
       if (ruleOff('arrowBothSidesCheck')) await f.evaluate(() => { window.__pvNoArrowBoth = 1; }).catch(() => {});   // PRESERVE_OFF=arrowBothSidesCheck
       if (ruleOff('arrowLinkWords')) await f.evaluate(() => { window.__pvArrowLinkOk = 1; }).catch(() => {});   // PRESERVE_OFF=arrowLinkWords
@@ -353,7 +363,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           // the live page (43%), not in the copy (0%)", 2026-12-23). PRESERVE_OFF=buyRowsBack
           const rows = ruleOff('buyRowsBack') ? null : await h.evaluateHandle((e) => { const L = []; for (let x = e.parentElement; x && x !== document.documentElement; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 || x.scrollLeft) L.push([x, x.scrollLeft]); return L; }).catch(() => null);
           const rowsBack = async () => { if (rows) await rows.evaluate((L) => { for (const [x, v] of L) if (x.scrollLeft !== v) { const b = x.style.scrollBehavior; x.style.scrollBehavior = 'auto'; x.scrollLeft = v; x.style.scrollBehavior = b; } }).catch(() => {}); };
-          await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(300);
+          await intoView(h); await sleep(300);
           // A button that cannot be reached where it stands, on a slide of a row that has not come round or outside the
           // window after all, is not pressed: the press would land on whatever lies there, and "no note" would be said
           // of a button no visitor can press yet. Primitive Skate's product rows hold twelve "Add To Cart" buttons,
@@ -395,7 +405,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         const gk = `press|${c.group}`;
         if (presses >= MAX_PRESSES || (perPart[gk] = (perPart[gk] || 0) + 1) > 2) continue;
         const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); if (!h) continue;
-        await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(800);
+        await intoView(h); await sleep(800);
         if (!(await h.boundingBox().catch(() => null))) continue;
         const vp = page.viewportSize(), box = { x: 0, y: 0, w: vp.width, h: vp.height };
         await hold(c.frame);
@@ -426,7 +436,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (clicks >= MAX_CLICKS || (perPart[pk] = (perPart[pk] || 0) + 1) > (strip ? 2 : 1)) continue;
       let h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); const p = await c.frame.$(`[data-pv-cpart="${c.part}"]`);
       if (!h || !p) continue;
-      await p.scrollIntoViewIfNeeded().catch(() => {}); await h.scrollIntoViewIfNeeded().catch(() => {}); await sleep(800);
+      await intoView(p); await intoView(h); await sleep(800);
       // Which dot is lit is asked again now, the moment before the press: a slideshow that moves on by itself has
       // moved on since its dots were listed, minutes of other presses ago, on the live page and in the copy alike. The
       // dot chosen then as "not lit" was the lit one by now, the press rightly did nothing, and the copy was held for
@@ -438,6 +448,15 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
           const on = e.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(e.className.baseVal ?? e.className));
           if (!on) return n; } return null; }, [ns, lit]).catch(() => null);
         if (n != null && n !== c.n) { const h2 = await c.frame.$(`[data-pv-ctl="${n}"]`); if (h2) h = h2; }
+        // The same step on both pages: the live page and the copy stood on different slides, so one dot slid the next
+        // slide in and the other ran past three, and a half of a slide that is plain by design was read as bare
+        // background "in the copy only" (christchurch, 60-site test, 2026-12-29). With three dots or more, the first
+        // is pressed and the slideshow left to settle, and the second is the press that is judged.
+        // PRESERVE_OFF=dotSameStep
+        if (ns.length > 2 && !ruleOff('dotSameStep')) {
+          const [d1, d2] = [ns[0], ns[1]].map((k) => c.frame.$(`[data-pv-ctl="${k}"]`)), e1 = await d1, e2 = await d2;
+          if (e1 && e2) { await e1.click({ timeout: 3000, force: true }).catch(() => {}); await sleep(TIMES.at(-1) + 300); h = e2; }
+        }
       }
       // Whether the control stands out of sight even so: on a slide its slideshow has shifted past the opening's edge, where
       // no visitor can press it before the arrow brings it back. Little Big Bikes' looping review row holds each film
@@ -463,8 +482,13 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       const pl0 = await running();
       const w0 = strip && await stripWords(c);
       // (Whether the note is up: a note left by an earlier press says nothing about this one.)
-      const noteUp = () => page.locator(`text=${NOTE}`).first().isVisible().catch(() => false);
-      const note0 = isCopy && c.kind === 'play' && !ruleOff('playNoteCounts') ? await noteUp() : null;
+      // (Our note fades out and stays in the page unseen, which the browser tool still calls visible.)
+      const noteUp = () => page.locator(`text=${NOTE}`).first().evaluate((e) => e.isConnected && e.getClientRects().length > 0 && +getComputedStyle(e).opacity > 0.05 && getComputedStyle(e).visibility !== 'hidden', null, { timeout: 200 }).catch(() => false);
+      let note0 = isCopy && c.kind === 'play' && !ruleOff('playNoteCounts') ? await noteUp() : null;
+      // One still up from the press before is waited out, up to ten seconds: a slideshow's three play buttons, pressed
+      // one after the other, each showed the note, and the second and third read as dead (2026-12-29).
+      // PRESERVE_OFF=playNoteWaits
+      if (note0 && !ruleOff('playNoteWaits')) for (let k = 0; k < 20 && note0; k++) { await sleep(500); note0 = await noteUp(); }
       const mark0 = c.kind === 'dot' ? await markBefore(h) : null;
       await h.click({ timeout: 3000, force: true }).catch(() => {}); clicks++;
       const taking = takesMark(h, mark0, TIMES.at(-1), isCopy), pics = []; let t = 0;
