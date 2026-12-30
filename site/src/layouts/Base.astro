@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 // The stylesheet's address changes with its content, so a new deploy never shows new pages with an old cached one.
 const cssV = createHash('sha1').update(readFileSync(process.cwd() + '/public/site.css')).digest('hex').slice(0, 8);
-const { title, description = 'Preserve keeps a working copy of the sites you design, as they looked at launch, to share with future clients.', bare = false,
+const { title, description = 'Capture standalone replicas of your website design work to embed in your portfolio or share with prospective clients and employers.', bare = false,
   jsonld = [], ogType = 'website', image = '/og-default.png' } = Astro.props;
 const path = Astro.url.pathname;
 const index = import.meta.env.PUBLIC_INDEX === '1';
@@ -16,7 +16,7 @@ const imageUrl = new URL(image, Astro.site).href;
 const org = { '@type': 'Organization', '@id': `${Astro.site}#org`, name: 'Preserve', url: Astro.site.href, logo: new URL('/favicon.svg', Astro.site).href, email: 'hello@preserve.studio' };
 const site = { '@type': 'WebSite', '@id': `${Astro.site}#site`, name: 'Preserve', url: Astro.site.href, publisher: { '@id': org['@id'] } };
 const graph = { '@context': 'https://schema.org', '@graph': [org, site, ...jsonld] };
-const full = title ? `${title} · Preserve` : 'Preserve: keep the sites you design, as they launched';
+const full = title ? `${title} · Preserve` : 'Preserve · Your work at its best';
 ---
 <!doctype html>
 <html lang="en">
