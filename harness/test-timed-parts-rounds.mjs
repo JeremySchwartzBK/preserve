@@ -13,6 +13,10 @@ import { launch } from './lib.mjs';
 import { timedPartsArm, timedParts, TP_SKIP, TPARTS_SCRIPT } from './timed-parts.mjs';
 import { settleTimedParts } from './build.mjs';
 
+// Every part is put on one agreed stop, the saved one here. That a row in order opens on its first slide instead is
+// tested in test-width-one-driver.mjs.
+process.env.PRESERVE_OFF = 'roundFromFirst';
+
 const live = `<!doctype html><html><head><style>.pic{position:absolute;left:0;top:0;width:200px;height:100px;opacity:0}.pic.is-on{opacity:1}
 .hero{position:relative;height:120px}.dt{color:#444}.dt.open{color:#c00}</style></head><body><main>
 <section class="hero"><div class="pic is-on" style="background:#c33"></div><div class="pic" style="background:#3c3"></div><div class="pic" style="background:#33c"></div></section>

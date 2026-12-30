@@ -65,5 +65,7 @@
  {"key": "our-script:preserve-parallax", "pr": 687, "what": "Checked on a fresh copy of the site it was seen on, Dec 30: the phone's first screen is as on live at 360 and 390", "since": null, "covers": ["first:a5023754-797c-4ed2-80f6-23668c4bdef1:0"]},
  {"key": "our-script:preserve-motion", "pr": 687, "what": "Checked on a fresh copy of the site it was seen on, Dec 30: the phone's first screen is as on live at 360 and 390", "since": null, "covers": ["first:a5023754-797c-4ed2-80f6-23668c4bdef1:1"]},
  {"key": "our-script:preserve-parallax7", "pr": 687, "what": "Checked on a fresh copy of the site it was seen on, Dec 30: the phone's first screen is as on live at 360 and 390", "since": null, "covers": ["first:4e0db339-ce17-4799-b5db-fbed570abd51:0"]},
- {"key": "our-script:preserve-scroll-fx", "pr": 687, "what": "Scroll effects are read at the places where they turn, between two stops", "since": null, "covers": ["first:f28c1c34-f7b4-4105-b362-cfeffcb1f75a:0"]}
+ {"key": "our-script:preserve-scroll-fx", "pr": 687, "what": "Scroll effects are read at the places where they turn, between two stops", "since": null, "covers": ["first:f28c1c34-f7b4-4105-b362-cfeffcb1f75a:0"]},
+ {"key": "capture:image-loader-fill-offset", "pr": 687, "what": "A photo fitted to its box drops its recorded place and size", "since": null, "covers": ["first:fb8e5fe7-6132-4094-901c-bbb0b171d3fd:0"]},
+ {"key": "capture:index-gallery-slideshow", "pr": 687, "what": "A slideshow's own mark is not set by window width, and a round in order opens on its first slide", "since": null, "covers": ["first:8dfd3068-1e27-4ca5-a92e-a7ee143e6b80:0"]}
 ]

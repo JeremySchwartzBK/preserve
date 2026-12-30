@@ -2025,6 +2025,28 @@ all();addEventListener('resize',all);
 if(window.ResizeObserver){var ro=new ResizeObserver(function(){all()});L.forEach(function(o){ro.observe(o[0])})}
 })();</script>`;
 
+// One driver for one value: where another part of the build takes a value over, the recorded widths let go of it.
+export function dropWidthKeys($, el, gone) {
+  const raw = $(el).attr('data-pv-ws'); if (!raw) return 0;
+  let T; try { T = JSON.parse(raw); } catch { return 0; }
+  let n = 0; for (const k of Object.keys(T)) if (k !== '~' && gone(k)) { delete T[k]; n++; }
+  if (n) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); }
+  return n;
+}
+// Pictures the capture found fitted to their box in pixels (capture.mjs, data-pv-fit): fitted by the browser
+// instead, the same way (cover or contain) and cut at the same place, so they fill their box at every width.
+export function fitPhotos($, holdFit) {
+  $('img[data-pv-fit]').each((_, el) => {
+    const [fit, ox, oy] = $(el).attr('data-pv-fit').split(' ');
+    const st = ($(el).attr('style') || '').replace(/(^|;)\s*(left|top|width|height|position)\s*:[^;]*/g, '$1').replace(/;\s*;+/g, ';').replace(/^\s*;/, '').trim();
+    $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}position:absolute;left:0;top:0;width:100%;height:100%;object-fit:${fit};object-position:${ox} ${oy}`).removeAttr('data-pv-fit');
+    if (holdFit) $(el).attr('data-pv-fitted', '');
+    // The recorded place and size go with the old way: the size no longer read as saved and was left alone, but a
+    // "left" of 0 did, and the photo was pushed 163 px off its box in a window 1024 wide (a wedding photographer's
+    // first screen, 2026-12-30).
+    if (!ruleOff('fitOwnsPlace')) dropWidthKeys($, el, (k) => /^(left|top|right|bottom|width|height|position|object-(fit|position))$/.test(k));
+  });
+}
 // Sizes the site's own script worked out from the window (capture.mjs widthSizes, data-pv-ws): each such part carries,
 // per written value, what the live page wrote at a row of window widths. Here the value for the visitor's width is
 // read from that table, in a straight line between two widths, or the nearer one's where the live page jumps between
@@ -3202,6 +3224,25 @@ function drivesTimedParts($, t) {
 // is left to that player, and every part is put on the stop the round's record names as the saved one (the page went on changing
 // between the record and the saving, so parts could be caught on different stops: BetterPet's copy showed the word
 // of one stop over the picture of another).
+// The stop a round opens on: the one that shows the first of its slides. The live page opens there on every visit; the
+// capture caught whichever slide was up (a photographer's gallery opened on its fourth photo, 2026-12-30). Only where
+// the round is plainly a row in order: as many parts side by side as there are stops, one marked at each stop, each
+// the one after the last. Several such rows (slides and their dots) must agree. Null leaves the saved stop.
+export function roundStart($, r, g) {
+  const rows = new Map();
+  $('[data-pv-tp]').each((_, e) => {
+    let p = null; try { p = JSON.parse($(e).attr('data-pv-tp')); } catch {}
+    if (!p || (p.g | 0) !== g || !Array.isArray(p.v) || !Array.isArray(p.s) || p.s.length !== r.n) return;
+    const m = rows.get(e.parent) || rows.set(e.parent, {}).get(e.parent);
+    for (const x of p.v) (m[x] ||= []).push(p.s.map((l, i) => (l.includes(x) ? i : -1)).filter((i) => i >= 0));
+  });
+  const starts = new Set();
+  for (const m of rows.values()) for (const x in m) {
+    const at = m[x]; if (at.length !== r.n || at.some((l) => l.length !== 1)) continue;
+    if (at.every((l, i) => l[0] === (at[0][0] + i) % r.n)) starts.add(at[0][0]);
+  }
+  return starts.size === 1 ? [...starts][0] : null;
+}
 function settleTimedParts($) {
   const root = $('html[data-pv-tparts]'); let c = null; try { c = JSON.parse(root.attr('data-pv-tparts') || 'null'); } catch {}
   const drop = () => { root.removeAttr('data-pv-tparts'); $('[data-pv-tp]').each((_, e) => { for (const a of Object.keys(e.attribs)) if (/^data-pv-tpsrc-\d+$/.test(a)) $(e).removeAttr(a); }).removeAttr('data-pv-tp'); $('[data-pv-tpf]').removeAttr('data-pv-tpf'); return 0; };
@@ -3212,10 +3253,17 @@ function settleTimedParts($) {
   // (One part inside such a player means the round was that player's: its dots or counter elsewhere on the page
   // would be moved by two timers. The whole round is left to it.)
   if ($('[data-pv-tp]').filter((_, e) => $(e).closest('[data-pv-gal], [data-pv-swiper], [data-pv-scr], [data-pv-cycle], [data-pv-tick], [data-pv-lottie], [data-pv-htrack]').length > 0).length) return drop();
+  if (!ruleOff('roundFromFirst')) {
+    let moved = 0; rounds.forEach((r, g) => { const k = r && roundStart($, r, g); if (k != null && k !== r.cur) { r.cur = k; moved++; } });
+    if (moved) root.attr('data-pv-tparts', JSON.stringify(c));
+  }
   $('[data-pv-tp]').each((_, e) => {
     let p = null; try { p = JSON.parse($(e).attr('data-pv-tp')); } catch {}
     const r = p && rounds[p.g | 0];
     if (!p || !r || !Array.isArray(p.s) || p.s.length !== r.n) { $(e).removeAttr('data-pv-tp'); return; }
+    // A name the round turns over is the round's: the tour of window widths met it on whichever slide was up at the
+    // time and took it for that width's doing (a gallery stood on its fourth slide in windows 1716 to 1739 wide).
+    if (Array.isArray(p.v) && !ruleOff('roundOwnsName')) dropWidthKeys($, e, (k) => k[0] === '.' && p.v.includes(k.slice(1)));
     const cur = ((r.cur | 0) % r.n + r.n) % r.n;
     // One driver for one part: a picture the round fades in every few seconds was also recorded as coming in when
     // scrolled to (the recorder saw it fade while it scrolled), and that entrance held it hidden at every stop after
@@ -3685,14 +3733,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-scr]').length) $('body').append(SCROLLER_SCRIPT);
       const holdFit = !ruleOff('fitHeldOnDetails') && $('details > summary').length > 0;
       if (holdFit) dropFitActStyles($);
-      // Pictures the capture found fitted to their box in pixels (capture.mjs, data-pv-fit): fitted by the browser
-      // instead, the same way (cover or contain) and cut at the same place, so they fill their box at every width.
-      $('img[data-pv-fit]').each((_, el) => {
-        const [fit, ox, oy] = $(el).attr('data-pv-fit').split(' ');
-        const st = ($(el).attr('style') || '').replace(/(^|;)\s*(left|top|width|height|position)\s*:[^;]*/g, '$1').replace(/;\s*;+/g, ';').replace(/^\s*;/, '').trim();
-        $(el).attr('style', `${st}${st && !/;$/.test(st) ? ';' : ''}position:absolute;left:0;top:0;width:100%;height:100%;object-fit:${fit};object-position:${ox} ${oy}`).removeAttr('data-pv-fit');
-        if (holdFit) $(el).attr('data-pv-fitted', '');
-      });
+      fitPhotos($, holdFit);
       if (holdFit && $('img[data-pv-fitted]').length) $('body').append(FIT_HOLD_SCRIPT);
       $('[data-pv-fitpc]').each((_, el) => {
         const [l, t, w, h] = $(el).attr('data-pv-fitpc').split(' ');
