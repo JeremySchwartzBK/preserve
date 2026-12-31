@@ -696,10 +696,18 @@ function copyPage(id) {
   const key = `${id}|${pg?.id || ''}|${view.layout}|${asVisitor ? 'v' : ''}`;
   // A Preserve in review opens only with a signed link from the database, good for 12 hours; ask again after six.
   if (review && store.reviewToken && !(view.reviewToken?.id === id && Date.now() - view.reviewToken.at < 6 * 3600e3)) {
-    const rt = view.reviewToken = { id, at: Date.now(), t: view.reviewToken?.id === id ? view.reviewToken.t : null };
-    store.reviewToken(id).catch(() => null).then((t) => { rt.t = t || rt.t; if (view.id === id) copyPage(id); });
+    const rt = view.reviewToken = { id, at: Date.now(), t: view.reviewToken?.id === id ? view.reviewToken.t : null, waiting: true };
+    store.reviewToken(id).catch(() => null).then((t) => {
+      rt.waiting = false; rt.t = t || rt.t;
+      if (!t) rt.at = 0;  // no link this time (a network blip): the next visit asks again instead of reusing nothing
+      if (view.id === id) copyPage(id);
+    });
     return;  // the frame is drawn once the link is here, so it never opens with a link the viewer would turn down
   }
+  // Any other redraw while that link is on its way waits for it too. The ready email's link redraws this page three
+  // times at once (its own route, the address change, the sign-in finishing), and the second used to draw the frame
+  // with no link, so the viewer said "This review link has expired" (Jeremy, 2026-12-31).
+  if (review && view.reviewToken?.id === id && view.reviewToken.waiting && !view.reviewToken.t) return;
   if (view.frameKey !== key || !$('#fr')) {
     view.frameKey = key;
     const frameSrc = `${store.view}/c/${c.id}/${pg?.path ? pg.path + '/' : ''}${view.layout}?review=${encodeURIComponent(view.reviewToken?.t || 1)}${asVisitor ? '&visitor' : ''}`;
