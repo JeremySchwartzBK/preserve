@@ -57,8 +57,9 @@ export async function probeHeaderMenus(page, places = {}) {
       const then = await grid(it), stay = (g) => places[t].filter((k) => g[k][0] === then[k][0] && g[k][0] !== rest[k][0]);
       await page.mouse.move(700, 885); let g = rest, left = places[t];
       for (let n = 0; n < 5 && left.length; n++) { await sleep(400); g = await grid(it); left = stay(g); }
-      // (Or it goes only as the pointer moves off its link over the rest of the header, as Fiesta Factory's menus do; 2027-01-01.)
-      if (left.length) { await page.mouse.move(x, y, { steps: 3 }); await sleep(250); await page.mouse.move(x, 16, { steps: 8 }); await sleep(600); await page.mouse.move(700, 885); await sleep(300); g = await grid(it); left = stay(g); }
+      // (Or it goes only as the pointer moves off its link over the rest of the header, as Fiesta Factory's menus do; 2027-01-01.
+      // Then out at the window's top: with no bar above the copy's header, 16 px down is still inside SoccerMaxx's open menu.)
+      if (left.length) { await page.mouse.move(x, y, { steps: 3 }); await sleep(250); await page.mouse.move(x, 16, { steps: 8 }); await sleep(600); await page.mouse.move(x, -4, { steps: 2 }); await sleep(600); await page.mouse.move(700, 885); await sleep(300); g = await grid(it); left = stay(g); }
       if (left.length) { places[t] = places[t].filter((k) => !left.includes(k)); rest = g; }
     }
     out[t] = places[t].length;
