@@ -63,6 +63,13 @@ document.querySelector('header').addEventListener('mouseover', function (e) { if
     if (off) assert.equal(seen.plates, undefined); else assert.ok(seen.plates > 1 && seen.cups > 1 && seen['link 0'] === 0 && seen['link 11'] === 0, JSON.stringify(seen));
     await q.close();
   }
+  // A small menu is seen wherever the header stands: under a bar on one page, at the window's top on the other (Grundig).
+  for (const [top, off] of [[0, ''], [33, ''], [66, ''], [0, 'menuNearPoints']]) {
+    process.env.PRESERVE_OFF = off;
+    const q = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await q.setContent(`<style>body{margin:0;font:12px sans-serif}header{margin-top:${top}px;height:54px;padding:20px 460px;box-sizing:border-box;position:relative;z-index:2}li{list-style:none;position:relative;width:180px}ul ul,.sub{display:none;position:absolute;left:0;top:30px;width:250px;height:60px;background:#fff}li:hover .sub{display:block}</style><header><li><a href="/p">Parts</a><div class="sub">RV</div></li></header><main style="height:2000px">Page</main>`); await sleep(100);
+    const n = (await probeHeaderMenus(q)).parts; assert.ok(off ? n < 2 : n >= 2, `${top} ${off}: ${n}`); await q.close();
+  }
   for (const off of ['', 'hoverHeader']) {
     process.env.PRESERVE_OFF = off;
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 } });

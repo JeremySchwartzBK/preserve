@@ -29,30 +29,36 @@ export async function probeHeaderMenus(page, places = {}) {
     return saidFirst ? [...out.filter((o) => o[3]), ...out.filter((o) => !o[3]).slice(0, max)].slice(0, Math.max(max, Math.min(most, out.length))) : out;
   }, [MAX_ITEMS, MAX_SAID, !ruleOff('menusSaidFirst')]);
   // What lies on each point of a grid under the header, and whether that is a part of a header or a menu.
-  const grid = () => page.evaluate(() => {
+  // And on six points just under the item itself: a small menu falls between the grid's points on one page and on two of
+  // them on the other, where a bar above the header is left out of the copy (Grundig, 2027-01-01). PRESERVE_OFF=menuNearPoints
+  const near = !ruleOff('menuNearPoints');
+  const grid = (it) => page.evaluate((it) => {
     const ids = (window.__pvHmIds ||= new WeakMap()), out = [];
     const ofHeader = (e) => { for (let q = e; q && q !== document.body && q !== document.documentElement; q = q.parentElement) if (q.tagName !== 'MAIN' && q.matches('header,nav,[class*="mega" i],[class*="dropdown" i],[class*="submenu" i],[id*="header" i],[class*="section-header" i],[class*="site-header" i]')) return true; return false; };
-    for (const fx of [0.06, 0.2, 0.35, 0.5, 0.65, 0.8, 0.94]) for (const y of [150, 210, 270, 340, 430, 540]) {
-      const e = document.elementFromPoint(innerWidth * fx, y);
+    const at = []; for (const fx of [0.06, 0.2, 0.35, 0.5, 0.65, 0.8, 0.94]) for (const y of [150, 210, 270, 340, 430, 540]) at.push([innerWidth * fx, y]);
+    if (it) for (const dx of [-40, 40]) for (const dy of [45, 75, 110]) at.push([it[0] + dx, it[1] + dy]);
+    for (const [x, y] of at) {
+      const e = document.elementFromPoint(x, y);
       if (e && !ids.has(e)) ids.set(e, (window.__pvHmN = (window.__pvHmN || 0) + 1));
       out.push([e ? ids.get(e) : 0, !!e && ofHeader(e)]);
     }
     return out;
-  });
+  }, it);
   let rest = await grid(); const out = {};
   for (const [t, x, y] of items) {
     await page.mouse.move(700, 885); await sleep(350);
+    const it = near ? [x, y] : null; if (it) rest = [...rest.slice(0, 42), ...(await grid(it)).slice(42)];
     await page.mouse.move(x, y, { steps: 5 }); await sleep(800);
-    places[t] = (await grid()).flatMap((v, k) => (v[0] !== rest[k][0] && v[1] && !rest[k][1] ? [k] : []));
+    places[t] = (await grid(it)).flatMap((v, k) => (v[0] !== rest[k][0] && v[1] && !rest[k][1] ? [k] : []));
     // What still stands there once the pointer has left is no menu of this item's: a window that came by itself while it
     // was pointed at (Fiesta Factory's rewards sign-up counted as the menu of three items; 2026-12-30). A menu may take
     // a moment to go. PRESERVE_OFF=menusLeave
     if (places[t].length && !ruleOff('menusLeave')) {
-      const then = await grid(), stay = (g) => places[t].filter((k) => g[k][0] === then[k][0] && g[k][0] !== rest[k][0]);
+      const then = await grid(it), stay = (g) => places[t].filter((k) => g[k][0] === then[k][0] && g[k][0] !== rest[k][0]);
       await page.mouse.move(700, 885); let g = rest, left = places[t];
-      for (let n = 0; n < 5 && left.length; n++) { await sleep(400); g = await grid(); left = stay(g); }
+      for (let n = 0; n < 5 && left.length; n++) { await sleep(400); g = await grid(it); left = stay(g); }
       // (Or it goes only as the pointer moves off its link over the rest of the header, as Fiesta Factory's menus do; 2027-01-01.)
-      if (left.length) { await page.mouse.move(x, y, { steps: 3 }); await sleep(250); await page.mouse.move(x, 16, { steps: 8 }); await sleep(600); await page.mouse.move(700, 885); await sleep(300); g = await grid(); left = stay(g); }
+      if (left.length) { await page.mouse.move(x, y, { steps: 3 }); await sleep(250); await page.mouse.move(x, 16, { steps: 8 }); await sleep(600); await page.mouse.move(700, 885); await sleep(300); g = await grid(it); left = stay(g); }
       if (left.length) { places[t] = places[t].filter((k) => !left.includes(k)); rest = g; }
     }
     out[t] = places[t].length;
