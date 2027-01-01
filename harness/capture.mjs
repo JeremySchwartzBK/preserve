@@ -3943,6 +3943,21 @@ export function revealAside() {
   return n;
 }
 
+// A pop-up left out of one layout is left out of the other too. Milu's newsletter window comes up ten seconds in: on the
+// desktop it was seen and left out, on the phone one of our own Escape presses had shut it before anyone looked, so it was
+// saved as an ordinary hidden part with the store's timer beside it, and the phone copy went dark after ten seconds with
+// nothing to close (Shopify, 2027-01-01). Parts of the same name, pinned to the window and not showing now, are marked;
+// not one that a recorded press opens. names = the other layout's ids -> how many. Other platforms.
+// PRESERVE_OFF=promosBothLayouts
+export function promosOfOther(names) {
+  let n = 0;
+  for (const id of names) {
+    const e = document.getElementById(id); if (!e || e.closest('[data-preserve-promo],header,nav') || e.hasAttribute('data-pv-at') || e.querySelector('main,nav,header')) continue;
+    if (getComputedStyle(e).position !== 'fixed' || e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+    e.setAttribute('data-preserve-promo', ''); n++;
+  }
+  return n;
+}
 // Floating parts (fixed in the window, outside the site header) as a visitor finds them on arrival (gap row 120). Our
 // recordings scroll the page through, and a plugin's own code can leave such a part in its scrolled look: Sander
 // Martens' floating menu hides while a back-to-top button shows, and the copy, saved back at the top, kept it hidden
@@ -8796,6 +8811,7 @@ export async function capture(url, outDir, opts = {}) {
   // A page that leaves itself while we work on it (Xanadu's signup widget sent the computer layout to /newsletter in two
   // of three captures, 2026-11-27) would be saved as the wrong page: that layout is captured again, once.
   const profs = ['desktop', 'mobile'], again = new Set(), noPress = new Set(), skipPress = {};
+  const promoNames = new Set();   // (ids of the pop-ups left out of the layouts saved so far)
   for (const prof of profs) {
     const ctx = await browser.newContext({ ...PROFILES[prof].context, ignoreHTTPSErrors: true });
     // WebGL canvases clear their pixels after each frame unless asked to keep them; keep them so canvasStills can read
@@ -9099,7 +9115,11 @@ export async function capture(url, outDir, opts = {}) {
     if (!ruleOff('boxFilms')) (info.boxFilms ||= {})[prof] = await boxFilms(page, outDir, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     // Widgets from other sites in frames, saved as real content with each of their views (frames.mjs).
     await saveFrames(page, outDir, prof, info, manifest, ctx.request).catch((e) => info.errors.push(`${prof}: frames: ${String(e.message).split('\n')[0]}`));
+    // (With what the layout before this one left out, by name: promosBothLayouts below.)
+    const shared = otherPlatform() && !ruleOff('promosBothLayouts');
+    if (shared && promoNames.size) { const n = await page.evaluate(promosOfOther, [...promoNames]).catch(() => 0); if (n) { info.promos = (info.promos || 0) + n; (info.promosOther ||= {})[prof] = n; } }
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0);
+    if (shared) for (const id of await page.evaluate(() => [...document.querySelectorAll('[data-preserve-promo][id]')].map((e) => e.id).filter(Boolean)).catch(() => [])) promoNames.add(id);
     if (ruleOff('restBreakpoints')) await page.evaluate(() => { window.__pvNoRestBreakpoints = 1; }).catch(() => {});
     if (!ruleOff('blockHovers')) (info.blockHovers ||= {})[prof] = await page.evaluate(markBlockHovers).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (!ruleOff('blockAppears')) (info.blockAppears ||= {})[prof] = await page.evaluate(markBlockAppears).catch((e) => ({ error: String(e.message).split('\n')[0] }));
