@@ -1,6 +1,6 @@
 // Starting with just an email and the ready email (src/email-start.js). Run: node test-email-start.mjs
 import assert from 'node:assert/strict';
-import { linkToken, readLinkToken, readyEmail, readyBatchEmail, siteName, startByEmail, readyLink, sendReadyEmails, refineEmail, sendRefineEmails, ipKey, LINK_DAYS } from './src/email-start.js';
+import { linkToken, readLinkToken, readyEmail, readyBatchEmail, siteName, startByEmail, readyLink, sendReadyEmails, refineEmail, sendRefineEmails, pagesEmail, sendPagesEmails, ipKey, LINK_DAYS } from './src/email-start.js';
 
 const S = 'test-secret';
 const tok = await linkToken(S, 'k7f2qx9m', Date.UTC(2026, 11, 22));
@@ -81,6 +81,34 @@ assert.deepEqual(marked, [], 'not marked when the send fails');
   done.length = 0;
   await sendRefineEmails(env, box, async () => new Response('nope', { status: 500 }));
   assert.deepEqual(done, [], 'refine: not marked when the send fails');
+}
+// "Your new pages are ready" (schema-pages-later.sql): the pages made, any that couldn't be, the deadline; one per job.
+{
+  const row = { job_id: 'pj-1', copy_id: 'k7f2qx9m', kind: 'ready', email: 'a@b.co', person_name: 'Nia Long', title: 'Minaab', url: 'https://minaab.com', made: ['About', 'Work'], dropped: [], accept_by: '2027-01-12T20:00:00Z', still_waiting: 0 };
+  const m = pagesEmail(row, 'https://app.preserve.studio/?ready=x');
+  assert.equal(m.subject, 'Your new pages of Minaab are ready');
+  assert.match(m.text, /^Hi Nia,/); assert.match(m.text, /New pages are ready in your Preserve of Minaab:\n- About\n- Work/);
+  assert.match(m.text, /You have until January 12 to accept it\./); assert.doesNotMatch(m.text, /couldn’t/);
+  const one = pagesEmail({ ...row, made: ['About'], dropped: ['shop/mug'], still_waiting: 2, accept_by: null }, 'l');
+  assert.equal(one.subject, 'Your new page of Minaab is ready');
+  assert.match(one.text, /We couldn’t preserve this one, so it isn’t in your Preserve and you won’t pay for it:\n- \/shop\/mug/);
+  assert.match(one.text, /Two more pages are still being made/); assert.doesNotMatch(one.text, /You have until/);
+  const none = pagesEmail({ ...row, kind: 'failed', made: [], dropped: ['about', 'work'] }, 'l');
+  assert.equal(none.subject, 'We couldn’t add those pages to your Preserve of Minaab');
+  assert.match(none.text, /- \/about\n- \/work/); assert.match(none.text, /Your Preserve is unchanged, and you won’t pay for those pages\./);
+  const got = [], done = [];
+  const box = async (strings, ...vals) => { const q = strings.join('?'); if (q.includes('record_email_send')) return []; return q.includes('pages_email_outbox') ? [row] : (done.push(vals[0]), []); };
+  await sendPagesEmails(env, box, async (u, o) => { got.push({ b: JSON.parse(o.body), h: o.headers }); return new Response('{}'); });
+  assert.equal(got.length, 1); assert.equal(got[0].h['idempotency-key'], 'pages-pj-1'); assert.deepEqual(done, ['pj-1']);
+  done.length = 0;
+  await sendPagesEmails(env, box, async () => new Response('nope', { status: 500 }));
+  assert.deepEqual(done, [], 'pages: not marked when the send fails');
+  assert.equal(await sendPagesEmails(env, async () => { throw new Error('function pages_email_outbox() does not exist'); }), 0, 'not built yet: nothing sent');
+  // A homepage-first Preserve's ready email says its other pages are on their way.
+  const r1 = { studio_id: 's9', copy_id: 'hhhh1111', kind: 'ready', email: 'a@b.co', person_name: 'Nia', title: 'Minaab', url: 'https://minaab.com', pages: 4, waiting: 3 };
+  const h = readyBatchEmail([r1], { hhhh1111: 'l' }, null);
+  assert.match(h.text, /Your other three pages are still being made\. You can start reviewing the homepage now/);
+  assert.doesNotMatch(readyBatchEmail([{ ...r1, waiting: 0 }], { hhhh1111: 'l' }, null).text, /still being made/);
 }
 // Several Preserves made together: one email, ready ones linked, failures and ones still being made named.
 {
