@@ -54,6 +54,7 @@ export const REAL_SWIPERS_BACK = () => {
 };
 import { mathForm, ownMotions } from './own-forms.mjs';
 import { hasHoverRead } from './has-hover.mjs';
+import { fieldFocus } from './field-focus.mjs';
 import { ruleOff } from './rules.mjs';
 
 // A page that loads itself again when its window changes width ("on resize, if the width changed, reload": a snippet
@@ -1501,6 +1502,18 @@ async function layoutCss(base, stage, layout, report) {
       stateRules.push(`.u${h.box}:has(.u${h.x}:hover)${h.sub === h.box ? '' : ` .u${h.sub}`}${h.ps}{${text}}`);
     }
     report.hover = { targets: targets.list.length, of: targets.total, rules: hoverRules, ...(around ? { around } : {}) };
+    // A field being typed in (field-focus.mjs). Other platforms. PRESERVE_OFF=fieldFocus
+    if (otherPlatform() && !ruleOff('fieldFocus')) {
+      const fields = await fieldFocus(page, cdp, root.nodeId).catch(() => []);
+      for (const f of fields) {
+        if (![f.x, f.sub, f.box ?? f.x].every((i) => T.has(i))) continue;
+        const text = ser(f.d); if (!text) continue;
+        unique.add(f.x); unique.add(f.sub); if (f.box != null) unique.add(f.box);
+        const on = `.u${f.x}${f.seen ? ':focus-visible' : ':focus'}`;
+        stateRules.push(`${f.how === 'self' ? on : f.how === 'after' ? `${on} ~ .u${f.sub}` : `.u${f.box}:focus-within${f.sub === f.box ? '' : ` .u${f.sub}`}`}${f.ps}{${text}}`);
+      }
+      if (fields.length) report.fieldFocus = fields.length;
+    }
 
     const inline = await page.evaluate(() => window.__oc.inlineVars());
     const attrVars = ruleOff('attrVars') ? {} : await page.evaluate(() => window.__oc.attrVars()).catch(() => ({}));
