@@ -53,6 +53,17 @@ nav li{padding:14px 30px}.panel{position:absolute;top:120px;left:0;right:0;heigh
 <script>var T = [].slice.call(document.querySelectorAll('.t')), P = document.querySelectorAll('.panel');
 function show(k) { T.forEach(function (t, i) { t.setAttribute('aria-expanded', String(i === k)); P[i].classList.toggle('is-open', i === k); }); }
 document.querySelector('header').addEventListener('mouseover', function (e) { if (e.target.closest('.panel')) return; var t = e.target.closest('li'); show(t ? T.indexOf(t.querySelector('a')) : -1); });</script></body></html>`;
+  // A card under the spot the pointer waits on lights up while pointed at. Its going out as the pointer leaves for a
+  // menu is no part of that menu: the copy's menu stayed open while the pointer stood on the card (Mini Mad Things).
+  for (const off of ['', 'hoverLeftSpot']) {
+    process.env.PRESERVE_OFF = off;
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 } });
+    await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><style>body{margin:0;font:16px sans-serif}header{height:60px;position:relative;z-index:2}header div{display:inline-block;padding:20px}.sub{display:none;position:absolute;top:60px;left:0;width:300px;height:200px;background:#224;color:#fff}.on .sub{display:block}.cards{position:absolute;top:500px;left:0;right:0;height:600px;background:#ddd}.cards.play{background:#dde}</style><header><div id="t"><a href="/a">Shop</a><p class="sub">Everything</p></div></header><main style="height:2000px"><section class="cards" id="c">Films</section></main>
+<script>[['t','on'],['c','play']].forEach(function (p) { var e = document.getElementById(p[0]); e.addEventListener('mouseenter', function () { e.classList.add(p[1]); }); e.addEventListener('mouseleave', function () { e.classList.remove(p[1]); }); });</script>` })); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.goto('https://site.test/'); await sleep(400); const rec = await recordInteractions(page, 'desktop');
+    const d = await page.evaluate(() => { const c = document.getElementById('c').getAttribute('data-pv-at'); const m = JSON.parse(document.getElementById('preserve-acts-data')?.textContent || '[]').find((x) => x.t.includes(document.getElementById('t').getAttribute('data-pv-at'))); return { c, ch: m && Object.keys(m.ch) }; });
+    assert.equal(!!(d.c && d.ch && d.ch.includes(d.c)), !!off, `${off || 'left spot'}: ${JSON.stringify([d, rec.states, rec.leftSpot])}`); await ctx.close();
+  }
   // The check sees such menus, behind more plain links than it used to look at, and not a window that came by itself.
   const { probeHeaderMenus } = await import('./header-menus.mjs');
   for (const off of ['', 'menusSaidFirst']) {

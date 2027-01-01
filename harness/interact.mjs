@@ -2068,6 +2068,22 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
           }, [c.i, !ruleOff('sharedMenuPanel'), !ruleOff('twiceKeepsPlace')]).catch(() => null);
           if (rep && rep.lost) { out.notUndone = (out.notUndone || 0) + rep.lost; if (!rep.left && !rep.added) { skip('hover changes elsewhere that do not undo'); keep = false; } }
         }
+        // And what the pointer did by LEAVING the spot it waited on is not this hover's: a card of a film row lay there,
+        // playing while pointed at, and its stopping was recorded as a part of Mini Mad Things' header menu. In the copy
+        // the menu then stayed open for as long as the pointer stood on that card (Shopify, 2027-01-01). Told by taking
+        // the pointer from that spot out of the window: what changes the same way again is left out. Other platforms.
+        // PRESERVE_OFF=hoverLeftSpot
+        if (keep && undo.leave && SHOP && !ruleOff('hoverLeftSpot')) {
+          const there = (drop) => page.evaluate(([i, x, y, drop]) => {
+            const L = window.__pvLast, t = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!L || !t) return 0;
+            const root = (e) => e === document.body || e === document.documentElement;
+            if (!drop) { const at = document.elementFromPoint(x, y); window.__pvSpot = at ? L.ch.filter(([e]) => !root(e) && !e.contains(t) && !t.contains(e) && e.contains(at)) : []; return window.__pvSpot.length; }
+            const theirs = window.__pvSpot.filter(([e, d]) => Object.keys(d).every((a) => e.getAttribute(a) === d[a][1]));
+            L.ch = L.ch.filter((c) => !theirs.includes(c)); if (theirs.length) L.rest = [...(L.rest || []), ...theirs];
+            return theirs.length;
+          }, [c.i, away.x, away.y, drop]).catch(() => 0);
+          if (await there(false)) { await page.mouse.move(-2, away.y, { steps: 2 }); await sleep(500); const n = await there(true); if (n) out.leftSpot = (out.leftSpot || 0) + n; await page.mouse.move(away.x, away.y); await sleep(200); }
+        }
         // The pointer resting on a large part rests on whatever lies inside it there too. Where that is a part with
         // a hover turn of its own, what changed inside it is its own hover's doing, not the large part's: Cranks and
         // Coffee's product row listens for the pointer (to show its arrows) and so does each card (to slide to its
