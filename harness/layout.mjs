@@ -194,10 +194,13 @@ const measure = () => {
       // largest one loaded on one side is then not the largest on the other (see compareLayout).
       if (glide.length) { const seen = new Set(); b.picsGlideAll = glide.filter((x) => !seen.has(x.join('x')) && seen.add(x.join('x'))).slice(0, 24); }
       // Filled boxes and buttons (shapes, color blocks, outlined buttons) draw too.
+      // (The copy's own names for the template's buttons begin "ps-": without them an outlined button drew nothing in the
+      // copy, so a heading that runs into one on both pages read as overlapping on the live page alone, 2027-01-01.)
+      const BTN = 'button,input,textarea,select,' + ['sqs', 'ps'].map((n) => `a.${n}-button-element--primary,a.${n}-block-button-element,.${n}-button-element`).join(',');
       for (const p of [el, ...el.querySelectorAll('*')].slice(0, 300)) {
         const cs = getComputedStyle(p); if (!shown(p)) continue;
         const filled = cs.backgroundColor && !/rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor);
-        const btn = p.matches('a.sqs-button-element--primary,a.sqs-block-button-element,button,.sqs-button-element,input,textarea,select');
+        const btn = p.matches(BTN);
         if (!filled && !btn) continue;
         const q = cut(p.getBoundingClientRect(), p); if (q && q.width >= 12 && q.height >= 12) paint.push(box(q));
       }

@@ -24,6 +24,12 @@ for (const v of ['', '-nudge']) {
   assert.ok(Math.abs(live.overlaps[pair] - (copy.overlaps[pair] || 0)) < 0.03, `${v || 'stacked'}: the same share on both (${live.overlaps[pair]} vs ${copy.overlaps[pair]})`);
   assert.deepEqual(compareLayout(live, copy)['parts-overlap-differently'], []);
 }
+// An outlined button a heading runs into, under the template's name on the live page and under ours in the copy: it
+// draws on both, so neither reads as the only one where the two overlap (2027-01-01).
+{ const at = (n) => `data:text/html,` + encodeURIComponent(`<!doctype html><section data-section-id="s1" style="position:relative;height:700px"><div id="block-h" class="${n}-block" style="position:absolute;left:100px;top:100px;width:400px"><h2 style="margin:0;font:bold 60px/60px sans-serif">Never Forget</h2></div><div id="block-b" class="${n}-block" style="position:absolute;left:120px;top:140px;width:240px"><a class="${n}-block-button-element" href="#" style="display:block;height:80px;padding-top:36px;box-sizing:border-box;border:2px solid #333">View</a></div></section>`);
+  const live = await probeLayout(b, at('sqs')), copy = await probeLayout(b, at('ps'), { isCopy: true });
+  assert.ok(Object.values(live.overlaps)[0] > 0.15, 'the heading runs into the button: ' + JSON.stringify(live.overlaps));
+  assert.deepEqual(copy.overlaps, live.overlaps); }
 await b.close(); srv.close();
 console.log('layout-stacked: ok');
 process.exit(0);
