@@ -1688,6 +1688,40 @@ it.e.style.setProperty('transform','translateX('+x.toFixed(1)+'px)','important')
 var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame(paint)},{passive:true});addEventListener('resize',size);addEventListener('load',size);size();
 })();</script>`;
 
+// A full-screen photo pinned behind its section (an older site-builder template's stacked index photos): while the
+// section is off the screen the site parks the photo a screen above, and where the section comes in it jumps under it
+// and goes with the page. Recorded every 211 px, the jump lay somewhere between two places, and the player slid the
+// photo across the whole screen from one to the other: for that stretch a photo of another section lay over the one in
+// view (a winery's home page on a phone, 2027-01-01). On a part the window holds, such a jump is now made at the far
+// end: the run that goes with the page is carried on through the gap, where it is off the screen as well. What lies
+// inside it jumps at the same place. And a part parked exactly one screen up is parked by its own height, so none of it
+// shows at the top of a taller phone. PRESERVE_OFF=pinnedJumps. -> places set.
+export function pinnedJumps($, vh) {
+  let n = 0;
+  const y = (p) => { const m = /^matrix\(1, 0, 0, 1, (-?[\d.]+), (-?[\d.]+)\)$/.exec(p[1]); return m ? [+m[1], +m[2]] : null; };
+  const read = (el) => { try { const P = JSON.parse($(el).attr('data-pv-scroll')); return Array.isArray(P) && P.length > 3 && P.every(y) ? P : null; } catch { return null; } };
+  const slope = (P, i) => (P[i] && P[i + 1] ? (y(P[i + 1])[1] - y(P[i])[1]) / ((P[i + 1][0] - P[i][0]) || 1) : null);
+  const same = (a, b) => a != null && b != null && Math.abs(a - b) < 0.03;
+  const settle = (P) => {
+    const out = [P[0]];
+    for (let i = 0; i < P.length - 1; i++) {
+      const k = slope(P, i), after = slope(P, i + 1), before = slope(P, i - 1), A = P[i], B = P[i + 1], at = (q, to, sl) => [+(to).toFixed(2), `matrix(1, 0, 0, 1, ${y(q)[0]}, ${+(y(q)[1] + sl * (to - q[0])).toFixed(2)})`, ...q.slice(2)];
+      const steep = (sl) => Math.abs(sl) > 0.05 && Math.abs(k) > 3 * Math.abs(sl) && Math.abs(y(B)[1] - y(A)[1]) > 300;
+      if (after != null && same(after, slope(P, i + 2)) && steep(after)) { out.push(at(B, A[0] + 0.01, after)); n++; }
+      else if (before != null && same(before, slope(P, i - 2)) && steep(before)) { out.push(at(A, B[0] - 0.01, before)); n++; }
+      out.push(B);
+    }
+    return out;
+  };
+  $('[data-pv-fixed][data-pv-scroll]').each((_, el) => {
+    const P = read(el); if (!P || !P.some((_, i) => Math.abs((slope(P, i) ?? 0) + 1) < 0.02 && Math.abs((slope(P, i + 1) ?? 0) + 1) < 0.02)) return;
+    const Q = settle(P); if (Q.length === P.length) return;
+    $(el).attr('data-pv-scroll', JSON.stringify(Q.map((p, i) => { const v = y(p); return v && v[0] === 0 && Math.abs(v[1] + vh) < 1 && ((Q[i + 1] && y(Q[i + 1])[1] === v[1]) || (Q[i - 1] && y(Q[i - 1])[1] === v[1])) ? [p[0], 'translate(0px, -100%)', ...p.slice(2)] : p; })));
+    $(el).find('[data-pv-scroll]').each((_, c) => { const C = read(c); if (C) $(c).attr('data-pv-scroll', JSON.stringify(settle(C))); });
+  });
+  return n;
+}
+
 // Effects tied to the scroll position (capture.mjs scrollLinked, data-pv-scroll: the element's transform, opacity and, where it has one, blur at
 // scroll positions measured from the top of its box, or of the box around a section that sticks). Ours sets the in-between look as the page scrolls: a 2D transform
 // is taken apart into move, turn, slant and size so a half turn passes through the angles between, as live, rather than
@@ -3812,6 +3846,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
       if ($('[data-pv-sfx]').length) { $('[data-pv-sfx]').removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w data-pv-scroll-h data-pv-scroll-hu'); $('body').append(SETTINGS_FX_SCRIPT); }
       { const n = revealOverStep($); if (n) (report.revealOverStep ||= {})[outName] = n; }
+      if (!ruleOff('pinnedJumps')) pinnedJumps($, PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.height);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('.sqs-block .newsletter-form').length) $('body').append(NEWSLETTER_FIT_SCRIPT);
       if ($('[data-pv-htrack]').length) $('body').append(HTRACK_SCRIPT);

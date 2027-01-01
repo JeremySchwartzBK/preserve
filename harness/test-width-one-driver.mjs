@@ -33,4 +33,14 @@ process.env.PRESERVE_OFF = 'fitOwnsPlace,roundOwnsName,roundFromFirst';
 assert.deepEqual(opens([2, 0, 1]), [1, 0]);
 assert.ok(fit(place).attr('data-pv-ws').includes('left'));
 assert.ok(round()[0].includes('.on'));
+// A pinned photo that jumps under its section between two recorded places (build.mjs pinnedJumps, 2027-01-01).
+{ const { pinnedJumps } = await import('./build.mjs'); const t = (v) => `matrix(1, 0, 0, 1, 0, ${v})`;
+  const box = [[-3000, t(-844), 1], [-1015, t(-844), 1], [-804, t(804), 1], [-593, t(593), 1], [-382, t(382), 1], [1095, t(-1095), 1], [1306, t(-1306), 1], [1517, t(-844), 1], [4044, t(-844), 1]];
+  const pic = [[-3000, t(876), 1], [-1015, t(876), 1], [-804, t(-643.2), 1], [-593, t(-474.4), 1], [-382, t(-305.6), 1], [1306, t(1044.8), 1], [4044, t(1044.8), 1]];
+  const html = (fixed) => `<div id="b" ${fixed ? 'data-pv-fixed' : ''} data-pv-scroll='${JSON.stringify(box)}'><img data-pv-scroll='${JSON.stringify(pic)}'></div>`;
+  const $ = cheerio.load(html(true)); pinnedJumps($, 844); const B = JSON.parse($('#b').attr('data-pv-scroll')), I = JSON.parse($('img').attr('data-pv-scroll'));
+  assert.deepEqual(B.slice(0, 4), [[-3000, 'translate(0px, -100%)', 1], [-1015, 'translate(0px, -100%)', 1], [-1014.99, t(1014.99), 1], [-804, t(804), 1]], 'the photo jumps at the far end, off the screen');
+  assert.deepEqual(B.slice(-3), [[1306, t(-1306), 1], [1517, 'translate(0px, -100%)', 1], [4044, 'translate(0px, -100%)', 1]], 'past the top it is parked by its own height');
+  assert.deepEqual(I[2], [-1014.99, t(-811.99), 1], 'the picture inside jumps with it'); assert.equal(I.length, pic.length + 1);
+  const $2 = cheerio.load(html(false)); assert.equal(pinnedJumps($2, 844), 0, 'a part the window does not hold is left alone'); }
 console.log('test-width-one-driver ok');
