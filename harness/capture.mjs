@@ -4374,6 +4374,7 @@ export function markSettingsScroll() {
 }
 
 export async function scrollLinked(page) {
+  if (otherPlatform() && !ruleOff('scrollCovered')) await page.evaluate(() => { window.__pvSlCover = 1; }).catch(() => {}); else await page.evaluate(() => { delete window.__pvSlCover; }).catch(() => {});
   if (ruleOff('trackRuleBox')) await page.evaluate(() => { window.__pvNoRuleBox = 1; }).catch(() => {});
   if (ruleOff('scrollWidthHeight')) await page.evaluate(() => { window.__pvNoScrollBoth = 1; }).catch(() => {});
   if (ruleOff('scrollClipShare')) await page.evaluate(() => { window.__pvNoClipShare = 1; }).catch(() => {});
@@ -4579,6 +4580,16 @@ export async function scrollLinked(page) {
     for (let x = e.parentElement; x && x !== document.body && R > L && B > T; x = x.parentElement) {
       const xs = getComputedStyle(x); if (xs.overflow === 'visible' && xs.clipPath === 'none') continue;
       const q = x.getBoundingClientRect(); L = Math.max(L, q.left); T = Math.max(T, q.top); R = Math.min(R, q.right); B = Math.min(B, q.bottom);
+    }
+    // And not fully behind something else: panels that hold still while the next one slides over them stand in the
+    // window to the end, covered, and the site's code leaves their pictures wherever they were. Two of Kerimé
+    // Ataker's three drifting photos were taken for one-time reveals there and stood still in the copy (Shopify
+    // working set, 2027-01-01). Other platforms. PRESERVE_OFF=scrollCovered
+    if (window.__pvSlCover && R > L && B > T) {
+      const solid = (x) => { if (x.contains(e) || e.contains(x)) return false; const c = getComputedStyle(x); if (!/^(IMG|VIDEO|CANVAS)$/.test(x.tagName) && !/url\(/.test(c.backgroundImage) && !/^rgb\(/.test(c.backgroundColor)) return false; for (let y = x, k = 0; y && k < 8; y = y.parentElement, k++) if (+getComputedStyle(y).opacity < 0.99) return false; return true; };
+      let hid = true;
+      for (const fy of [0.1, 0.5, 0.9]) for (const fx of [0.1, 0.5, 0.9]) { if (!hid) break; const l = document.elementsFromPoint(L + (R - L) * fx, T + (B - T) * fy), i = l.indexOf(e); if (i < 1 || !l.slice(0, i).some(solid)) hid = false; }
+      if (hid) R = L;
     }
     // Hidden outright at some places down the page and shown at others (a caption bar the site's code hides until
     // it has faded up): read as see-through there, and marked, so the stand-in hides and shows it at the same places.
