@@ -3759,8 +3759,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // waiting (Strong Sites' "Get a quote in 1 day." card, built late by the owner's code, waits for the visitor's first
       // scroll; gap row 124). That code is gone, so the copy shows the heading as it rests once revealed.
       $('.animation-segment-parent-hidden').removeClass('animation-segment-parent-hidden');
-      $('[data-pv-ws]').each((_, el) => { try { const T = JSON.parse($(el).attr('data-pv-ws')); let cut = 0; for (const k of Object.keys(T)) if (k.startsWith('--')) { delete T[k]; cut++; } if (cut) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); } } catch { $(el).removeAttr('data-pv-ws'); } });
-      if ($('[data-pv-ws]').length) $('body').append(WIDTH_SIZES_SCRIPT);
+      // (Custom properties wait under a name of their own: the stylesheet step takes the ones an animation it keeps
+      // as written reads, and drops the rest. Rule keyframeVars.)
+      $('[data-pv-ws]').each((_, el) => { try { const T = JSON.parse($(el).attr('data-pv-ws')); let cut = 0; const V = {}; for (const k of Object.keys(T)) if (k.startsWith('--')) { V[k] = T[k]; delete T[k]; cut++; } if (cut && !ruleOff('keyframeVars')) $(el).attr('data-pv-wsv', JSON.stringify({ '~': T['~'], ...V })); if (cut) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); } } catch { $(el).removeAttr('data-pv-ws'); } });
+      if ($('[data-pv-ws],[data-pv-wsv]').length) $('body').append(WIDTH_SIZES_SCRIPT);
       if ($('[data-pv-selfh]').length) $('body').append(SELF_HEIGHT_SCRIPT);
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);

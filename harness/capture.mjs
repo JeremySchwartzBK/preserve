@@ -7131,14 +7131,22 @@ export async function shadowStills(page, outDir, prof, info) {
 // (data-pv-ws: property -> [[width, value, step?], ...]); the copy reads the table at the visitor's width
 // (build.mjs WIDTH_SIZES_SCRIPT), in a straight line between two widths, or at once from one to the next where the
 // live page jumps (a grid going from two columns to three).
-// Custom properties are left out: our stylesheet step works their values into its rules at the capture width, so a
+// Custom properties are left out (but for kfVars, below): our stylesheet step works their values into its rules at the capture width, so a
 // table that moved them changed the page before that step and not after it (a stylesheet mismatch at 1920 wide).
 // Each table carries the capture width under "~": the copy only takes a value over while it still reads as saved, so
 // a part one of our own players moves (a carousel's slides) is the player's from its first move on.
 // Left out: what changes by itself with no resize (something playing), what does not come back when the window does
 // (a slideshow that moved on meanwhile), and what scripts of ours already keep right at any width (the header's
 // padding, text fitted to its line, masked pictures).
-const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns, autoFade]) => {
+const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns, autoFade, kfVars]) => {
+  // A length the site's script writes as a custom property for an animation to read: an add-on slides a timeline
+  // sideways as the page scrolls, by "--wm-timeline-max-translate: 8825.6px", worked out anew for each window. Keyframes
+  // that use var() are kept as written, so this one value is not worked into our rules, and the copy moved by the capture
+  // width's distance everywhere: the cards stood up to 160 px behind the live page's at 1024 (2027-01-01). Lengths in
+  // pixels are read on any part that plays a stylesheet's animation or holds one that does; the stylesheet step keeps
+  // the ones a kept animation reads (data-pv-wsv). PRESERVE_OFF=keyframeVars
+  const plays = new Set();
+  if (kfVars) for (const a of document.getAnimations()) { if (!a.animationName) continue; for (let x = a.effect && a.effect.target; x && !plays.has(x); x = x.parentElement) plays.add(x); }
   // (A part a self-playing slideshow of ours moves: where it stands is the slideshow's doing, a different slide at
   // each width we happen to visit, not the width's. See widthSizes, autoGalleryOwn.)
   const galMoves = (e) => { if (!autoGal || !e.hasAttribute('data-pv-gi')) return false; const g = e.closest('[data-pv-gal]'); return !!g && /"auto":[1-9]/.test(g.getAttribute('data-pv-gal') || ''); };
@@ -7214,6 +7222,7 @@ const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns, autoFade]) => {
     const o = {};
     const gm = e.style && e.style.length ? galMoves(e) : false, sm = e.style && e.style.length ? swMoves(e) : null;
     if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--') || (gm && (autoFade ? /^(transform|translate|left|margin-left|opacity|visibility|z-index)$/ : /^(transform|translate|left|margin-left)$/).test(p)) || (sm && sm.test(p))) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
+    if (e.style && plays.has(e)) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if (!/^--(?!pv-|sqs-first-section)/.test(p)) continue; const v = e.style.getPropertyValue(p).trim(); if (/^-?[\d.]+px$/.test(v)) o[p] = v; }
     // A text whose size the site writes on it as its own custom property, a new value at each width (Framer writes
     // "--framer-font-size: 92px" on a heading at 1440 and 80px at 1024): custom properties are left out above, so
     // the copy kept the capture width's size everywhere (Billow's headline at 1024, 11.6% of the first screen). Where
@@ -7538,7 +7547,7 @@ export async function widthSizes(page, prof) {
   // Nor is which slide of a fading one shows: Girlfriend's press quotes were written down half faded at 1320 and
   // another quote as shown at 1632, over the one whose turn it is (Shopify working set, 2026-12-29).
   // PRESERVE_OFF=autoGalleryFade
-  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn'), otherPlatform() && !ruleOff('widthTextVars'), otherPlatform() && !ruleOff('swiperTurnsNotWidths'), otherPlatform() && !ruleOff('autoGalleryFade')]);
+  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn'), otherPlatform() && !ruleOff('widthTextVars'), otherPlatform() && !ruleOff('swiperTurnsNotWidths'), otherPlatform() && !ruleOff('autoGalleryFade'), !ruleOff('keyframeVars')]);
   // A layout script can glide its parts to their new places (Masonry waits a tenth of a second after the window
   // changes, then moves each photo over 0.4 s): read at 450 ms they were still on the way, twice looked at was twice
   // different, and no place was kept, so Outpace's collage stood at the 1440 places in every window and ran off a
@@ -7590,7 +7599,7 @@ export async function widthSizes(page, prof) {
       const ws = [W, ...Object.keys(S).map(Number)].sort((a, b) => a - b), more = new Set();
       C0 = await bases();
       for (const id of new Set([...Object.keys(s0), ...Object.keys(C0)])) for (const p of new Set([...Object.keys(s0[id] || {}), ...Object.keys(C0[id] || {}), ...Object.values(S).flatMap((x) => Object.keys(x[id] || {}))])) {
-        if (at0(s0b, id, p) !== at0(s0, id, p)) continue;
+        if (p.startsWith('--') || at0(s0b, id, p) !== at0(s0, id, p)) continue;
         const rows = ws.map((w) => [w, at0(w === W ? s0 : S[w], id, p)]).filter((r) => r[1] != null);
         for (let i = 0; i < rows.length - 1; i++) if (rows[i + 1][0] - rows[i][0] > 24 && wsJump(rows, i)) more.add(Math.round((rows[i][0] + rows[i + 1][0]) / 2));
       }

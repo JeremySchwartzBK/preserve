@@ -1622,17 +1622,22 @@ async function layoutCss(base, stage, layout, report) {
     // own --animation-distance), which our classes don't carry: chelsey arce's project strip stood still, 2026-11-17.
     // They're kept as written, and each element playing one gets those custom properties with its own values.
     const varKf = Object.keys(kf).filter((n) => /var\(/.test(kf[n]));
+    const followVars = new Set();
     if (varKf.length) {
       const want = Object.fromEntries(varKf.map((n) => [n, [...new Set([...kf[n].matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]))]]));
-      const vals = await page.evaluate((want) => {
-        const out = {};
+      // (A value the site's script works out anew for each window width stays with the part it is written on, and follows
+      // the window there: data-pv-wsv, capture.mjs widthSizes. Rule keyframeVars.)
+      const [vals, follow] = await page.evaluate((want) => {
+        const out = {}, follow = new Set(), tab = new Map([...document.querySelectorAll('[data-pv-wsv]')].map((e) => { try { return [e, JSON.parse(e.getAttribute('data-pv-wsv'))]; } catch { return [e, {}]; } }));
+        const follows = (e, p, v) => { for (let x = e; x; x = x.parentElement) if (x.style && x.style.getPropertyValue(p)) return !!(tab.get(x) && tab.get(x)[p]) && x.style.getPropertyValue(p).trim() === v; return false; };
         for (const e of document.querySelectorAll('[data-pz]')) {
           const cs = getComputedStyle(e), d = {};
-          for (const n of cs.animationName.split(',').map((x) => x.trim())) for (const p of want[n] || []) { const v = cs.getPropertyValue(p).trim(); if (v) d[p] = v; }
+          for (const n of cs.animationName.split(',').map((x) => x.trim())) for (const p of want[n] || []) { const v = cs.getPropertyValue(p).trim(); if (v && follows(e, p, v)) follow.add(p); else if (v) d[p] = v; }
           if (Object.keys(d).length) out[e.getAttribute('data-pz')] = d;
         }
-        return out;
+        return [out, [...follow]];
       }, want);
+      follow.forEach((p) => followVars.add(p));
       for (const [i, d] of Object.entries(vals)) { unique.add(+i); css += `.u${i}{${Object.entries(d).map(([k, v]) => `${k}:${v}`).join(';')}}\n`; }
     }
     let kfCss = '', kn = 0;
@@ -1737,6 +1742,10 @@ async function layoutCss(base, stage, layout, report) {
     // The class names our scroll-following stand-in switches, renamed as on the elements themselves.
     $('[data-pv-tcyc]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-tcyc')); c.v = c.v.map(rename); c.seq = c.seq.map((s) => s.map(rename)); $(el).attr('data-pv-tcyc', JSON.stringify(c)); } catch {} });
     $('[data-pv-tp]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-tp')); c.v = (c.v || []).map(rename); c.s = c.s.map((s) => s.map(rename)); $(el).attr('data-pv-tp', JSON.stringify(c)); } catch {} });
+    // The custom properties a kept animation reads join the part's table of sizes by window width; the others go.
+    $('[data-pv-wsv]').each((_, el) => { const e = $(el); let V = {}, T = null; try { V = JSON.parse(e.attr('data-pv-wsv')); T = JSON.parse(e.attr('data-pv-ws') || 'null'); } catch {} e.removeAttr('data-pv-wsv');
+      const take = Object.keys(V).filter((p) => followVars.has(p)); if (!take.length) return;
+      T ||= { '~': V['~'] }; for (const p of take) T[p] = V[p]; e.attr('data-pv-ws', renameText(JSON.stringify(T))); report.keyframeVars = (report.keyframeVars || 0) + take.length; });
     // And the class names a part carries at some window widths only (build.mjs WIDTH_SIZES_SCRIPT, listed with a dot).
     $('[data-pv-ws]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-ws')), o = {}; let any = false; for (const k in c) { const r = k[0] === '.' ? '.' + rename(k.slice(1)) : k; if (r !== k) any = true; o[r] = c[k]; } if (any) $(el).attr('data-pv-ws', JSON.stringify(o)); } catch {} });
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); if (c.o) c.o = c.o.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
