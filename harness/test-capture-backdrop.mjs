@@ -49,11 +49,11 @@ const lift = {};
 for (const [hid, off] of [['opacity:0', ''], ['display:none', ''], ['opacity:0', 'scrollShowEdge']]) {
   if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
   const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  await p.setContent(`<!doctype html><style>body{margin:0;height:5000px}#up{position:fixed;right:30px;bottom:10px;width:44px;height:44px;border:0;background:#000;${hid};transition:bottom .3s}[data-on] #up{display:block;opacity:1;bottom:90px}</style><div id="w"><button id="up"></button></div>
+  await p.setContent(`<!doctype html><style>body{margin:0;height:1500px}#up{position:fixed;right:30px;bottom:10px;width:44px;height:44px;border:0;background:#000;${hid};transition:bottom .3s}[data-on] #up{display:block;opacity:1;bottom:90px}</style><div id="w"><button id="up"></button></div>
 <script>addEventListener('scroll',function(){document.getElementById('w').toggleAttribute('data-on',scrollY>100)})</script>`);
   await scrollShown(p); const saved = await p.evaluate(() => { document.querySelectorAll('script').forEach((e) => e.remove()); return '<!doctype html>' + document.documentElement.outerHTML; }); await p.close();
   const c = await browser.newPage({ viewport: { width: 1280, height: 700 } }); await c.setContent(saved + SCROLL_SHOW_SCRIPT);
-  await c.evaluate(() => scrollTo(0, 1500)); await c.waitForTimeout(700);
+  await c.evaluate(() => scrollTo(0, 700)); await c.waitForTimeout(700);
   lift[hid + off] = await c.evaluate(() => { const r = document.getElementById('up').getBoundingClientRect(); return [Math.round(innerHeight - r.bottom), Math.round(innerWidth - r.right)].join(); }); await c.close();
 }
 // Its press goes back to the top: noted also where the way up takes long, and where a clear layer lies over the button.
@@ -61,9 +61,9 @@ const ups = {};
 for (const [how, off] of [['slow', ''], ['covered', ''], ['slow', 'scrollShowWait'], ['dead', '']]) {
   if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
   const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  await p.setContent(`<!doctype html><style>body{margin:0;height:5000px}#up{position:fixed;right:30px;bottom:10px;width:44px;height:44px;opacity:0}</style><button id="up"></button>${how === 'covered' ? '<div style="position:fixed;inset:0;z-index:9"></div>' : ''}
+  await p.setContent(`<!doctype html><style>body{margin:0;height:5000px}#up{position:fixed;right:30px;bottom:10px;width:44px;height:44px;opacity:0}</style>${how === 'covered' ? '<div id="up"><button style="width:44px;height:44px"></button></div>' : '<button id="up"></button>'}${how === 'covered' ? '<div style="position:fixed;inset:0;z-index:9"></div>' : ''}
 <script>var u=document.getElementById('up');addEventListener('scroll',function(){u.style.opacity=scrollY>100?1:0});
-${how === 'dead' ? '' : `u.onclick=function(){var t=setInterval(function(){scrollTo(0,scrollY-${how === 'slow' ? 40 : 400});if(scrollY<1)clearInterval(t)},50)}`}</script>`);
+${how === 'dead' ? '' : `(u.firstElementChild||u).onclick=function(){var t=setInterval(function(){scrollTo(0,scrollY-${how === 'slow' ? 40 : 400});if(scrollY<1)clearInterval(t)},50)}`}</script>`);
   ups[how + off] = (await scrollShown(p))[0]?.top || 0; await p.close();
 }
 delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;

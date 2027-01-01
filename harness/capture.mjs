@@ -4221,12 +4221,12 @@ export async function scrollShown(page) {
     await page.mouse.click(box.x, box.y); await sleep(1500);
     let at = await page.evaluate(() => scrollY);
     // A long page is still on its way up after that (B2B Lifelikes' phone page), and another layer over the button takes the
-    // press (Guests on Earth's did nothing in the copy, 2027-01-01): wait while it moves, and press the button itself
-    // where nothing moved. Other platforms. PRESERVE_OFF=scrollShowWait
+    // press (Guests on Earth's and Letao's did nothing in the copy, 2027-01-01): wait while it moves, and press the button
+    // itself, or the one inside it, where nothing moved. Other platforms. PRESERVE_OFF=scrollShowWait
     if (at >= 40 && otherPlatform() && !ruleOff('scrollShowWait')) {
       const from = Math.round(h / 2), rise = async () => { for (let i = 0; i < 12 && at >= 40; i++) { await sleep(400); const y = await page.evaluate(() => scrollY); if (y >= at) break; at = y; } };
       if (at < from - 40) await rise();
-      else { await page.evaluate((k) => document.querySelector(`[data-preserve-ss="${k}"]`).click(), k).catch(() => {}); await sleep(600); at = await page.evaluate(() => scrollY); if (at < from - 40) await rise(); }
+      else { await page.evaluate((k) => { const e = document.querySelector(`[data-preserve-ss="${k}"]`); (e.querySelector('button, a[href^="#"], [role="button"]') || e).click(); }, k).catch(() => {}); await sleep(600); at = await page.evaluate(() => scrollY); if (at < from - 40) await rise(); }
     }
     if (at < 40) found[k].top = 1;
   }
