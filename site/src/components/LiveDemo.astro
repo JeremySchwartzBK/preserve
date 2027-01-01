@@ -56,6 +56,8 @@ const view = `https://view.preserve.studio/c/${id}/`;
       if (!seen.some((x) => x.isIntersecting)) return;
       io.disconnect(); fit();
       new ResizeObserver(() => frame && fit()).observe(box);
+      // The phone frame keeps its size as the window widens, so the box alone doesn't say when to go back to desktop.
+      addEventListener('resize', () => frame && fit());
     }, { rootMargin: '200px' });
     io.observe(box);
   });
