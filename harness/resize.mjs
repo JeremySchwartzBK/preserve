@@ -108,6 +108,15 @@ export async function stitchedShot(page, file) {
     // scrolled, and read as the copy differing from itself after a resize (We Are Sunnie, Nov 29 showcase re-run).
     // Other pinned layers stay: Squarespace's moving backgrounds are pinned to the window too.
     if (tiles.length === 1) await page.evaluate(() => document.querySelectorAll('body *').forEach((e) => { if (e.closest('header,#header,.header') && getComputedStyle(e).position === 'fixed' && getComputedStyle(e).visibility !== 'hidden') { e.setAttribute('data-pv-stitch-hid', ''); e.style.setProperty('visibility', 'hidden', 'important'); } })).catch(() => 0);
+    // So is a header that sticks (Almada's theme keeps its header in a sticky section named for it): hidden on the way
+    // down on one side and not yet on the other, it was drawn again at the top of every screen of the copy (2027-01-01).
+    // PRESERVE_OFF=stitchStuckHeader
+    if (tiles.length === 1 && otherPlatform() && !ruleOff('stitchStuckHeader')) await page.evaluate(() => document.querySelectorAll('body *').forEach((e) => {
+      if (getComputedStyle(e).position !== 'sticky' || e.hasAttribute('data-pv-stitch-hid')) return;
+      const r = e.getBoundingClientRect(); if (r.height < 10 || r.height > 250 || r.width < innerWidth / 2 || r.top > 250) return;
+      if (!/header/i.test(`${e.tagName} ${e.id} ${e.getAttribute('class') || ''}`) && !e.querySelector('header,#header,.header')) return;
+      for (const x of [e, ...e.querySelectorAll('*')]) { if (getComputedStyle(x).visibility === 'hidden') continue; x.setAttribute('data-pv-stitch-hid', ''); x.style.setProperty('visibility', 'hidden', 'important'); }
+    })).catch(() => 0);
   }
   await page.evaluate(() => { document.querySelectorAll('[data-pv-stitch-hid]').forEach((e) => { e.removeAttribute('data-pv-stitch-hid'); e.style.removeProperty('visibility'); }); scrollTo(0, 0); }).catch(() => 0);
   const first = await sharp(tiles[0].buf).metadata(), k = first.width / w;
@@ -141,6 +150,12 @@ export const SLIDE_HEIGHTS = () => Math.max(0, ...[...document.querySelectorAll(
   return Math.max(0, ...[...seen.values()].map((l) => Math.max(...l) - Math.min(...l)));
 } catch { return 0; } }));
 
+// Where the page's films stand, in the page's own measure; one set by the scroll place stays in the picture.
+export const FILM_RECTS = () => [...document.querySelectorAll('video:not([data-pv-sfilm])')].map((v) => {
+  let r = v.getBoundingClientRect(), x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
+  for (let p = v.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (!/hidden|clip/.test(s.overflowX + s.overflowY)) continue; const q = p.getBoundingClientRect(); x0 = Math.max(x0, q.left); y0 = Math.max(y0, q.top); x1 = Math.min(x1, q.right); y1 = Math.min(y1, q.bottom); }
+  return { x: x0 + scrollX, y: y0 + scrollY, w: x1 - x0, h: y1 - y0 };
+}).filter((m) => m.w > 20 && m.h > 20);
 export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {}, lap = () => {}, addTime = null } = {}) {
   fs.mkdirSync(outDir, { recursive: true });
   const browser = await launch();
@@ -266,6 +281,13 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           if (drawn.length) { timed.push(...drawn); r.drawnLeftOut = drawn.length; }
           // And parts the copy takes round on a timer as the site did (timed-parts.mjs): live is at another stop.
           { const round = await fresh.page.evaluate(TIMED_PART_RECTS).catch(() => []); if (round.length) { timed.push(...round); r.roundLeftOut = round.length; } }
+          // And the place of a film: films are hidden in both pictures (above), and what lies under one is the player's
+          // business, black on the live page and the film's still in the copy (Almada's second picture at 1024 wide, the
+          // largest part of an 11.7% that held a copy that matched, 2027-01-01). Its size still counts.
+          // PRESERVE_OFF=widthsFilms
+          if (otherPlatform() && !ruleOff('widthsFilms')) {
+            const films = await fresh.page.evaluate(FILM_RECTS).catch(() => []); if (films.length) { timed.push(...films); r.filmsLeftOut = films.length; }
+          }
           // So are widgets the live page couldn't show us because their host's bot check stopped our browser (Colorize's
           // sign-up form, Nov 29 showcase re-run): the live picture has the "verify your browser" box where the copy
           // keeps the real form. The block's place and size still count.
