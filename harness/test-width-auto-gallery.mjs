@@ -2,7 +2,8 @@
 // cards moves on every five seconds, each width the width pass visited found it somewhere else, that was written
 // down as "at 1024 the strip sits 2790 px along", and the copy opened there on other cards than the live page
 // (Shopify working set, 2026-12-23). The moving parts of a self-playing slideshow of ours are left out of the width
-// tables. Made-up page: a strip that stands elsewhere at every width but the first.
+// tables. Made-up page: a strip that stands elsewhere at every width but the first. (Somewhere else at each: one same
+// place at all of them is the answer to a resize, and left out by resizeNotWidth since 2026-12-30.)
 // Usage: node test-width-auto-gallery.mjs
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
@@ -11,7 +12,7 @@ const { widthSizes } = await import('./capture.mjs');
 
 const SITE = (auto) => `<!doctype html><body style="margin:0"><style>#row{overflow:hidden;width:100%}#strip{display:flex;width:4000px}.card{flex:0 0 200px;height:200px;background:#ccd;margin:4px}</style>
 <div id="row" data-pv-gal='{"id":1,"auto":${auto},"steps":[]}'><div id="strip" data-pv-gi="0" style="transform: translateX(0px);">${'<div class="card">Card</div>'.repeat(12)}</div></div><p>Words under the row</p>
-<script>var w0=innerWidth;addEventListener('resize',function(){document.getElementById('strip').style.transform='translateX('+(innerWidth===w0?0:-800)+'px)'});</script></body>`;
+<script>var w0=innerWidth;addEventListener('resize',function(){document.getElementById('strip').style.transform='translateX('+(innerWidth===w0?0:-Math.round(innerWidth/2))+'px)'});</script></body>`;
 const browser = await launch();
 try {
   const run = async (auto, off) => {
@@ -29,7 +30,7 @@ try {
   const fade = async (off) => {
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await pg.setContent(`<!doctype html><body style="margin:0"><div data-pv-gal='{"id":1,"auto":5000,"steps":[]}'><div id="s" data-pv-gi="0" style="opacity:1;height:200px">Quote</div></div><script>var w0=innerWidth;addEventListener('resize',function(){document.getElementById('s').style.opacity=innerWidth===w0?1:0})</script></body>`);
+    await pg.setContent(`<!doctype html><body style="margin:0"><div data-pv-gal='{"id":1,"auto":5000,"steps":[]}'><div id="s" data-pv-gi="0" style="opacity:1;height:200px">Quote</div></div><script>var w0=innerWidth;addEventListener('resize',function(){document.getElementById('s').style.opacity=innerWidth===w0?1:innerWidth<w0?0:.5})</script></body>`);
     await widthSizes(pg, 'desktop'); const t = await pg.evaluate(() => document.getElementById('s').getAttribute('data-pv-ws')); await pg.close(); return t || '';
   };
   assert.ok(!/opacity/.test(await fade()), 'which slide shows is not tabled by width');
@@ -54,7 +55,7 @@ e.ontransitionend=function(){e.style.transitionProperty='';e.style.transitionDur
   // A Swiper slideshow that plays by itself: which slide is shown is its turn's, a slide's width is the window's
   // (Bumbede, 2026-12-27).
   const SW = `<!doctype html><body style="margin:0"><div id="b" class="swiper-initialized"><div class="swiper-wrapper" style="transform:translate3d(0px,0px,0px)"><div id="s" style="height:200px;width:1440px;opacity:1">One</div></div></div>
-<script>var b=document.getElementById('b');b.swiper=SWIPER;var n=0;addEventListener('resize',function(){var e=document.getElementById('s');e.style.width=innerWidth+'px';e.style.opacity=innerWidth===1440?1:0})</script></body>`;
+<script>var b=document.getElementById('b');b.swiper=SWIPER;var n=0;addEventListener('resize',function(){var e=document.getElementById('s');e.style.width=innerWidth+'px';e.style.opacity=innerWidth===1440?1:innerWidth<1440?0:.5})</script></body>`;
   const OWN = '{params:{autoplay:{delay:5000}},autoplay:{running:true}}', THEME = '{params:{autoplay:{enabled:false}}};b.__pvSwSelf=6200;({})';
   const slide = async (off, sw = OWN) => {
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
