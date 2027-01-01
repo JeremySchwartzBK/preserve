@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS } from './interact.mjs';
-import { GOTO_SCRIPT, ACT_SCRIPT } from './build.mjs';
+import { GOTO_SCRIPT, ACT_SCRIPT, dirScript } from './build.mjs';
 import { scrollDirection } from './capture.mjs';
 
 const SITE = `<!doctype html><html><head><style>html{scroll-behavior:smooth}body{margin:0;font:16px sans-serif}
@@ -87,6 +87,16 @@ document.getElementById('x').addEventListener('click', function () { document.ge
     await v4.evaluate(() => scrollTo(0, 100)); await v4.click('#burger'); await sleep(1300);
     assert.deepEqual(await at(), [off ? 600 : 0, 'block'], `${off || 'opens and goes'}: ${JSON.stringify(r4.skipped)}`);
     await v4.click('#x'); await sleep(900); assert.deepEqual(await at(), [off ? 600 : 0, 'none'], 'shut, and the page stays');
+    // The same header slides away as the page goes down. It stays for the menu button's own move, and leaves for the visitor's.
+    if (!off) {
+      const v5 = await (await browser.newContext({ viewport: { width: 390, height: 700 } })).newPage();
+      const turn = { y: 50, hold: { on: [], off: [], top: '0px', z: 'auto' }, dn: { d: 100, k: [{ transform: 'none' }, { transform: 'translateY(-100%)' }] }, up: { d: 100, k: [{ transform: 'translateY(-100%)' }, { transform: 'none' }] } };
+      await v5.setContent(h4.replace('<header', `<header data-pv-dir='${JSON.stringify(turn)}'`).replace('</body>', dirScript() + '</body>')); await sleep(200);
+      const top = () => v5.evaluate(() => Math.round(document.querySelector('header').getBoundingClientRect().top));
+      await v5.click('#burger'); await sleep(1700); assert.equal(await top(), 0, 'the header stays with the menu it opened');
+      await v5.click('#x'); await v5.evaluate(() => scrollTo(0, 1200)); await sleep(700); assert.equal(await top(), -60, 'and leaves as the visitor goes on down');
+      await v5.context().close();
+    }
     await v4.context().close();
   }
   delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;

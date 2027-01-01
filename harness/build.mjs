@@ -2554,7 +2554,7 @@ if(!x&&!(cover(n)&&!n.querySelector('slot')))return;if(overMenu(h)){e.preventDef
 export const GOTO_SCRIPT = `<script id="preserve-goto">(function(){
 addEventListener('click',function(ev){var t=ev.target&&ev.target.closest&&ev.target.closest('[data-pv-goto]');if(!t)return;
 var c;try{c=JSON.parse(t.getAttribute('data-pv-goto'))}catch(e){return}
-if(c.a){var tb=t.getBoundingClientRect(),up=tb.top+tb.height/2-c.v;if(up>2)scrollTo({top:scrollY+up,behavior:'smooth'});return}
+if(c.a){var tb=t.getBoundingClientRect(),up=tb.top+tb.height/2-c.v;if(up>2){window.__pvOwnGo=Date.now()+1500;scrollTo({top:scrollY+up,behavior:'smooth'})}return}
 var y;if(c.top)y=0;else if(c.end)y=document.documentElement.scrollHeight;
 else{var g=document.querySelector('[data-pv-goto-at="'+c.t+'"]');if(!g)return;var r=g.getBoundingClientRect(),bar=0;
 if(c.bar)for(var e=document.elementFromPoint(innerWidth/2,2);e&&e!==document.body;e=e.parentElement)if(/fixed|sticky/.test(getComputedStyle(e).position)){var q=e.getBoundingClientRect();if(q.top<=2&&q.height<innerHeight*0.4)bar=Math.max(bar,q.bottom)}
@@ -2718,6 +2718,9 @@ export function dirRestLooks($) {
 // (lets, other platforms: a part that has faded away whole, and the holders it fills, let presses through to the page
 // under them until it is back, as the site's own script has it: Little Cup's unseen bar went on taking the taps along
 // the top of every screen, 2026-12-28. PRESERVE_OFF=dirGoneLets)
+// (__pvOwnGo: a menu button low on the first screen opens its menu and moves the page up to it, GOTO_SCRIPT's "a". That
+// move is the button's, not the visitor going down the page, and the header holding the open menu stays: Little Amps'
+// slid away with the menu's Close row, 2027-01-01)
 const DIR_SCRIPT = `<script id="preserve-dir">(function(){
 if(window.__pvStill)return;var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var L=[];[].forEach.call(document.querySelectorAll('[data-pv-dir]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-dir'))}catch(x){return}if(e.animate&&c&&c.dn&&c.up)L.push({e:e,c:c,s:0,a:null})});
@@ -2732,7 +2735,7 @@ if(on){s.setProperty('position','sticky','important');s.setProperty('top',h.top,
 var G=0;function lets(o,on){if(!G||!!o.g===!!on)return;var k=o.c.dn.k,z=k[k.length-1]||{};if(on&&(z.opacity==null||+z.opacity!==0))return;
 if(!on){o.g.forEach(function(p){if(p[1])p[0].style.setProperty('pointer-events',p[1],p[2]);else p[0].style.removeProperty('pointer-events')});o.g=null;return}
 o.g=[];for(var h=o.e,i=0,t=o.e.offsetHeight;h&&h!==document.body&&i<5;h=h.parentElement,i++){if(h!==o.e&&h.offsetHeight>t+4)break;o.g.push([h,h.style.getPropertyValue('pointer-events'),h.style.getPropertyPriority('pointer-events')]);h.style.setProperty('pointer-events','none','important')}}
-function upd(){var y=scrollY,d=y-y0;if(!d)return;y0=y;L.forEach(function(o){var f=o.c.hold&&o.c.hold.flip;
+function upd(){var y=scrollY,d=y-y0;if(!d)return;y0=y;if(d>0&&window.__pvOwnGo>Date.now())return;L.forEach(function(o){var f=o.c.hold&&o.c.hold.flip;
 if(d>0&&y>o.c.y&&!o.s){o.s=1;if(!f){hold(o,1);play(o,o.c.dn,1)}else if(o.h)play(o,o.c.dn,0,function(){hold(o,0)})}
 else if((d<0||y<=0)&&o.s){o.s=0;if(f&&y>0)hold(o,1);play(o,o.c.up,0)}
 lets(o,o.s);
