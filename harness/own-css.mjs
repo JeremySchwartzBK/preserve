@@ -144,7 +144,17 @@ function covers(a, b) {
   if (a === 'border-radius') return /^border-.+-radius$/.test(b);
   if (a === 'inset') return SIDES.test(b);
   if (LOGICAL[a] && !ruleOff('logicalCovers') && LOGICAL[a].some((x) => b === x || b.startsWith(x + '-'))) return true;
+  if (TWIN[a] === b && otherPlatform() && !ruleOff('logicalTwins')) return true;
   return (ALSO_SETS[a] || []).includes(b);
+}
+// One side under its two names: "padding-bottom" and "padding-block-end" set the same thing, and the one written last
+// holds. Puntaloca's slideshow has a padding-bottom that grows with the window, taken away again by "padding-block-end:
+// 0" at every width; our width rule wrote the grown one alone, and the page under the slideshow stood 80 px lower than
+// live at 1920 and 48 px at 1024 (Shopify, 2027-01-01). Other platforms. PRESERVE_OFF=logicalTwins
+const TWIN = {};
+for (const [f, l] of [['top', 'block-start'], ['bottom', 'block-end'], ['left', 'inline-start'], ['right', 'inline-end']]) {
+  for (const k of ['padding', 'margin']) { TWIN[`${k}-${f}`] = `${k}-${l}`; TWIN[`${k}-${l}`] = `${k}-${f}`; }
+  TWIN[f] = `inset-${l}`; TWIN[`inset-${l}`] = f;
 }
 // Shorthands whose longhands don't start with their name.
 // (The block and inline shorthands also set the sides: "padding-block" resets padding-top and padding-bottom. A hero
