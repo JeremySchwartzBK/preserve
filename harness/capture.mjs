@@ -275,8 +275,29 @@ export function noteSwipers({ timed = true } = {}) {
       if (m >= 1500 && like >= 3 && like >= rests.length * 0.6) el.__pvSwSelf = Math.round(m / 50) * 50;
     });
   };
+  // Which slideshows go together though nothing in their settings says so (a listener of the theme's turns the other one),
+  // and how what stands inside a slide comes in as the slide comes up, both read at every turn: Koiyu's hero is a
+  // slideshow of photos and one of words. In the copy a swipe on the words left the photo behind (Shopify held-back
+  // stores, 2027-01-01). Used by snapshotDom (rules swiperTogether and swiperInsides).
+  const near = (a, b) => { let k = 0; for (let x = a.parentElement; x && x !== document.body && k < 6; x = x.parentElement, k++) if (x.contains(b)) return !x.matches('main'); return false; };
+  const count = (w) => new Set(Array.from(w.slides || []).map((x, k) => (x.getAttribute && x.getAttribute('data-swiper-slide-index')) ?? k)).size;
+  const turns = (el, w) => {
+    if (el.__pvSwTurn === w || typeof w.on !== 'function') return; el.__pvSwTurn = w; const L = window.__pvSwTurns || (window.__pvSwTurns = []);
+    w.on('realIndexChange', () => { const t = performance.now(), i = w.realIndex; L.push({ el, i, t }); if (L.length > 200) L.splice(0, 100);
+      const at = document.timeline ? document.timeline.currentTime : t;
+      setTimeout(() => { const M = el.__pvSwWith || (el.__pvSwWith = new Map());
+        for (const o of document.querySelectorAll('.swiper-initialized, .swiper-container-initialized')) { if (o === el || !o.swiper || count(o.swiper) !== count(w) || !near(el, o)) continue;
+          const m = M.get(o) || [0, 0]; m[L.some((x) => x.el === o && x.i === i && Math.abs(x.t - t) <= 120) ? 0 : 1]++; M.set(o, m); } }, 200);
+      const look = () => { const sl = w.slides && w.slides[w.activeIndex]; if (!sl || w.realIndex !== i || !sl.getAnimations) return;
+        for (const a of sl.getAnimations({ subtree: true })) { const e = a.effect && a.effect.target; if (!e || e === sl || a.effect.pseudoElement || a.startTime == null) continue; const g = a.effect.getTiming(), d = +g.duration || 0; if (d < 80 || d > 6000) continue;
+          const k = a.effect.getKeyframes(), p = k.some((x) => x.transform) ? 't' : k.some((x) => x.opacity != null) ? 'o' : ''; if (!p) continue;
+          const ease = g.easing && g.easing !== 'linear' ? g.easing : (k[0] && k[0].easing) || 'ease';
+          (e.__pvSwIn || (e.__pvSwIn = {}))[p] = [Math.round(d), Math.max(0, Math.min(3000, Math.round(a.startTime + (+g.delay || 0) - at))), ease]; } };
+      setTimeout(look, 90); setTimeout(look, 350); });
+  };
   const note = () => { for (const el of document.querySelectorAll('.swiper, .swiper-container, .swiper-initialized, .swiper-container-initialized')) { const w = el.swiper; if (!w || !w.params) continue;
     if (timed) try { time(el, w); } catch {}
+    if (timed) try { turns(el, w); } catch {}
     try { const p = w.params, a = p.autoplay, nav = w.navigation || {};
       el.__pvSwiper = { params: { effect: p.effect, speed: p.speed == null || isNaN(+p.speed) ? p.speed : +p.speed, loop: p.loop, autoHeight: p.autoHeight, slidesPerView: p.slidesPerView, slidesPerGroup: p.slidesPerGroup, spaceBetween: p.spaceBetween, allowTouchMove: p.allowTouchMove, breakpoints: p.breakpoints ? JSON.parse(JSON.stringify(p.breakpoints)) : null, breakpointsBase: p.breakpointsBase, autoplay: a && typeof a === 'object' ? { enabled: a.enabled, delay: a.delay, reverseDirection: a.reverseDirection } : a }, originalParams: w.originalParams ? { slidesPerView: w.originalParams.slidesPerView, slidesPerGroup: w.originalParams.slidesPerGroup, spaceBetween: w.originalParams.spaceBetween } : null, navigation: { nextEl: nav.nextEl || nav.$nextEl, prevEl: nav.prevEl || nav.$prevEl }, controller: w.controller ? { control: w.controller.control, inverse: w.controller.inverse } : null }; } catch {} } };
   note(); if (!window.__pvSwiperNote) window.__pvSwiperNote = setInterval(note, 1000);
@@ -1007,11 +1028,38 @@ export function snapshotDom() {
   // that is taken along and has no timer of its own set up plays none. PRESERVE_OFF=swiperPairs
   if (window.__pvSwPairs) try {
     const all = [...document.querySelectorAll('[data-pv-swiper]')], cfgOf = (e) => { try { return JSON.parse(e.getAttribute('data-pv-swiper')); } catch { return null; } }, led = new Map();
-    for (const el of all) { const w = el.swiper || el.__pvSwiper, c = w && w.controller && w.controller.control, cfg = cfgOf(el); if (!c || !cfg) continue;
+    // (Or by a listener of the theme's own: seen to turn together, to the same slide, at least three times and as good as
+    // always. PRESERVE_OFF=swiperTogether)
+    const along = (el) => (window.__pvSwTogether && el.__pvSwWith ? [...el.__pvSwWith].filter(([o, [y, n]]) => y >= 3 && n <= y * 0.1 && o.isConnected).map(([o]) => ({ el: o })) : []);
+    for (const el of all) { const w = el.swiper || el.__pvSwiper, c0 = w && w.controller && w.controller.control, c1 = c0 ? [] : along(el), c = c0 || (c1.length ? c1 : null), cfg = cfgOf(el); if (!c || !cfg) continue;
       const ids = []; for (const x of Array.isArray(c) ? c : [c]) { const t = x && (x.el instanceof Element ? x.el : x.$el && x.$el[0]), o = t && t !== el && all.includes(t) && cfgOf(t); if (!o || o.id == null || o.flow || cfg.flow) continue; ids.push(o.id); if (!led.has(t)) led.set(t, []); led.get(t).push(el); }
-      if (ids.length) { cfg.ctl = ids; if (w.controller.inverse || (w.params.controller && w.params.controller.inverse)) cfg.inv = 1; el.setAttribute('data-pv-swiper', JSON.stringify(cfg)); } }
+      if (ids.length) { cfg.ctl = ids; if (c0 && (w.controller.inverse || (w.params.controller && w.params.controller.inverse))) cfg.inv = 1; el.setAttribute('data-pv-swiper', JSON.stringify(cfg)); } }
     for (const [t, by] of led) { const w = t.swiper || t.__pvSwiper, a = w.params.autoplay, cfg = cfgOf(t); if (!cfg.autoplay || (a && (a === true || a.enabled !== false))) continue;
       if (by.some((e) => { const c = cfgOf(e), v = (e.swiper || e.__pvSwiper).params.autoplay; return c.autoplay && ((v && (v === true || v.enabled !== false)) || c.id < cfg.id); })) { cfg.autoplay = 0; t.setAttribute('data-pv-swiper', JSON.stringify(cfg)); } }
+  } catch {}
+  // What stands inside a slide and comes in as its slide comes up: a theme's script holds the words of the slides that are
+  // not up at opacity 0, moved down, in their own style, and lets them in at each turn (its photos stand a little
+  // larger and shrink). Saved as they stood, two of the three slides in Koiyu's hero had no words and no button, and the
+  // turn of the first was taken for an entrance of the page (Shopify held-back stores, 2027-01-01). Where a part has one
+  // look in the slide that is up and another, the same one, in all the others, both are noted on it for the slider
+  // script (data-pv-swin: [when it starts, how long, how, out, in]). Other platforms. PRESERVE_OFF=swiperInsides
+  if (window.__pvSwInsides) try {
+    for (const el of document.querySelectorAll('[data-pv-swiper]')) {
+      const own = (x) => x.closest('[data-pv-swiper]') === el, sl = [...el.querySelectorAll('.swiper-slide')].filter((x) => own(x)), up = sl.find((x) => x.classList.contains('swiper-slide-active')); if (!up || sl.length < 2) continue;
+      const num = (x) => x.getAttribute('data-swiper-slide-index') ?? sl.indexOf(x), rest = sl.filter((x) => num(x) !== num(up)); if (!rest.length) continue;
+      const key = (e) => e.localName + '|' + [...e.classList].sort().join(' ') + '|' + (e.parentElement ? e.parentElement.localName : ''), st = (e) => [e.style.opacity, e.style.transform];
+      const parts = (x) => [...x.querySelectorAll('[style*="opacity"],[style*="transform"]')].filter((e) => own(e) && !e.hasAttribute('data-swiper-parallax')), by = new Map();
+      for (const x of [up, ...rest]) for (const e of parts(x)) { const k = key(e), b = by.get(k) || { in: new Set(), out: new Set(), els: [] }; (x === up ? b.in : b.out).add(st(e).join('~')); b.els.push(e); by.set(k, b); }
+      let n = 0; const d = (e, b) => e.__pvSwIn || (b.els.find((q) => q.__pvSwIn) || {}).__pvSwIn;
+      for (const b of by.values()) {
+        // (The slide that was up last may keep its look until its next turn.)
+        if (b.in.size !== 1) continue; b.out.delete([...b.in][0]); if (b.out.size !== 1) continue; const IN = [...b.in][0].split('~'), OUT = [...b.out][0].split('~'); if (IN.join() === OUT.join()) continue;
+        if (!((OUT[0] !== '' && +OUT[0] < 0.1 && (IN[0] === '' || +IN[0] > 0.9)) || (OUT[0] === IN[0] && OUT[1] && OUT[1] !== 'none'))) continue;
+        for (const e of b.els) { const t = d(e, b) || {}, q = t.t || t.o || [600, 0, 'ease'];
+          e.setAttribute('data-pv-swin', JSON.stringify([q[1], q[0], q[2], OUT, IN])); e.removeAttribute('data-pv-reveal'); n++; }
+      }
+      if (n && el.getAttribute('data-pv-swiper')) for (const x of sl) try { const v = JSON.parse(x.getAttribute('data-pv-reveal') || 'null'); if (v) x.removeAttribute('data-pv-reveal'); } catch {}
+    }
   } catch {}
   // Pictures cut to a shape (Fluid Engine image blocks with a shape mask: a circle, an arch): Squarespace's script sizes
   // the box to the shape's proportions inside its cell, at every width. Its height is saved in pixels for the capture
@@ -9191,7 +9239,7 @@ export async function capture(url, outDir, opts = {}) {
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     if (info.rowPlaces?.[prof]) info.rowPlaces[prof].kept = await markRowPlaces(page);
     if (otherPlatform() && !ruleOff('hoverMarksOff')) { const hm = await hoverMarksOff(page).catch(() => 0); if (hm) (info.hoverMarksOff ||= {})[prof] = hm; }
-    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('loadMarksAgain') ? `try { (${loadMarksAgain})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('frameLoadMarks') ? `try { (${frameLoadMarks})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('galleryOneMark') ? `try { (${galleryOneMark})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true, !ruleOff('openingsNotTimed')])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperGapText') ? ' window.__pvSwGapText = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''}${otherPlatform() && !ruleOff('swiperPairs') ? ' window.__pvSwPairs = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
+    fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('loadMarksAgain') ? `try { (${loadMarksAgain})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('frameLoadMarks') ? `try { (${frameLoadMarks})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('galleryOneMark') ? `try { (${galleryOneMark})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true, !ruleOff('openingsNotTimed')])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${otherPlatform() && !ruleOff('swiperTogether') ? ' window.__pvSwTogether = 1;' : ''}${otherPlatform() && !ruleOff('swiperInsides') ? ' window.__pvSwInsides = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperGapText') ? ' window.__pvSwGapText = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''}${otherPlatform() && !ruleOff('swiperPairs') ? ' window.__pvSwPairs = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);
     await sleep(300);

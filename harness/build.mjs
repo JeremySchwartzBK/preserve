@@ -608,12 +608,19 @@ function fitH(){if(!autoH||gone())return;var h=0,k=fade||stack||V?1:Math.max(1,M
 for(var i=0;i<k;i++){var c0=Math.floor(cur),e=sl[loop?(c0+i)%n:c0+i];if(!e)break;if(!V)e.style.height='';h=Math.max(h,e.offsetHeight)}
 if(h&&wr.style.height!==h+'px')wr.style.height=h+'px'}
 if(autoH){sw.addEventListener('load',function(){fitH()},true);if(window.ResizeObserver){var hro=new ResizeObserver(function(){fitH()});sl.forEach(function(e){hro.observe(e)})}}
+// What stands inside a slide and comes in as the slide comes up (capture.mjs, data-pv-swin): held out while another slide
+// is up, let in at the turn in the site's own time. A slide and its doubles go together. window.__pvNoSwIn: as saved.
+var IN=[];if(!window.__pvNoSwIn)sl.forEach(function(x,i){[].forEach.call(x.querySelectorAll('[data-pv-swin]'),function(e){if(e.closest('[data-pv-swiper]')!==sw)return;try{var c=JSON.parse(e.getAttribute('data-pv-swin'));IN.push({e:e,i:i,c:c,on:null,t:0})}catch(x){}})});
+function insides(ac,anim){var up=ri(ac),mv=anim&&!reduce&&!window.__pvStill;IN.forEach(function(p){var on=ri(p.i)===up,s=p.e.style,c=p.c;if(on===p.on)return;var first=p.on===null;p.on=on;clearTimeout(p.t);
+var put=function(v){s.opacity=v[0];s.transform=v[1]};if(!on){if(!mv||first){s.transition='none';put(c[3])}else p.t=setTimeout(function(){s.transition='none';put(c[3])},speed);return}
+if(!mv||first){s.transition='none';put(c[4]);return}
+s.transition='none';put(c[3]);p.e.getBoundingClientRect();var T=' '+c[1]+'ms '+c[2]+' '+c[0]+'ms';s.transition='opacity'+T+',transform'+T;put([c[4][0]===''?'1':c[4][0],c[4][1]||'none'])})}
 function draw(anim){if(gone())return;bpNow();var ac=Math.min(n-1,Math.ceil(cur-1e-6));var W=V?sw.clientHeight:cw();if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
 var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
 sl.forEach(function(e,i){if(!auto&&!fan)e.style[V?'height':'width']=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
 if(fade){e.style.transform='translate3d('+(-i*sw1)+'px,0px,0px)';e.style.opacity=i===cur?'1':'0';e.style.transitionDuration=d+'ms';e.style.pointerEvents=i===cur?'auto':'none'}
 if(stack){var L=look(i-cur),sh=e.querySelector('.swiper-slide-shadow');e.style.transitionDuration=d+'ms';e.style.transform='translate3d(calc('+L.p+'% + '+(fan?sl[0].offsetLeft-e.offsetLeft:-i*sw1)+'px)'+L.t;if(fan)e.style.setProperty('z-index',L.z,'important');else e.style.zIndex=L.z;if(seen&&fan)e.classList.toggle('swiper-slide-visible',Math.abs(i-cur)<=1);if(sh){sh.style.transitionDuration=d+'ms';sh.style.opacity=L.s}}
-setOn(e,i===ac,tS,'swiper-slide-active')});
+setOn(e,i===ac,tS,'swiper-slide-active')});if(IN.length)insides(ac,anim);
 var nx=sl[(ac+1)%n],pv=sl[(ac+n-1)%n];if(nx)nx.classList.add('swiper-slide-next');if(pv)pv.classList.add('swiper-slide-prev');
 if(!still){wr.style.transitionDuration=d+'ms';wr.style.transform=V?'translate3d(0px,'+(-off(sw1))+'px,0px)':'translate3d('+(-off(sw1))+'px,0px,0px)'}
 else if(!fan){wr.style.transform='translate3d(0px,0px,0px)'}
@@ -639,7 +646,7 @@ FA.forEach(function(a){a.currentTime=k*T.duration})}
 var PR=window.__pvSwPr||(window.__pvSwPr={});
 function pairs(how,at){if(!cfg.ctl||window.__pvNoSwPairs)return;var l=lastI(),f=l?(at==null?cur:at)/l:0;f=Math.max(0,Math.min(1,cfg.inv?1-f:f));cfg.ctl.forEach(function(id){if(PR[id])PR[id](f,how,speed)})}
 if(cfg.id!=null)PR[cfg.id]=function(f,how,ms){if(gone())return;var c=f*lastI();if(how==='drag'){if(still||V||auto)return;var k=cur,W=cw();cur=c;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off((W-gap*(spv-1))/spv))+'px,0px,0px)';cur=k;return}
-var s=speed;speed=ms;cur=Math.round(c);draw(how==='go');speed=s;ends()};
+var s=speed;speed=ms;cur=Math.round(c);draw(how==='go');speed=s;ends();if(how==='go')restart()};
 var snap=0;function go(i){if(gone())return;var last=lastI();cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);pairs('go');ends();
 if(lines.length||od){clearTimeout(lt);lt=setTimeout(fill,reduce?0:speed)}
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));quiet();draw(false);pairs('snap')},(reduce?0:speed)+30)}
