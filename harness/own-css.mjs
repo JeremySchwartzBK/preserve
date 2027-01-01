@@ -641,7 +641,7 @@ async function layoutCss(base, stage, layout, report) {
     // A level's rules stand over those of the menu it opens inside, whichever of their marks is the longer.
     const levelSel = (deep) => (E, ch) => `.u${E}`.repeat(3 * deep) + stateSel0(E, ch);
     let actLog = null, levLog = null;
-    function addState(name, d, changed, prefix = '', stateSel = stateSel0) {
+    function addState(name, d, changed, prefix = '', stateSel = stateSel0, tell = null) {
       let n = 0, orphan = 0;
       for (const i in d) {
         const t = T.get(+i); if (!t) continue;
@@ -651,6 +651,7 @@ async function layoutCss(base, stage, layout, report) {
           if (changed[a]) sel = stateSel(a, changed[a]) + (a === +i ? '' : ` .u${i}`), unique.add(a), mark = a;
           else { const s = t.sib[k].find((x) => changed[x]); if (s !== undefined) { mark = s; sel = stateSel(s, changed[s]) + ` ~ .u${a}` + (a === +i ? '' : ` .u${i}`); unique.add(s); unique.add(a); } }
         }
+        if (sel && tell) { const more = tell(+i, t, changed, mark); if (more) sel = `${more} ${sel}`; }
         // Otherwise the element whose attributes changed sits elsewhere: a following sibling or a cousin, which plain
         // selectors can't reach (Colorize, Nov 19: a slideshow's pagers toggle and the slides beside them fade).
         // Key the rule on their nearest common ancestor holding the changed element in its new state.
@@ -872,8 +873,27 @@ async function layoutCss(base, stage, layout, report) {
         for (const x of [...a.tokens].sort()) s += now.has(x) ? '.' + esc(x) : `:not(.${esc(x)})`;
         return s;
       };
+      // The nearest mark can read the same at two steps while the look comes from another further out: Homebred's product
+      // rows say "at_end" on the row after every move and "data-at-end" on the whole slideshow at the last slide only, so
+      // the "next" arrow was hidden from the first press on (Shopify, 2027-01-01). Where a part looks different at two
+      // steps whose nearest mark is the same, the next mark out that tells them apart is asked for too. Other platforms.
+      // PRESERVE_OFF=stepMarksBoth
+      const whole = otherPlatform() && !ruleOff('stepMarksBoth') ? [{ ch: {}, d: {} }, ...runs.filter((r) => typeof r.i === 'number')] : [];
+      const marksOut = (t) => t.up.flatMap((a, k) => (all[a] ? [{ m: a, k }] : (() => { const s = t.sib[k].find((x) => all[x]); return s === undefined ? [] : [{ m: s, k, by: a }]; })()));
+      const tell = !whole.length ? null : (i, t, ch, mark) => {
+        const out = marksOut(t), marks = out.slice(out.findIndex((o) => o.m === mark)); if (marks.length < 2 || marks[0].m !== mark) return null;
+        const look = (r) => JSON.stringify(r.d[i] || {}), says = (m, c) => galSel(m, c[m] || {}), here = JSON.stringify((whole.find((r) => r.ch === ch) || { d: {} }).d[i] || {});
+        let same = whole.filter((r) => says(marks[0].m, r.ch) === says(marks[0].m, ch));
+        if (!whole.some((r) => r.ch === ch) || same.every((r) => look(r) === here)) return null;
+        for (const o of marks.slice(1)) {
+          if (!same.filter((r) => says(o.m, r.ch) === says(o.m, ch)).every((r) => look(r) === here)) continue;
+          unique.add(o.m); if (o.by !== undefined) unique.add(o.by); report.stepMarksBoth = (report.stepMarksBoth || 0) + 1;
+          return galSel(o.m, ch[o.m] || {}) + (o.by === undefined ? '' : ` ~ .u${o.by}`);
+        }
+        return null;
+      };
       let rules = 0, orphans = 0;
-      for (const r of runs) { addState(`gallery-${gi}-${r.i}`, r.d, r.ch, '', galSel); rules += report.states[`gallery-${gi}-${r.i}`].rules; orphans += report.states[`gallery-${gi}-${r.i}`].orphans; delete report.states[`gallery-${gi}-${r.i}`]; }
+      for (const r of runs) { addState(`gallery-${gi}-${r.i}`, r.d, r.ch, '', galSel, tell); rules += report.states[`gallery-${gi}-${r.i}`].rules; orphans += report.states[`gallery-${gi}-${r.i}`].orphans; delete report.states[`gallery-${gi}-${r.i}`]; }
       report.states[`gallery-${gi}`] = { steps: runs.length, rules, orphans };
     }
 

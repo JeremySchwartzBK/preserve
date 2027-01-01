@@ -101,6 +101,23 @@ for (const off of [false, true]) {
   assert.deepEqual(await at(390), [743, 743], 'the width it was made at'); assert.deepEqual(await at(360), off ? [743, 743] : [747, 747], off ? 'the rule off: the other phone\'s header, as before' : 'a narrower phone with a lower header');
 }
 delete process.env.PRESERVE_OFF; await b2.close();
+// A row that says "at_end" after every move, in a slideshow that says it is at its end at the last slide only: the "next"
+// arrow goes at the last slide, not from the first press on (Homebred, 2027-01-01).
+const endStep = (k) => [['show', '', `data-at-end=${k === 2}`], ['strip', `transform: translateX(${-k * 300}px);`, `data-move=${k ? 'at_end' : 'at_start'}`], ...[0, 1, 2].map(() => ['card', '', ''])];
+const endPage = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}.show{overflow:hidden;width:300px}.strip{display:flex;width:900px}.card{width:300px;height:200px;background:#246}.show[data-at-end="true"] .arrow{opacity:.1}</style></head><body>
+<div class="show" data-at-end="false" data-pv-gal="${JSON.stringify({ id: 0, auto: 0, fin: 1, steps: [0, 1, 2].map(endStep) }).replace(/"/g, '&quot;')}" data-pv-gi="0"><div class="strip" data-move="at_start" style="transform: translateX(0px);" data-pv-gi="1">${[0, 1, 2].map((j) => `<div class="card" data-pv-gi="${j + 2}">card ${j}</div>`).join('')}</div><div class="nav"><button class="arrow" data-pv-gal-next="0">next</button></div></div><div style="height:1500px"></div>${GALLERY_SCRIPT}</body></html>`;
+const b3 = await launch();
+for (const off of [false, true]) {
+  if (off) process.env.PRESERVE_OFF = 'stepMarksBoth'; else delete process.env.PRESERVE_OFF;
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pvstepe-')); fs.mkdirSync(path.join(stage, 'a'));
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), endPage);
+  await ownCss(stage);
+  const p = await b3.newPage(); await p.goto('file://' + path.join(stage, 'desktop.html')); await p.waitForTimeout(300);
+  const look = () => p.evaluate(() => +getComputedStyle(document.querySelector('button')).opacity), seen = [await look()];
+  for (let i = 0; i < 2; i++) { await p.click('button'); await p.waitForTimeout(900); seen.push(await look()); }
+  await p.close(); assert.deepEqual(seen, off ? [1, 0.1, 0.1] : [1, 1, 0.1], `the arrow goes at the last slide${off ? ' (rule off: from the first press)' : ''}`);
+}
+delete process.env.PRESERVE_OFF; await b3.close();
 const { asStepVar } = await import('./own-css.mjs');
 assert.equal(asStepVar('translate(-33.33333333%)', [['g', '--pos', '-33.33333333333333%'], ['g', '--h', '467px']]), 'translate(var(--pos))');
 assert.equal(asStepVar('0px 467px', [['g', '--a', '467px'], ['g', '--b', '467px']]), '0px 467px', 'two variables hold it: left as it is');
