@@ -1571,6 +1571,11 @@ export function lastWords(text) {
 // An address of a saved file named in owner code, quotes included: group 1 is the quote (with its backslash when the
 // code sits inside a string of its own), group 2 the address. export-static.mjs swaps group 2 for the copy's file.
 export const ownerRef = (variant) => new RegExp(`(\\\\?['"\`])(/${variant}/x/[^'"\`\\s\\\\]+)\\1`, 'g');
+// The same code with each address swapped for its exported file (to: { address: file }). A picture, font, film or sound
+// that was not saved, because nothing on the page uses it (an icon named in an add-on's settings), becomes an empty file:
+// left as it was, the address of the site's host stayed in the copy and the copy was held for it (2027-01-01). A folder
+// or a script is left alone. PRESERVE_OFF=ownerRefGone
+export const swapOwnerRefs = (code, variant, to, blank = !ruleOff('ownerRefGone')) => code.replace(ownerRef(variant), (m, q, local) => (to[local] ? q + to[local] + q : blank && /\.(?:png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|mp4|webm|mov|mp3|m4a|wav)(?:\?|$)/i.test(local) ? `${q}data:,${q}` : m));
 // Rules for parts kept for other window widths (capture.mjs widthVariants): each shows only in its range of widths.
 export function wbandCss(bands) {
   return [...new Set(bands)].map((b) => {

@@ -1051,6 +1051,9 @@ show(-1)});
 // gradient over the still the first time the pointer moves in the section, drawn to match it (the same colours, a
 // radius of the setting's percent of the section's shorter side, a smooth fall-off, the position measured from the
 // bottom left as Squarespace does), then eases the glow to the pointer. Until then the still shows, as it looked.
+// It goes as the template's own does: 1.6% of the way left each frame at full speed (ours went 20%, twelve times as
+// fast), on mouse moves only (a swipe on a phone moved it in the copy alone), and back to where it rests two seconds
+// after the pointer leaves the section, which ours never did (2027-01-01). PRESERVE_OFF=glowPace
 const FOLLOW_SCRIPT = `<script id="preserve-follow">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 document.querySelectorAll('img[data-pv-follow]').forEach(function(im){
@@ -1061,13 +1064,14 @@ function mix(t){t=t*t*(3-2*t);return'rgba('+[0,1,2].map(function(k){return Math.
 var stops=[];for(var i=0;i<=8;i++)stops.push(mix(i/8)+' '+(i*12.5)+'%');stops=stops.join(',');
 var d=document.createElement('div');if(im.className)d.className=im.className;d.setAttribute('style',im.getAttribute('style')||'');d.setAttribute('aria-hidden','true');
 d.style.opacity='0';d.style.pointerEvents='none';im.parentNode.insertBefore(d,im.nextSibling);
-var host=im.closest('section')||im.parentNode,px=(c.x||0)/100,py=1-(c.y||0)/100,tx=px,ty=py,on=false,raf=0,k=reduce?1:Math.min(1,0.04+0.16*(c.s==null?100:c.s)/100);
+var host=im.closest('section')||im.parentNode,px=(c.x||0)/100,py=1-(c.y||0)/100,tx=px,ty=py,on=false,raf=0,at=0,bye=0,old=window.__pvGlowOld,k=reduce?1:old?Math.min(1,0.04+0.16*(c.s==null?100:c.s)/100):0.016*(c.s==null?100:c.s)/100;
 function paint(){var r=d.getBoundingClientRect(),R=Math.max(1,Math.min(r.width,r.height)*(c.r||30)/100);
 d.style.background='radial-gradient(circle '+R.toFixed(1)+'px at '+(px*r.width).toFixed(1)+'px '+(py*r.height).toFixed(1)+'px,'+stops+')'}
-function step(){raf=0;px+=(tx-px)*k;py+=(ty-py)*k;if(Math.abs(tx-px)<0.0005&&Math.abs(ty-py)<0.0005){px=tx;py=ty}paint();if(px!==tx||py!==ty)raf=requestAnimationFrame(step)}
-host.addEventListener('pointermove',function(e){var r=d.getBoundingClientRect();if(!r.width||!r.height)return;
+function step(t){raf=0;var q=old||reduce?k:1-Math.pow(1-k,Math.min(60,at?t-at:16)/16.667);at=t;px+=(tx-px)*q;py+=(ty-py)*q;if(Math.abs(tx-px)<0.0005&&Math.abs(ty-py)<0.0005){px=tx;py=ty}paint();if(px!==tx||py!==ty)raf=requestAnimationFrame(step);else at=0}
+host.addEventListener(old?'pointermove':'mousemove',function(e){clearTimeout(bye);var r=d.getBoundingClientRect();if(!r.width||!r.height)return;
 tx=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));ty=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
 if(!on){on=true;paint();d.style.opacity='1';im.style.visibility='hidden'}if(!raf)raf=requestAnimationFrame(step)});
+if(!old)host.addEventListener('mouseleave',function(){clearTimeout(bye);if(on)bye=setTimeout(function(){tx=(c.x||0)/100;ty=1-(c.y||0)/100;if(!raf)raf=requestAnimationFrame(step)},2000)});
 addEventListener('resize',function(){if(on)paint()})});
 })();</script>`;
 
@@ -3816,7 +3820,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // quotes are mounted only while in the window, and every slide's place in the row came up as such a mark.)
       $('[data-pv-iv]').each((_, el) => { try { const d = $(el).parent().closest('[data-pv-gal],[data-pv-swiper]').length ? {} : JSON.parse($(el).attr('data-pv-iv')); for (const k in d.a || {}) $(el).attr(k, d.a[k]); for (const c of d.c || []) $(el).addClass(c); for (const c of d.x || []) $(el).removeClass(c); for (const k of d.ax || []) $(el).removeAttr(k); } catch {} $(el).removeAttr('data-pv-iv'); });
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
-      if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
+      if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append((ruleOff('glowPace') ? '<script>window.__pvGlowOld=1</script>' : '') + FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
       if ($('#preserve-pf-data').length && $('[data-pv-pf]').length) $('body').append(POINTER_FIELD_SCRIPT);
       countedNumbers($);

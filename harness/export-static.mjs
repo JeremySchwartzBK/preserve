@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { intoView, PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles, withoutAddresses, otherPlatform } from './lib.mjs';
+import { intoView, PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, swapOwnerRefs, lateStyles, withoutAddresses, otherPlatform } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
@@ -160,7 +160,7 @@ async function ownerFiles(code) {
     }
     if (name) to[local] = pre + name;
   }
-  return code.replace(OWNER_REF, (m, q, local) => (to[local] ? q + to[local] + q : m));
+  return swapOwnerRefs(code, VARIANT, to);
 }
 
 // Pictures owner code names by putting a folder's address together with a file's (Strong Sites' picture sequence: the
