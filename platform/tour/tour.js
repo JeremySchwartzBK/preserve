@@ -367,9 +367,14 @@
   function fit() {
     if (editing) return;
     var k = scaleK();
-    var small = innerWidth / k < 300 || innerHeight / k < 420;
+    var small = innerWidth / k < 300 || innerHeight / k < 420, was = layer.classList.contains('pt-small');
+    if (small && !was) hiddenAs = openIdx >= 0 ? { stop: openIdx } : panel ? { tab: panel._tab || 'tour' } : null;
     layer.classList.toggle('pt-small', small); if (small) close();
+    // Back to a size that fits: the Tour comes back as it was, not closed (Jeremy, 2027-01-01: resizing a demo small
+    // and back made the Tour vanish).
+    else if (was && hiddenAs) { var h = hiddenAs; hiddenAs = null; if (h.stop != null && tour.spots[h.stop]) open(h.stop, false, true); else if (h.tab && openPanel) openPanel(h.tab); }
   }
+  var hiddenAs = null;
   addEventListener('resize', function () { fit(); schedule(); });
   addEventListener('message', function (e) { if (e.data && e.data.type === 'preserve-scale') setTimeout(function () { fit(); schedule(); }, 0); });
   if (window.ResizeObserver) new ResizeObserver(schedule).observe(document.body);
@@ -384,7 +389,9 @@
     if (openIdx >= 0 && card.classList.contains('pt-stop')) {
       var kd = scaleK(); card.classList.add('pt-dock');
       card.style.left = ''; card.style.top = ''; card.style.bottom = (DOCK_GAP * kd) + 'px';
-      card.style.transform = kd !== 1 ? 'scale(' + kd + ')' : '';
+      // In an embed the viewer's frame-scale style already grows the card back (scale: --preserve-k); growing it here
+      // too made it twice the size (found 2026-12-29). It grows from its bottom corner, so it stays on screen.
+      card.style.transform = ''; card.style.transformOrigin = kd !== 1 ? '0 100%' : '';
       return;
     }
     card.classList.remove('pt-dock'); card.style.bottom = '';
@@ -570,9 +577,10 @@
     wireSvg.appendChild(halo); wireSvg.appendChild(ln);
   }
 
-  var panel = null;
-  function closePanel() { if (panel) { panel.remove(); panel = null; } }
+  var panel = null, wasOpen = false; // wasOpen: the Tour was open on this page at some point
+  function closePanel() { if (panel) { wasOpen = true; panel.remove(); panel = null; } }
   function close() {
+    if (card) wasOpen = true;
     closePanel();
     if (card) { card.remove(); card = null; }
     if (openIdx >= 0 && dots[openIdx]) dots[openIdx].classList.remove('pt-on');
@@ -985,7 +993,9 @@
   var SHUT = 'preserve-tour-shut:' + base.site, tab = null;
   try { tab = window.sessionStorage; tab.getItem(SHUT); } catch (e) { tab = null; }
   function shutBefore() { return !!tab && tab.getItem(SHUT) === '1'; }
-  addEventListener('pagehide', function () { try { tab && tab.setItem(SHUT, panel || card ? '0' : '1'); } catch (e) {} });
+  // Only a Tour the visitor saw and closed counts as shut. One never opened here (a phone layout that doesn't start
+  // open, or an embed that swaps layouts as its window is resized) leaves the last answer as it was.
+  addEventListener('pagehide', function () { try { if (!tab) return; if (panel || card || hiddenAs) tab.setItem(SHUT, '0'); else if (wasOpen) tab.setItem(SHUT, '1'); } catch (e) {} });
   // The panel starts as the button (Jeremy, 2026-12-05: open felt too prominent) unless the owner switched it on for
   // this view: the full-page link (link), the Desktop embed (desktop) or the Phone embed (phone). A page in a frame is
   // an embed, and its layout says which one. On a phone it always starts closed: open, it covers much of the screen.
