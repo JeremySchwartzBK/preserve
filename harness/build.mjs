@@ -19,6 +19,7 @@ import { srcsetParts } from './shown-picture.mjs';
 import { LOTTIE_SCRIPT } from './lottie.mjs';
 import { TPARTS_SCRIPT } from './timed-parts.mjs';
 import { MORE_SCRIPT } from './load-more.mjs';
+import { TAB_SLIDE_SCRIPT } from './tab-slides.mjs';
 
 export const VARIANTS = { 'frozen-opt': {} };
 
@@ -3897,6 +3898,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         fixSharedAdds($);
         $('body').append((ruleOff('hoverTheirs') ? '<script>window.__pvNoHovTheirs=1</script>' : '') + ACT_SCRIPT);
         if (otherPlatform() && !ruleOff('faintTapPass')) $('body').append(FAINT_TAP_SCRIPT);
+        if ($('[data-pv-slide]').length && !ruleOff('tabSlides')) $('body').append(TAB_SLIDE_SCRIPT);
       }
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);

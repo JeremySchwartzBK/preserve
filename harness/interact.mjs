@@ -84,6 +84,7 @@ export const LISTEN_INIT = `(() => {
 
 import { slottedHelper, OVERLAY_SELECTORS, markPromos, keepOwnLayers, otherPlatform, parkPointer } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
+import { recordTabSlides } from './tab-slides.mjs';
 
 // In the page, right after a press: did the press send the page somewhere else? If so, where it came to rest is written
 // on the control (data-pv-goto) as a place the copy can find again at any window size: the top or the end of the page,
@@ -460,6 +461,8 @@ export async function recordInteractions(page, prof, opts = {}) {
     const out = await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop), cap]);
     if (restRule() && !ruleOff('numbersBack')) { const n = await within(numbersBack(page), 5000, 0); if (n) out.numbersBack = n; }
     if (restRule()) { if (prof !== 'mobile') await parkPointer(page); await sleep(700); const n = await within(backToRest(page), 5000, 0); if (n) out.atRest = n; }
+    // (Tabs whose panels stand side by side: see tab-slides.mjs. PRESERVE_OFF=tabSlides)
+    if (!ruleOff('tabSlides')) { const t = await within(recordTabSlides(page, prof), 40000, null); if (t?.strips) out.tabSlides = t; }
     if (ownShut) out.ownShut = ownShut;
     if (leftShut) out.dialogsShut = (out.dialogsShut || 0) + leftShut;
     if (lateRule()) { const n = await within(holdLateStyles(page), 5000, 0); if (n) out.lateStyles = n; }
