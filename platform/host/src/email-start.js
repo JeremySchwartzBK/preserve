@@ -15,6 +15,8 @@ import { logSend } from './email-track.js';
 export const APP = 'https://app.preserve.studio';
 export const FROM = 'Preserve <hello@mail.preserve.studio>';
 export const REPLY_TO = 'hello@preserve.studio';
+// Product emails are signed by the team; only one-to-one emails carry Jeremy's name (Jeremy, 2026-12-27).
+export const TEAM = 'The Preserve Team';
 export const LINK_DAYS = 14;   // the ready email's link signs in for this long; after that, the sign-in screen
 
 export const startOn = (env) => !!(env.TURNSTILE_SECRET && env.EMAIL_LINK_SECRET);
@@ -174,7 +176,7 @@ export function readyBatchEmail(rows, links, until) {
   if (ready.length === 1 && !failed.length && !making.length) {
     const m = readyEmail(ready[0], links[ready[0].copy_id]);
     if (!due && !pagesLater) return m;
-    return { subject: m.subject, ...emailPage({ preview: 'Take a look on desktop and phone, then accept it.', hi, button: 'Review your Preserve', link: links[ready[0].copy_id], signoff: ['Thanks,', 'Jeremy'],
+    return { subject: m.subject, ...emailPage({ preview: 'Take a look on desktop and phone, then accept it.', hi, button: 'Review your Preserve', link: links[ready[0].copy_id], signoff: ['Thanks,', TEAM],
       blocks: [`Your Preserve of ${siteName(ready[0])} is ready. Take a look at the desktop and phone versions, check anything we flagged, and answer any font questions. Nobody else can see it yet.`,
         'If something isn’t right, pin it and ask for a refinement. When you’re happy, press Accept Preserve and it goes Live.', pagesLater, due].filter(Boolean) }) };
   }
@@ -187,7 +189,7 @@ export function readyBatchEmail(rows, links, until) {
       : ['We couldn’t finish these Preserves:', failed.map((r) => ({ text: siteName(r), after: `: ${failReason(r)}` }))];
     if (later) blocks.push(later);
     return { subject, ...emailPage({ preview: ours ? 'The problem is on our side, and we’re on it.' : 'Here’s what happened.', hi, blocks,
-      button: ours ? null : one ? 'Submit it again' : 'See your Preserves', link: links[failed[0].copy_id], signoff: [ours ? 'Sorry for the wait,' : 'Thanks,', 'Jeremy'] }) };
+      button: ours ? null : one ? 'Submit it again' : 'See your Preserves', link: links[failed[0].copy_id], signoff: [ours ? 'Sorry for the wait,' : 'Thanks,', TEAM] }) };
   }
   const several = ready.length > 1;
   const subject = several ? `${ready.length} Preserves are ready to review` : `Your Preserve of ${siteName(ready[0])} is ready to review`;
@@ -200,7 +202,7 @@ export function readyBatchEmail(rows, links, until) {
   if (due) blocks.push(due);
   const names = ready.map(siteName);
   const preview = several ? `${names.slice(0, 2).join(', ')}${names.length > 2 ? ' and more' : ''}, on desktop and phone.` : 'Take a look on desktop and phone, then accept it.';
-  return { subject, ...emailPage({ preview, hi, blocks, button: several ? 'Review your Preserves' : 'Review your Preserve', link: links[ready[0].copy_id], signoff: ['Thanks,', 'Jeremy'] }) };
+  return { subject, ...emailPage({ preview, hi, blocks, button: several ? 'Review your Preserves' : 'Review your Preserve', link: links[ready[0].copy_id], signoff: ['Thanks,', TEAM] }) };
 }
 
 export async function sendReadyEmails(env, sql, f = fetch) {
@@ -273,7 +275,7 @@ export function refineEmail(row, link) {
   const hi = first && !first.includes('@') ? `Hi ${first},` : 'Hi,';
   if (row.kind === 'failed') {
     const subject = `Your refinement of ${site} didn’t finish`;
-    return { subject, ...emailPage({ preview: 'We’re investigating. No action needed.', hi, signoff: ['Sorry about this,', 'Jeremy'],
+    return { subject, ...emailPage({ preview: 'We’re investigating. No action needed.', hi, signoff: ['Sorry about this,', TEAM],
       blocks: [`This refinement of ${site} didn’t finish and we’re investigating. We’ll email you as soon as it’s sorted. You don’t need to do anything.`] }) };
   }
   const fixed = row.fixed || [], open = row.open || [];
@@ -284,7 +286,7 @@ export function refineEmail(row, link) {
     ? 'Take another look. If it’s right, press Accept Preserve. If something’s still off, mark it “Issue is not fixed” and press Request Manual Review, and our team will take it from there.'
     : 'Take another look. If it’s right, press Accept Preserve.');
   const preview = fixed.length || open.length ? `${fixed.length} appear fixed, ${open.length} still open. Take a look.` : 'Take a look on desktop and phone.';
-  return { subject: `Your refinement of ${site} is ready`, ...emailPage({ preview, hi, blocks, button: 'Review your Preserve', link, signoff: ['Thanks,', 'Jeremy'] }) };
+  return { subject: `Your refinement of ${site} is ready`, ...emailPage({ preview, hi, blocks, button: 'Review your Preserve', link, signoff: ['Thanks,', TEAM] }) };
 }
 
 // "Your new pages are ready" (schema-pages-later.sql), each time pages finish being made for a Preserve in review:
@@ -301,7 +303,7 @@ export function pagesEmail(row, link) {
       `Your Preserve is unchanged, and you won’t pay for ${dropped.length === 1 ? 'that page' : 'those pages'}. You can still review it and accept it.`];
     if (more) blocks.push(more);
     if (due) blocks.push(due);
-    return { subject: `We couldn’t add those pages to your Preserve of ${site}`, ...emailPage({ preview: 'Your Preserve is unchanged.', hi, blocks, button: 'Review your Preserve', link, signoff: ['Sorry about this,', 'Jeremy'] }) };
+    return { subject: `We couldn’t add those pages to your Preserve of ${site}`, ...emailPage({ preview: 'Your Preserve is unchanged.', hi, blocks, button: 'Review your Preserve', link, signoff: ['Sorry about this,', TEAM] }) };
   }
   const blocks = [`${made.length === 1 ? 'A new page is' : 'New pages are'} ready in your Preserve of ${site}:`, made];
   if (dropped.length) blocks.push(`We couldn’t preserve ${dropped.length === 1 ? 'this one, so it isn’t' : 'these, so they aren’t'} in your Preserve and you won’t pay for ${dropped.length === 1 ? 'it' : 'them'}:`, dropped);
@@ -309,7 +311,7 @@ export function pagesEmail(row, link) {
   if (more) blocks.push(more);
   if (due) blocks.push(due);
   const preview = `${made.slice(0, 3).join(', ')}${made.length > 3 ? ' and more' : ''}, on desktop and phone.`;
-  return { subject: `Your new ${made.length === 1 ? 'page' : 'pages'} of ${site} ${made.length === 1 ? 'is' : 'are'} ready`, ...emailPage({ preview, hi, blocks, button: 'Review your Preserve', link, signoff: ['Thanks,', 'Jeremy'] }) };
+  return { subject: `Your new ${made.length === 1 ? 'page' : 'pages'} of ${site} ${made.length === 1 ? 'is' : 'are'} ready`, ...emailPage({ preview, hi, blocks, button: 'Review your Preserve', link, signoff: ['Thanks,', TEAM] }) };
 }
 const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
 const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -353,6 +355,40 @@ export async function sendRefineEmails(env, sql, f = fetch) {
       await logSend(sql, { rid: (await r.json().catch(() => ({}))).id, kind: 'refine', to: row.email, copy: row.copy_id });
       console.log('refine email sent:', row.copy_id, row.round, row.kind);
     } catch (e) { console.error('refine email not sent:', row.copy_id, e.message); }
+  }
+  return rows.length;
+}
+
+// "We fixed what you raised" (schema-handback-email.sql), when our team hands a manual review back. Wording from the
+// Preserve emails doc, section 4; Jeremy approves changes there.
+export function handbackEmail(row, link) {
+  const site = siteName(row), first = String(row.person_name || '').trim().split(/\s+/)[0];
+  const hi = first && !first.includes('@') ? `Hi ${first},` : 'Hi,';
+  const notes = (Array.isArray(row.notes) ? row.notes : []).map((n) => `${String(n.issue).trim()}: ${String(n.change).trim()}`);
+  const blocks = [`Thanks for flagging the issues on your Preserve of ${site}. We’ve worked on each one, and it’s ready for you to review again:`, notes];
+  if (row.unfixed) blocks.push(String(row.unfixed).trim());
+  return { subject: `Your Preserve of ${site} is ready for another look`, ...emailPage({ preview: 'We fixed what you raised. Take a look.', hi, blocks,
+    button: 'Review your Preserve', link, after: ['If anything still doesn’t look right, mark it and let us know.'], signoff: ['Thanks,', TEAM] }) };
+}
+
+export async function sendHandbackEmails(env, sql, f = fetch) {
+  let rows;
+  try { rows = await sql`select * from handback_email_outbox()`; } catch { return 0; }   // not built yet
+  for (const row of rows) {
+    try {
+      const link = `${APP}/?ready=${await linkToken(env.EMAIL_LINK_SECRET, row.copy_id)}`;
+      const m = handbackEmail(row, link);
+      const r = await f('https://api.resend.com/emails', {
+        method: 'POST', signal: AbortSignal.timeout(10000),
+        // One email per hand-back even if this runs twice before it's marked sent.
+        headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': `handback-${row.handback_id}` },
+        body: JSON.stringify({ from: env.EMAIL_FROM || FROM, reply_to: REPLY_TO, to: [row.email], subject: m.subject, text: m.text, html: m.html }),
+      });
+      if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+      await sql`select mark_handback_emailed(${row.handback_id})`;
+      await logSend(sql, { rid: (await r.json().catch(() => ({}))).id, kind: 'handback', to: row.email, copy: row.copy_id });
+      console.log('handback email sent:', row.copy_id, (row.notes || []).length);
+    } catch (e) { console.error('handback email not sent:', row.copy_id, e.message); }
   }
   return rows.length;
 }

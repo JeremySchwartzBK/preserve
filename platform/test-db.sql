@@ -474,6 +474,28 @@ insert into copy_job (copy_id, attempt, url, state, version, finished_at) values
   ((select r->>'copy' from st1), 3, 'https://x.com/', 'failed', 3, now() - interval '1 minute');
 select t.is((select kind || ' ' || round from refine_email_outbox()), 'failed 2', 'refine email: a round that stopped');
 update email_settings set refine_emails_from = null;
+-- Handing a manual review back (schema-handback-email.sql): one call clears it and queues the email, which is off until
+-- turned on, goes once, and only for the latest hand-back.
+select t.fails($$select hand_back_manual_review((select r->>'copy' from st1), '[{"issue":"x","change":"y"}]')$$, 'not-with-our-team');
+update copy set manual_review_at = now() where id = (select r->>'copy' from st1);
+select t.fails($$select hand_back_manual_review((select r->>'copy' from st1), '[]')$$, 'notes-needed');
+select t.fails($$select hand_back_manual_review((select r->>'copy' from st1), '[{"issue":"x"}]')$$, 'each-note-needs-issue-and-change');
+select hand_back_manual_review((select r->>'copy' from st1), '[{"issue":"Menu","change":"It opens again"}]', 'The map is a still picture.');
+select t.is((select manual_review_at is null from copy where id = (select r->>'copy' from st1)), true, 'hand-back: clears the manual review');
+set role preserve_runner;
+select t.is((select count(*) from handback_email_outbox()), 0::bigint, 'hand-back email: off by default');
+reset role;
+update email_settings set handback_emails_from = now() - interval '1 hour';
+set role preserve_runner;
+select t.is((select email || ' ' || (notes->0->>'change') || ' ' || unfixed from handback_email_outbox()), 'new2@designer.co It opens again The map is a still picture.', 'hand-back email: queued');
+select mark_handback_emailed((select handback_id from handback_email_outbox()));
+select t.is((select count(*) from handback_email_outbox()), 0::bigint, 'hand-back email: sent once');
+select t.fails($$select hand_back_manual_review('x', '[]')$$, 'permission denied');
+reset role;
+set role authenticated;
+select t.fails($$select * from handback_email_outbox()$$, 'permission denied');
+reset role;
+update email_settings set handback_emails_from = null;
 -- Several Preserves made together (schema-ready-batch.sql): one email once none is still being made, or once the one
 -- being made has taken longer than the wait; failures named only once failure emails are on.
 insert into copy (id, studio_id, source_url, status) select 'batch001', studio_id, 'https://b1.com/', 'review' from copy where id = (select r->>'copy' from st1);
