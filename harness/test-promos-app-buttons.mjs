@@ -17,6 +17,7 @@ try {
     <button id="ownmenu" class="menu-toggle" style="position:fixed;top:12px;right:12px;width:44px;height:44px">Menu</button>
     <main><h1>New season</h1>${'<p>Four products and a story.</p>'.repeat(60)}
       <div class="shopify-app-block" id="shopify-block-x1"><section class="jdgm-widget"><div id="revtab" class="jdgm-revs-tab-btn" role="button" style="position:fixed;right:0;top:45%;width:48px;height:150px;cursor:pointer">Reviews</div></section></div>
+      <div class="shopify-app-block" id="shopify-block-x2"><div id="omega" class="group-position-container" style="position:fixed;right:70px;bottom:40px;width:50px;height:10px"><div role="button" aria-label="Social buttons" style="position:absolute;bottom:0;right:0;width:50px;height:50px"><svg width="30" height="30"></svg></div><div style="position:absolute;right:0;bottom:60px;width:320px;height:300px;visibility:hidden"><input placeholder="Write"></div></div></div>
     </main>
     <footer style="height:200px"><a id="totop" class="scroll_to_top" href="#" style="position:fixed;right:20px;bottom:90px;width:44px;height:44px"><svg width="20" height="20"></svg></a></footer>
     <div id="reamazejs-container"><span><div id="chat" class="whoop rmz-chat-bubble reamaze-widget" aria-label="Chat widget toggle" role="button" style="position:fixed;right:18px;bottom:20px;width:58px;height:58px;z-index:99999"><svg width="30" height="30"></svg></div></span></div>
@@ -39,9 +40,9 @@ try {
     await p.close(); return { got, all };
   };
   const a = await run(false);
-  assert.deepEqual(a.got, ['acc', 'bplaunch', 'chat', 'joybtn', 'revtab'], `the add-on buttons are left out, and only they; one still waiting to be shown counts by its script's name (BotPenguin's launcher on a Webflow site, 2026-12-25), the site's own hidden button does not (${a.got})`);
+  assert.deepEqual(a.got, ['acc', 'bplaunch', 'chat', 'joybtn', 'omega', 'revtab'], `the add-on buttons are left out, and only they; one still waiting to be shown counts by its script's name (BotPenguin's launcher on a Webflow site, 2026-12-25), the site's own hidden button does not (${a.got})`);
   const c = await run(false, true);
-  assert.deepEqual(c.got, ['acc', 'chat', 'joybtn', 'revtab'], `switch off: a hidden launcher is passed over as before (${c.got})`);
+  assert.deepEqual(c.got, ['acc', 'chat', 'joybtn', 'omega', 'revtab'], `switch off: a hidden launcher is passed over as before (${c.got})`);
   assert.deepEqual(a.all, a.got, `nothing of the site's own is marked: its menu button, back-to-top link, sound switch, and a link out to a chat service (${a.all})`);
   const b = await run(true);
   assert.deepEqual(b.all, [], 'with the rule off they stay as before');

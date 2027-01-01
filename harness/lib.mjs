@@ -225,6 +225,10 @@ export async function applyThrottle(page, profile) {
   return cdp;
 }
 
+// A bar of announcements by its name, but not one with a menu of links in it, nor a part inside such a one (below).
+// (A <nav> alone says little: Hikeep's yellow sale bar is one, with social icons beside its message.)
+const MENU_IN = ':has([data-navigation] a[href], [class*="navigation__link"] a[href], [class*="bar__links"] a[href])';
+const noMenu = (sel) => ((process.env.PRESERVE_OFF || '').split(',').includes('barWithMenu') ? sel : `${sel}:not(${MENU_IN}):not([id*="announcement"]${MENU_IN} *)`);
 // Elements Squarespace uses for marketing overlays (announcement bar, promo popup, cookie banner).
 export const OVERLAY_SELECTORS = [
   // The bar's drop zone, but not one that is the site's header: older templates (Squarespace 7.0, e.g. Marquee on Modern
@@ -306,10 +310,13 @@ export const OVERLAY_SELECTORS = [
   '#inkindmodal',
   // Prototype Shopify adapter (PRESERVE_PLATFORM=shopify): theme announcement bars and email-signup / chat apps.
   ...(process.env.PRESERVE_PLATFORM === 'shopify' ? [
-    '.shopify-section--announcement-bar', '.shopify-section-group-header-group[id*="announcement"]', 'announcement-bar', '.announcement-bar-section', '[id*="announcement-bar"]',
+    // (Not a bar that also holds the site's own ways about: Fiesta Factory's "announcement bar" is the thin row at the very
+    // top with The Fiesta Story, Outlet Stores and three more beside its message, and the copy lost all five; Shopify
+    // held-back stores, 2026-12-30. Such a bar is part of the header and stays whole. PRESERVE_OFF=barWithMenu)
+    ...['.shopify-section--announcement-bar', '.shopify-section-group-header-group[id*="announcement"]', 'announcement-bar', '.announcement-bar-section', '[id*="announcement-bar"]'].map(noMenu),
     // Any section named for announcements that is not one of the page template's own (the header group's or a fixed
     // one: Fjallraven Australia's #shopify-section-announcement, Spence's "...__announcement" in group-header).
-    '.shopify-section[id*="announcement"]:not([id^="shopify-section-template--"])',
+    noMenu('.shopify-section[id*="announcement"]:not([id^="shopify-section-template--"])'),
     // (Klaviyo's forms were named here whole, which also took away the sign-up form a store places in its page, most
     // often in the footer: Vino Disco's footer was saved with the heading "subscribe to our newsletter" and nothing
     // under it, and since the same list hides them in the live pictures no check saw it, Shopify round 5, 2026-12-26.
@@ -347,7 +354,13 @@ export async function addStyle(page, css) {
 // sel = OVERLAY_SELECTORS joined. -> how many properties it took off now.
 export function unlockPromoLock(sel) {
   const rootLocked = () => { const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body); return /hidden|clip/.test(h.overflowY) || (/hidden|clip/.test(b.overflowY) && h.overflowY === 'visible') || b.position === 'fixed' || h.position === 'fixed' || ((h.position === 'absolute' || b.position === 'absolute') && document.documentElement.scrollHeight <= innerHeight + 2 && document.body.scrollHeight > innerHeight * 1.5); };
+  // A class that carries a sign-up service's own name (Klaviyo's "klaviyo-prevent-body-scrolling") is its pop-up's lock
+  // whatever else is so: also with the pop-up set aside already, and when it lands in the same moment as a press of
+  // ours. Puntaloca's desktop copy was saved with it and could not be scrolled at all (Shopify held-back stores,
+  // 2026-12-30). window.__pvNoNamedLock (PRESERVE_OFF=promoLockNamed) switches it off.
+  const named = (c) => !window.__pvNoNamedLock && /(klaviyo|attentive|privy|justuno|omnisend|wisepops|optimonk|optinmonster|poptin|wheelio|postscript|mailchimp)/i.test(c);
   const promoOpen = () => {
+    if ([document.documentElement, document.body].some((e) => [...e.classList].some(named))) return true;
     let list = []; try { list = [...document.querySelectorAll(sel + ',[data-preserve-promo]')]; } catch { list = [...document.querySelectorAll('[data-preserve-promo]')]; }
     const need = innerWidth * innerHeight * 0.5;
     for (const e of list) for (const x of [e, ...e.querySelectorAll('iframe, div')].slice(0, 40)) {
@@ -364,7 +377,7 @@ export function unlockPromoLock(sel) {
   const own = (window.__pvPressLock ||= { cls: new Set(), style: false, at: -1e9 }).cls, st = window.__pvPressLock;
   const once = () => {
     if (!rootLocked() || !promoOpen()) return 0;
-    if (st.style) return 0;
+    if (st.style && ![document.documentElement, document.body].some((e) => [...e.classList].some(named))) return 0;
     const undo = [];
     for (const e of [document.documentElement, document.body]) for (const p of ['overflow', 'overflow-y', 'overflow-x', 'position', 'inset', 'top', 'right', 'bottom', 'left', 'height']) {
       const v = e.style.getPropertyValue(p), pr = e.style.getPropertyPriority(p);
@@ -398,7 +411,7 @@ export function unlockPromoLock(sel) {
     const mo = new MutationObserver((recs) => { if (busy || runs > 20) return;
       const pressed = performance.now() - st.at < 700;
       for (const r of recs) {
-        if (r.attributeName === 'class') { if (pressed) { const was = words(r.oldValue); for (const c of r.target.classList) if (!was.has(c)) own.add(c); } }
+        if (r.attributeName === 'class') { if (pressed) { const was = words(r.oldValue); for (const c of r.target.classList) if (!was.has(c) && !named(c)) own.add(c); } }
         else if (r.attributeName === 'style') st.style = pressed && /overflow|position/.test(r.target.getAttribute('style') || '');
       }
       busy = true; try { if (once()) runs++; } finally { mo.takeRecords(); busy = false; } });
@@ -848,7 +861,12 @@ export function markPromos() {
       // A sheet's layer may be set by the box that holds it rather than by itself (B1 Bank's chat form: "auto" on the
       // pinned box, the highest layer there is on its holder).
       const lift = (x) => { let z = 0; for (let a = x; a && a !== document.body; a = a.parentElement) z = Math.max(z, +getComputedStyle(a).zIndex || 0); return z; };
-      if ((!sealed.has(e) && !(+(inner.has(e) ? getComputedStyle(inner.get(e)) : s).zIndex >= 100) && !(sheet && lift(e) >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e) && !overDrop(e))))) continue;
+      // A theme's own sign-up window sits as low as it likes, there being nothing above it: 30 in the theme Cober
+      // Collective and Koiyu use, whose window opened five seconds in over every live picture taken at another width. One
+      // that takes every tap, asks for an e-mail address, can be closed and does not call itself a cart, a menu or an
+      // account is one at any height. Not on Squarespace. window.__pvNoLowLetter (2026-12-30)
+      const letter = !sqs && !window.__pvNoLowLetter && hits >= 7 && sheet && !!e.querySelector('input[type="email"],input[name*="email" i]') && !e.querySelector('input[type="password"]') && !/cart|menu|nav|search|account|login|filter/i.test(`${e.tagName} ${e.id} ${e.getAttribute('class') || ''}`);
+      if ((!letter && !sealed.has(e) && !(+(inner.has(e) ? getComputedStyle(inner.get(e)) : s).zIndex >= 100) && !(sheet && lift(e) >= 100)) || s.visibility === 'hidden' || (s.pointerEvents === 'none' && (sqs || (!e.shadowRoot && !sealed.has(e) && !overDrop(e))))) continue;
       const inside = e.querySelectorAll('*').length;
       // A window that tells the browser it is one (a dialog that takes the page over) may be up to half the page's
       // elements: the phone field of Mackage's sign-up window carries a list of every country, 1,263 elements of the
@@ -1102,12 +1120,19 @@ export function markPromos() {
       const unseen = s.visibility === 'hidden' || +s.opacity < 0.1; if (unseen && window.__pvNoAppBtnUnseen) continue;
       const addOn = e.closest('.shopify-app-block,[id^="shopify-block-"]');   // a hint that adds: the platform's own mark on an add-on's block
       if (e.hasAttribute('data-preserve-promo') || e.closest('[data-preserve-promo],[data-preserve-ui]') || (!addOn && (e.closest('header,#header,nav,main,footer') || inMenu(e)))) continue;
-      const r = e.getBoundingClientRect();
+      let r = e.getBoundingClientRect();
+      // A holder that takes no room of its own, its button laid out inside it: as large as what shows in it. And the
+      // field of a chat window still shut is none (Ivankyo's Messenger button, 2026-12-30). window.__pvNoAppBtnHolder
+      const showing = (x) => x.checkVisibility({ visibilityProperty: true, opacityProperty: true }), holder = addOn && !window.__pvNoAppBtnHolder;
+      if (holder && (r.width < 20 || r.height < 20)) {
+        const b = [...e.querySelectorAll('*')].slice(0, 400).filter((x) => showing(x)).map((x) => x.getBoundingClientRect()).filter((q) => q.width >= 20 && q.height >= 20);
+        if (b.length) { const l = Math.min(...b.map((q) => q.left)), t = Math.min(...b.map((q) => q.top)); r = new DOMRect(l, t, Math.max(...b.map((q) => q.right)) - l, Math.max(...b.map((q) => q.bottom)) - t); }
+      }
       if (r.width < 20 || r.height < 20 || r.width > 240 || r.height > 240 || r.width * r.height > innerWidth * innerHeight * 0.05) continue;
       if (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight) continue;
       if (!(r.left < 48 || innerWidth - r.right < 48 || innerHeight - r.bottom < 48) || r.top + r.height / 2 < innerHeight * 0.3) continue;
       if ([...(e.matches('a[href]') ? [e] : []), ...e.querySelectorAll('a[href]')].some((a) => !/^(#|javascript:|$)/i.test(a.getAttribute('href').trim()))) continue;
-      if (e.querySelector('input,textarea,select,video,nav,form') || holdsSiteWays(e)) continue;
+      if ([...e.querySelectorAll('input,textarea,select,video,nav,form')].some((x) => !holder || showing(x)) || holdsSiteWays(e)) continue;
       if (!(e.matches('button,[role="button"]') || e.querySelector('button,[role="button"],svg,img,a') || s.cursor === 'pointer')) continue;
       let top = e; while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
       const ts = getComputedStyle(top);
@@ -1172,12 +1197,18 @@ export function markPromos() {
   // PRESERVE_OFF=promoHides (window.__pvNoPromoHides)
   if (!SQS && !window.__pvNoPromoHides) {
     const HID = '[data-focus-on-hidden],[data-aria-hidden="true"]', hid = document.querySelectorAll(HID), shut = document.body.style.pointerEvents === 'none';
-    const layer = (hid.length || shut) && [...document.querySelectorAll('[data-preserve-promo]')].some((e) => !e.closest(HID) && /^(IFRAME|DIALOG)$|-/.test(e.tagName) || !e.closest(HID) && (e.shadowRoot || e.querySelector('iframe,[role="dialog"],[aria-modal="true"]') || e.matches('[role="dialog"],[aria-modal="true"]')));
+    // (And the browser's own word for it, "inert", on each part beside the window: Almada Label's cookie window left the
+    // header, the main part and the footer so, nothing on the phone page could be pressed while it was recorded, and
+    // nothing in the copy; held-back stores, 2026-12-30. Told by the page's main part, which is never so at rest.
+    // PRESERVE_OFF=promoInert, window.__pvNoPromoInert)
+    const main = document.querySelector('main,[role="main"]'), off = !window.__pvNoPromoInert && main && main.closest('[inert]') ? [...document.querySelectorAll('[inert]')].filter((e) => !e.parentElement.closest('[inert]') && !e.closest('[data-preserve-promo]') && e.checkVisibility()) : [];
+    const layer = (hid.length || shut || off.length) && [...document.querySelectorAll('[data-preserve-promo]')].some((e) => !e.closest(HID) && /^(IFRAME|DIALOG)$|-/.test(e.tagName) || !e.closest(HID) && (e.shadowRoot || e.querySelector('iframe,[role="dialog"],[aria-modal="true"]') || e.matches('[role="dialog"],[aria-modal="true"]')));
     const own = layer && [...document.querySelectorAll('dialog[open],[role="dialog"],[aria-modal="true"]')].some((e) => { if (e.closest('[data-preserve-promo]') || e.closest(HID) || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false; const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 40 && r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; });
     if (layer && !own) {
       // (What stood hidden before keeps that: only a part that is drawn beside or below the window is given back to readers.)
       for (const e of hid) { e.removeAttribute('data-focus-on-hidden'); e.removeAttribute('data-aria-hidden'); const r = e.getBoundingClientRect(); if (/^(STYLE|SCRIPT|LINK|TEMPLATE)$/.test(e.tagName) || (r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && e.checkVisibility({ visibilityProperty: true, opacityProperty: true }))) e.removeAttribute('aria-hidden'); }
       if (shut) document.body.style.removeProperty('pointer-events');
+      for (const e of off) { e.removeAttribute('inert'); const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth) e.removeAttribute('aria-hidden'); }
     }
   }
   if (window.__pvPromoIds) for (const e of document.querySelectorAll('[data-preserve-promo][id]')) if (e.id) window.__pvPromoIds.add(e.id);
@@ -1339,11 +1370,14 @@ export const BOT_WALL_MESSAGE = 'the site showed our browser a bot check instead
 // Webflow's own slider (.w-slider) has arrows that are boxes with a button's role, named by side (w-slider-arrow-right,
 // "next slide"): none of the names above fit, so its sliders were recorded as having no way to move (Volatus, Kintsugi
 // Health, Linker; Webflow round 1, 2026-12-10).
+// And a plain box that takes the keyboard and is named as the row's "next" part ("carousel--next"): Homebred's five product
+// rows have no other arrows, were recorded by dragging them, and their arrows did nothing in the copy (Shopify held-back
+// stores, 2026-12-30). Not a slide marked as the next one.
 // What is found this way is only ever a candidate: the capture and the check go by what happens when it is pressed.
 // Every platform but Squarespace for now (PRESERVE_PLATFORM), until a Squarespace site check shows the wider names change nothing there.
 const SHOP = otherPlatform();
-const SHOP_NEXT = ', button[class*="next" i]:not([class*="next-section" i]), [role="button"][class*="next" i], button[name="next"], button[class*="forward" i], button[aria-label*="forward" i], [role="button"][aria-label*="next" i], .w-slider-arrow-right';
-const SHOP_PREV = ', button[class*="prev" i], [role="button"][class*="prev" i], button[name="previous"], button[name="prev"], button[class*="--back" i], button[aria-label*="back" i], [role="button"][aria-label*="prev" i], .w-slider-arrow-left';
+const SHOP_NEXT = ', button[class*="next" i]:not([class*="next-section" i]), [role="button"][class*="next" i], button[name="next"], button[class*="forward" i], button[aria-label*="forward" i], [role="button"][aria-label*="next" i], .w-slider-arrow-right, :is(div, span)[tabindex][class*="--next" i]:not([class*="slide--next" i], [class*="item--next" i], [class*="block--next" i])';
+const SHOP_PREV = ', button[class*="prev" i], [role="button"][class*="prev" i], button[name="previous"], button[name="prev"], button[class*="--back" i], button[aria-label*="back" i], [role="button"][aria-label*="prev" i], .w-slider-arrow-left, :is(div, span)[tabindex][class*="--prev" i]:not([class*="slide--prev" i], [class*="item--prev" i], [class*="block--prev" i])';
 const SHOP_GAL = ', .splide, .glide, .keen-slider, .embla, .owl-carousel, :not(html, body)[class*="slideshow" i], :not(html, body)[class*="carousel" i], :not(html, body, input)[class*="slider" i]';
 export const GALLERY_SEL = '.sqs-gallery-container, .gallery-slideshow, .gallery-reel, .gallery-fullscreen-slideshow, .gallery-strips, .user-items-list-carousel, .user-items-list-banner-slideshow, .user-items-list-simple, .summary-carousel, .sqs-gallery-block-slideshow, .sqs-gallery-block-carousel, .swiper, .ps-gallery, :not(html, body)[class*="slideshow" i], :not(html, body)[class*="carousel" i]' + (SHOP ? ', .flickity-enabled, .slick-slider.slick-initialized, .splide, .glide, .keen-slider, :not(html, body, input)[class*="slider" i]' : '');
 export const NEXT_SEL = '.gallery-slideshow-control-btn[data-next], button[data-next], a[data-next], [role="button"][data-next], .user-items-list-carousel__arrow-button--right, .gallery-reel-control-btn[data-next], .sqs-gallery-controls .next, .ps-gallery-controls .next, .summary-carousel-pager-next, .swiper-button-next, button[aria-label*="next" i]' + (SHOP ? SHOP_NEXT : '');
@@ -1624,8 +1658,10 @@ export function slottedHelper() {
       return false;
     };
     if (own(sr) || !shown.length) return null;
+    // The element's own display is often set in there too (:host{display:inline-block}); a page rule still wins over it.
+    const host = getComputedStyle(el).display, self = /^(inline-block|inline-flex|flex|grid|inline-grid|block)$/.test(host) ? `<style>:host{display:${host}}</style>` : '';
     const P = ['display', 'flex-direction', 'align-items', 'justify-content', 'gap', 'padding', 'margin', 'border', 'border-radius', 'background-color', 'color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-transform', 'text-align', 'white-space', 'cursor'];
-    return shown.map((sl) => {
+    return self + shown.map((sl) => {
       const box = sl.parentElement, slot = `<slot${sl.name ? ` name="${sl.name.replace(/[&"<]/g, '')}"` : ''}></slot>`; if (!box) return slot;
       const cs = getComputedStyle(box), r = box.getBoundingClientRect();
       return `<div style="${P.map((k) => `${k}:${cs.getPropertyValue(k)}`).join(';').replace(/"/g, "'")};box-sizing:border-box;min-width:${+r.width.toFixed(2)}px;min-height:${+r.height.toFixed(2)}px">${slot}</div>`;

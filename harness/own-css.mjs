@@ -162,7 +162,14 @@ const ALSO_SETS = {
   'place-items': ['align-items', 'justify-items'], 'place-content': ['align-content', 'justify-content'], 'place-self': ['align-self', 'justify-self'],
   font: ['line-height'], columns: ['column-width', 'column-count'],
 };
-function diffDecls(a = [], z = []) {
+// "border-color" and "border-bottom" each set the colour of the bottom line, and neither holds the other whole, so covers
+// says nothing of them. Where the one written changed, the other, kept and written after it on the site, is written
+// again too: Almada's menu tabs say "border-color: currentcolor; border-bottom: 1px solid transparent", and as another
+// tab was tapped our rule put the first back alone, so the line under the tab left stayed (Shopify, 2027-01-01).
+// Other platforms. PRESERVE_OFF=bordersCross
+const ASPECT = /^border-(width|style|color)$/, SIDE = /^border-(top|right|bottom|left|block|inline)(-start|-end)?$/;
+const crosses = (a, b) => ((ASPECT.test(a) && SIDE.test(b)) || (SIDE.test(a) && ASPECT.test(b))) && otherPlatform() && !ruleOff('bordersCross');
+export function diffDecls(a = [], z = []) {
   a = a.filter((x) => !NO_LOOK.has(x[0])); z = z.filter((x) => !NO_LOOK.has(x[0]));
   const am = new Map(a.map((x) => [x[0], x])), zm = new Map(z.map((x) => [x[0], x]));
   const out = [], put = [];
@@ -183,7 +190,7 @@ function diffDecls(a = [], z = []) {
   }
   for (const [k, x] of zm) {
     const y = am.get(k), under = strong.size > 0 && [...strong].some((p) => covers(p, k));
-    if (!y || y[1] !== x[1] || y[2] !== x[2] || again.has(k) || under || put.some((p) => covers(p, k))) out.push([k, x[1], x[2] || !!(y && y[2]) || strong.has(k) || under]), put.push(k);
+    if (!y || y[1] !== x[1] || y[2] !== x[2] || again.has(k) || under || put.some((p) => covers(p, k) || crosses(p, k))) out.push([k, x[1], x[2] || !!(y && y[2]) || strong.has(k) || under]), put.push(k);
   }
   return out;
 }
@@ -517,6 +524,7 @@ async function layoutCss(base, stage, layout, report) {
       for (const [i, deep] of got) { const g = gone.find((x) => x.i === i); adopted.push({ ...g, sub: deep ? g.sub.map(([j, tag]) => ({ j, tag, cls: ($m(els[j]).attr('class') || '').split(/\s+/).filter(Boolean) })) : [] }); }
       if (adopted.length) report.adopted = adopted.length;
     }
+    await page.evaluate((on) => { window.__pvMeasuredKept = on; }, otherPlatform() && !ruleOff('measuredKept'));
     report.collected = await page.evaluate(() => window.__oc.collect());
     // The class names each stand-in carries at the moment its look is read, taken in the same step as the looks. The
     // saved element's names are not the stand-in's: the owner's code moves a name such as "on" from one piece to the
@@ -565,12 +573,22 @@ async function layoutCss(base, stage, layout, report) {
     // from 1,100 down; ours stayed 30 px. Webflow round 1, 2026-12-10). Those values are written per width, marked
     // important because nothing else outranks a style attribute.
     const inl0 = await page.evaluate(() => window.__oc.inlineVarDecls()), inlineWidth = [];
+    // An !important declaration a width no longer has gives way to the element's own style attribute where that sets the
+    // property, not to the browser's default: Fiesta Factory writes its colour grid three times, each style="display:grid"
+    // and hidden at the other widths by "display:none!important". Ours put the one for 1,024 back as a plain block, one
+    // colour under the other, 13,468 tall for 544 (Shopify set 3, 2026-12-30). PRESERVE_OFF=ownStyleBack
+    const toOwnStyle = async (d) => {
+      const want = []; for (const i in d) for (const x of d[i][''] || []) if (x[1] === 'revert' && x[2]) want.push([i, x[0]]);
+      if (!want.length || ruleOff('ownStyleBack')) return;
+      const own = await page.evaluate((want) => want.map(([i, k]) => { const e = document.querySelector(`[data-pz="${i}"][style]`), v = e && e.style.getPropertyValue(k); return v && !v.includes('var(') && !e.style.getPropertyPriority(k) ? v : null; }), want);
+      want.forEach(([i, k], n) => { if (own[n] !== null) d[i][''].find((x) => x[0] === k && x[1] === 'revert')[1] = own[n]; });
+    };
     for (const [a, z] of ranges) {
       if (W >= a && W <= z) continue;
       const w = Math.min(z, Math.max(a, Math.round((a + Math.min(z, a + 400)) / 2)));
       await page.setViewportSize({ width: w, height: H }); await sleep(250); await swipersBack();
       const now = await page.evaluate(() => window.__oc.capture());
-      const d = diffAll(rest, now);
+      const d = diffAll(rest, now); await toOwnStyle(d);
       if (Object.keys(d).length) widthRules.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, d });
       const inlW = await page.evaluate(() => window.__oc.inlineVarDecls()), di = {};
       for (const i in inl0) for (const k in inl0[i]) if (inlW[i]?.[k] !== undefined && inlW[i][k] !== inl0[i][k]) (di[i] ||= {})[k] = inlW[i][k];
@@ -585,11 +603,16 @@ async function layoutCss(base, stage, layout, report) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
     // Ancestors and preceding siblings, for placing state rules on the element whose attributes changed.
-    const tree = await page.evaluate(() => [...document.querySelectorAll('[data-pz]')].map((e) => {
-      const up = []; for (let x = e; x && x.nodeType === 1; x = x.parentElement) if (x.hasAttribute('data-pz')) up.push(+x.getAttribute('data-pz'));
-      const sib = up.map((a) => { const s = []; for (let x = document.querySelector(`[data-pz="${a}"]`).previousElementSibling; x; x = x.previousElementSibling) if (x.hasAttribute('data-pz')) s.push(+x.getAttribute('data-pz')); return s; });
-      return { i: +e.getAttribute('data-pz'), up, sib };
-    }));
+    // (Each part's list of siblings is made once and shared by all it holds: worked out anew for every part and each of
+    // its ancestors, a page of 11,000 parts took 42 s here on each layout. Milu Party Store, 2026-12-30.)
+    const tr = await page.evaluate(() => {
+      const first = new Map(), sib = {}, t = [], all = [...document.querySelectorAll('[data-pz]')];
+      for (const e of all) { const a = +e.getAttribute('data-pz'); if (!first.has(a)) first.set(a, e); }
+      for (const [a, e] of first) { const s = []; for (let x = e.previousElementSibling; x; x = x.previousElementSibling) if (x.hasAttribute('data-pz')) s.push(+x.getAttribute('data-pz')); sib[a] = s; }
+      for (const e of all) { const up = []; for (let x = e; x && x.nodeType === 1; x = x.parentElement) if (x.hasAttribute('data-pz')) up.push(+x.getAttribute('data-pz')); t.push([+e.getAttribute('data-pz'), up]); }
+      return { sib, t };
+    });
+    const tree = tr.t.map(([i, up]) => ({ i, up, sib: up.map((a) => tr.sib[a]) }));
     const T = new Map(tree.map((t) => [t.i, t]));
     const unique = new Set();
     const stateRules = [], dropActs = new Set(), actTall = {};
@@ -863,6 +886,13 @@ async function layoutCss(base, stage, layout, report) {
       if (otherPlatform() && !ruleOff('levelsOwnMark')) levLog = [];
       const levCh = {};
       const levelDecls = {}; // what each opened state sets, and its parts with no mark but one an inner level takes
+      // Words a state writes into a part that held none stay there as it goes (our player has nothing to put back), so
+      // the next state was compared with a part already filled: Almada's menu has one title line for five rows, hidden
+      // while it is empty, and only the first row's level showed it (Shopify, 2026-12-30). The words are put back after
+      // each. Other platforms. PRESERVE_OFF=actWordsBack
+      const wordsBack = otherPlatform() && !ruleOff('actWordsBack');
+      if (wordsBack) await page.evaluate(() => { const m = window.__pvWords0 = new Map(); let D = []; try { D = JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch {}
+        for (const d of D) for (const id in d.ch || {}) if (d.ch[id].w) { const e = document.querySelector(`[data-pv-at="${id}"]`); if (e && !e.childElementCount && !m.has(e)) m.set(e, e.textContent); } });
       for (let i = 0; i < nActs; i++) {
         // A level inside an opened menu (menu-levels.mjs) is drawn with what it opens inside open, and told from that.
         const over = await page.evaluate((i) => { const D = JSON.parse(document.getElementById('preserve-acts-data').textContent), l = []; for (let d = D[i]; d && d.k === 'n';) { const j = D.findIndex((x) => x.id === d.in); if (j < 0) break; l.unshift(j); d = D[j]; } return l; }, i);
@@ -947,7 +977,7 @@ async function layoutCss(base, stage, layout, report) {
         // numbers ("8.44px * 100 - 106px"): its first part is this window, so it is written as any window's. Other platforms. PRESERVE_OFF=actsWindowTall
         if (otherPlatform() && !ruleOff('actsWindowTall')) {
           const TALL = /^calc\(100dvh - \(?([\d.]+)px\)?\)$/, OWN = /^calc\(\(?(?:([\d.]+)px ?\* ?100|100 ?\* ?([\d.]+)px|([\d.]+)px)\)? - \(?([\d.]+)px\)?\)$/;
-          const lessThan = ([pk, pv]) => (pk !== 'height' ? null : TALL.test(pv) ? +TALL.exec(pv)[1] : ((m) => (m && Math.abs((m[1] ?? m[2] ? 100 * (m[1] ?? m[2]) : +m[3]) - H) <= 1 ? +m[4] : null))(OWN.exec(pv)));
+          const lessThan = ([pk, pv0], pv = String(pv0).replace(/var\(--[\w-]+, ([^()]+)\)/g, '$1')) => (pk !== 'height' ? null : TALL.test(pv) ? +TALL.exec(pv)[1] : ((m) => (m && Math.abs((m[1] ?? m[2] ? 100 * (m[1] ?? m[2]) : +m[3]) - H) <= 1 ? +m[4] : null))(OWN.exec(pv)));
           const cand = Object.keys(dd).flatMap((k) => (dd[k][''] || []).filter((x) => lessThan(x) !== null).map((x) => [k, lessThan(x), !TALL.test(x[1])]));
           const less = cand.length ? await page.evaluate(([i, cand]) => {
             const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} }, out = {};
@@ -1016,6 +1046,14 @@ async function layoutCss(base, stage, layout, report) {
             for (const at in ch[k]) if (at === 'class') { const c = ch[k][at].map(words); if (c[0].split(' ').sort().join(' ') !== c[1].split(' ').sort().join(' ')) less[at] = c; } else if (!loose[k].a.includes(at)) less[at] = ch[k][at];
             if (Object.keys(less).length) asked[k] = less; else (levelDecls[i] ||= { by: new Set(), dd: null }).by.add(+k);
           }
+          // Where it was the only mark of its part, and the menu has put a lasting one on another part (Burnside: the
+          // page's body says "modal-active" as long as the menu is open, the header's data-tab-index goes at the first
+          // press inside), the menu is told by those alone. Its dark back, search box and links went as a row opened
+          // (held-back stores, 2026-12-30). Other platforms. PRESERVE_OFF=levelMarksElsewhere
+          if (!over.length && otherPlatform() && !ruleOff('levelMarksElsewhere')) {
+            const only = Object.keys(asked).filter((k) => levelDecls[i]?.by.has(+k)), lasting = Object.keys(asked).some((k) => !only.includes(k) && T.get(+k));
+            if (only.length && lasting) { for (const k of only) delete asked[k]; report.levelMarksElsewhere = (report.levelMarksElsewhere || 0) + only.length; }
+          }
         }
         // Nor a mark a level puts back as it stands with the whole menu shut: asked for alone, the level's look came on
         // with the menu itself. Dorina's second list goes from current="true" to "false" as the third one opens, as it
@@ -1054,6 +1092,7 @@ async function layoutCss(base, stage, layout, report) {
         }
         await page.evaluate((i) => window.__pvAct(i, 0), i); await revert(ch);
         if (over.length) { for (const j of [...over].reverse()) await page.evaluate((j) => window.__pvAct(j, 0), j); await revert(overCh); }
+        if (wordsBack) await page.evaluate(() => { for (const [e, t] of window.__pvWords0) if (!e.childElementCount && e.textContent !== t) e.textContent = t; });
       }
       // A mark two states share does not tell them apart. Tenn Travel's one panel serves its search bar, menu and cart:
       // search and menu both hide the search box ("hidden"), the nearest changed part to the panel, so the search
@@ -1072,6 +1111,14 @@ async function layoutCss(base, stage, layout, report) {
             const a = t.up[k], tail = a === +e.i ? '' : ` .u${e.i}`;
             if (own(a)) { sel = stateSel0(a, mine[a]) + tail; unique.add(a); }
             else { const s = t.sib[k].find(own); if (s !== undefined) { sel = stateSel0(s, mine[s]) + ` ~ .u${a}` + tail; unique.add(s); unique.add(a); } }
+          }
+          // (Or one that stands anywhere else on the page: Almada's shade gets the same class from its menu and its cart, and a
+          // rule of the site's, "no shade while the menu is open", asks for the menu, which comes later in the page. Drawn for
+          // the cart, the shade lay over the open menu and took every press; Shopify, 2026-12-30. PRESERVE_OFF=actsMarkElsewhere)
+          if (!sel && !ruleOff('actsMarkElsewhere')) {
+            let best = null;
+            for (const x in mine) { const tx = T.get(+x); if (!tx || !own(x)) continue; const ups = new Set(tx.up), k = t.up.findIndex((a) => ups.has(a)); if (k >= 0 && (!best || k < best.k)) best = { k, x: +x }; }
+            if (best) { const a = t.up[best.k]; sel = `.u${a}:has(${stateSel0(best.x, mine[best.x])})${a === +e.i ? '' : ` .u${e.i}`}`; unique.add(a); unique.add(best.x); }
           }
           if (sel) { stateRules[e.at] = `${sel}${e.ps}{${e.text}}`; n++; }
         }
@@ -1749,6 +1796,7 @@ async function layoutCss(base, stage, layout, report) {
     $('*').contents().add($.root().contents()).filter((_, n) => n.type === 'comment').remove();
     if (Object.keys(actTall).length) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); for (const i in actTall) for (const id in actTall[i]) for (const n in actTall[i][id]) if (d[i]?.ch?.[id]?.s?.[n]) d[i].ch[id].s[n][1] = actTall[i][id][n]; $(el).text(JSON.stringify(d)); });
     if (dropActs.size) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); $(el).text(JSON.stringify(d.filter((_, i) => !dropActs.has(i)))); });
+    if (css.includes('var(--pvm-')) $('html').attr('data-pv-mw', String(PROFILES[layout].context.viewport.width));
     $('head').append(`<style id="pv-css">${css}</style>`);
     // (Set in the head, so the first picture of the page is already the one before the entrance.)
     if (spyOpen != null) $('head').append(`<script id="preserve-spy-open">if(!window.__pvStill&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&!location.hash)document.documentElement.setAttribute('data-pv-spys',window.__pvSpyOpen=${JSON.stringify(spyOpen).replace(/</g, '\\u003c')})</script>`);

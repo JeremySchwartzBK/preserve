@@ -31,6 +31,10 @@ try {
   const one = (h) => h.replace('class="close_modal"', 'class="closeMenu scheme-2"').replace('class="close_modal--icon"', 'class="drawn"');
   assert.deepEqual(await run(false, one), [false, true, true, false], 'a box named in one word closes it too');
   assert.deepEqual(await run(false, (h) => one(h).replace('<script type', '<script>window.__pvNoShutOneWord=1</script><script type')), [false, true, true, true], 'and does nothing with that rule off');
+  // Named by its label and a mark only (Homebred's phone menu, 2026-12-30).
+  const mark = (h) => h.replace('class="close_modal"', 'aria-label="close" data-off-canvas--close=""').replace('class="close_modal--icon"', 'class="drawn"');
+  assert.deepEqual(await run(false, mark), [false, true, true, false], 'a box that only its label names closes it too');
+  assert.deepEqual(await run(false, (h) => mark(h).replace('<script type', '<script>window.__pvNoShutMark=1</script><script type')), [false, true, true, true], 'and does nothing with that rule off');
   console.log('ok: a plain box the site named as a window\'s close control closes it in the copy');
 } finally { await browser.close(); }
 process.exit(0);

@@ -98,6 +98,12 @@ try {
     const r = await probeHeaderMenus(p); await p.close(); return r; };
   const both = await menus([1, 2]), one = await menus([1]);
   assert.ok(both['menu 1'] >= 2 && both['menu 2'] >= 2 && both.about === 0, 'two menus open, a plain link does not: ' + JSON.stringify(both));
+  // A window that comes by itself while an item is pointed at, and stays, is no menu of that item's (Fiesta Factory).
+  const popup = async () => { const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.setContent(`<style>body{margin:0;height:3000px}header{display:flex;gap:40px;height:70px;align-items:center;padding:0 40px}.sub{display:none;position:absolute;left:0;top:70px;width:600px;height:300px;background:#cde}#m2:hover .sub{display:block}.pop{position:fixed;right:0;top:100px;width:700px;height:500px;background:#fed}</style><header><a href="/log">Log in</a><div id="m2"><a href="/2">Menu 2</a><div class="sub">Things</div></div><a href="/about">About</a></header><main>Page</main><script>document.querySelector('a').addEventListener('mouseenter',()=>setTimeout(()=>{const d=document.createElement('div');d.className='pop dropdown-like';d.textContent='Join';document.body.append(d)},300))</script>`);
+    const r = await probeHeaderMenus(p); await p.close(); return r; };
+  const pop = await popup(); assert.ok(pop['log in'] === 0 && pop.about === 0 && pop['menu 2'] >= 2, 'the window is no menu, the menu still is: ' + JSON.stringify(pop));
+  process.env.PRESERVE_OFF = 'menusLeave'; const pop0 = await popup(); delete process.env.PRESERVE_OFF; assert.ok(pop0['log in'] >= 2, 'rule off: ' + JSON.stringify(pop0));
   const said = (l, c) => compareBehavior({ ...live, menus: l }, { ...good, menus: c }, 'desktop')['dropdown-broken'];
   assert.ok(/menu 2/.test(said(both, one)[0]?.detail) && !/menu 1/.test(said(both, one)[0].detail), 'the one shut in the copy is named');
   assert.deepEqual([said(both, both), said(one, both), said(both, {}), said(null, one)], [[], [], [], []], 'alike, live shut, no such item, not looked at: nothing said');

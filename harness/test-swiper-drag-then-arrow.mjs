@@ -26,6 +26,16 @@ try {
   for (let k = 0; k < 4; k++) await page.evaluate(() => document.querySelector('.swiper-button-next').click());
   await page.waitForTimeout(200);
   assert.equal(await x(), -1620); assert.equal(await dis('swiper-button-next'), 'true', 'and next says so at the end');
+  // A drag that begins on a button of a card, and one longer than a card: it goes along, and passes as many cards as it
+  // was long (Koiyu's best sellers, 2026-12-30). Switched off: no drag, and one card.
+  for (const [off, dx, want] of [['', -430, -405], ['', -650, -810], ['__pvNoFarDrag', -650, -405], ['__pvNoButtonDrag', -650, 0]]) {
+    const p4 = await browser.newPage({ viewport: { width: 1000, height: 600 } });
+    if (off) await p4.addInitScript((k) => { window[k] = true; }, off);
+    await p4.goto('about:blank'); await p4.setContent(PAGE.replace(/<a href="\/p1">card 1<\/a>/, '<button type="button" style="width:300px;height:180px">Add to cart</button>'));
+    await p4.mouse.move(700, 120); await p4.mouse.down(); for (let k = 1; k <= 10; k++) { await p4.mouse.move(700 + dx * k / 10, 120); await p4.waitForTimeout(45); } await p4.mouse.up(); await p4.waitForTimeout(250);
+    assert.equal(await p4.evaluate(() => Math.round(new DOMMatrix(getComputedStyle(document.querySelector('.swiper-wrapper')).transform).m41)), want, `a drag of ${dx} from a button ${off}`);
+    await p4.close();
+  }
   // A Swiper its site told to leave touch alone (allowTouchMove false: the "Next" theme's phone rows scroll in a box
   // of the browser's own around them) is left alone in the copy too: no drag of ours, sideways panning not taken
   // from the page. Woonhero's phone rows followed a finger live and stood still in the copy (2026-12-10).

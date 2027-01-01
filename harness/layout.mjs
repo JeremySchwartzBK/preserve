@@ -57,6 +57,8 @@ const measure = () => {
     const txt = (el.innerText || '').trim().replace(/\s+/g, ' ');
     let th = 0; for (const ch of txt.toLowerCase().replace(/[^a-z]+/g, '')) th = (th * 31 + ch.charCodeAt(0)) | 0;
     const b = { box: box(r), leaf, label: txt.slice(0, 60), th };
+    // How much taller one turn of a slideshow in it makes it than another, by the copy's own record of the turns.
+    for (const g of [el, ...el.querySelectorAll('[data-pv-gal]')]) { const t = g.getAttribute('data-pv-gal'); if (!t || !/"auto":[1-9]/.test(t)) continue; try { const H = {}; for (const st of JSON.parse(t).steps || []) st.forEach((q, i) => { const m = /(?:^|;)\s*height:\s*([\d.]+)px/.exec(q[1] || ''); if (m) (H[i] ||= []).push(+m[1]); }); for (const l of Object.values(H)) b.turnH = Math.max(b.turnH || 0, Math.round(Math.max(...l) - Math.min(...l))); } catch {} }
     // Owner code blocks run their own scripts (text that types itself, tabs, reveals): their lines aren't steady.
     if (leaf && el.matches('.sqs-block-code,.ps-block-code,.sqs-block-embed,.ps-block-embed')) b.code = true;
     if (!leaf && el.matches('header,footer')) b.edge = true;
@@ -484,7 +486,11 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     const sameText = lb.th === cb.th && !reworded.has(lb.leaf ? lb.sec : k);
     const name = lb.label ? `“${lb.label.slice(0, 40)}”` : k.replace(/#\d+$/, '');
     const big = lb.leaf ? Math.min(lb.box.w, lb.box.h, cb.box.w, cb.box.h) >= L.minBlock : !lb.edge && !k.startsWith('el:');
-    if (big && sameText && (off(lb.box.w, cb.box.w, L.size, L.sizePx) || off(lb.box.h, cb.box.h, L.size, L.sizePx)))
+    // (A self-playing slideshow whose box takes each slide's own height is as tall as the slide each page was on when it was
+    // measured: Dos Foxes' phone hero, 517 on its first slide and 378 on its third, on both pages; Shopify held-back
+    // stores, 2026-12-30. A difference its own turns make says nothing. Other platforms. PRESERVE_OFF=sizeByTurn)
+    const byTurn = cb.turnH && otherPlatform() && !ruleOff('sizeByTurn') && Math.abs(lb.box.h - cb.box.h) <= cb.turnH + L.sizePx;
+    if (big && sameText && (off(lb.box.w, cb.box.w, L.size, L.sizePx) || (!byTurn && off(lb.box.h, cb.box.h, L.size, L.sizePx))))
       out['part-size-differs'].push({ at: at(k, lb), leaf: lb.leaf, detail: `${where}${name} is ${cb.box.w}×${cb.box.h} px in the Preserve, ${lb.box.w}×${lb.box.h} on the live page` });
     if (!lb.leaf) continue;
     const ls = lb.sec && secs(live, lb.sec), cs = lb.sec && secs(copy, lb.sec);

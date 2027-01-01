@@ -23,6 +23,13 @@ assert.ok(Object.values(copy.blocks || copy[Object.keys(copy)[0]].blocks).length
 assert.deepEqual(compareLayout(live, copy)['picture-size-differs'], [], 'a widget still is not a picture');
 const big = await probeLayout(b, `${u}/big`);
 assert.equal(compareLayout(big, copy)['picture-size-differs'].length, 1, 'a real picture at a different size still is');
+// A slideshow that takes each slide's own height, measured on two different slides (Dos Foxes' phone hero, 2026-12-30), is
+// not a part of another size; one more than its turns can make is.
+const show = (h, gal) => 'data:text/html,' + encodeURIComponent(`<!doctype html><title>Home</title><style>body{margin:0}</style><section id="shopify-section-hero" class="shopify-section"><div ${gal ? `data-pv-gal='${JSON.stringify({ id: 0, auto: 5000, steps: [517, 378].map((x) => [['v', `height: ${x}px;`, '', 0]]) })}'` : ''} style="height:${h}px;background:#234;color:#fff"><h2>Two Worlds</h2></div></section><p style="height:900px">More</p>`);
+const [l1, c1, c2] = [await probeLayout(b, show(378)), await probeLayout(b, show(517, 1), { isCopy: true }), await probeLayout(b, show(700, 1), { isCopy: true })];
+assert.deepEqual(compareLayout(l1, c1)['part-size-differs'], [], 'another slide is up');
+assert.ok(compareLayout(l1, c2)['part-size-differs'].length, 'no slide is that tall');
+process.env.PRESERVE_OFF = 'sizeByTurn'; assert.ok(compareLayout(l1, c1)['part-size-differs'].length, 'rule off'); delete process.env.PRESERVE_OFF;
 await b.close(); srv.close();
 console.log('layout-still-not-picture: ok');
 process.exit(0);
