@@ -34,8 +34,9 @@ try {
 <body><header><a class="nav" href="/gravity" role="button">Gravity</a></header><div class="gap"></div>
 <script>var n=document.querySelector('.nav'),d=null,t=0;n.addEventListener('mouseenter',function(){clearTimeout(t);if(d)return;d=document.createElement('div');d.className='drawer';d['__reactFiber$x']={};d.innerHTML='<a href="/a">Explore</a> <a href="/b">Design</a> <a href="/c">Range</a>';document.querySelector('header').appendChild(d)});
 n.addEventListener('mouseleave',function(){t=setTimeout(function(){if(d){d.remove();d=null}},5200)});</script></body></html>`;
+  // (Off together with hoverHeader, which has saved this menu as well since 2027-01-01.)
   const late = async (off) => {
-    process.env.PRESERVE_PLATFORM = 'any'; if (off) process.env.PRESERVE_OFF = 'leaveLate';
+    process.env.PRESERVE_PLATFORM = 'any'; if (off) process.env.PRESERVE_OFF = 'leaveLate,hoverHeader';
     const c2 = await browser.newContext({ viewport: { width: 1280, height: 800 } }); await c2.route('https://late.test/**', (r) => r.fulfill({ contentType: 'text/html', body: LATE })); await c2.addInitScript(LISTEN_INIT);
     // (The pointer is off the menu's word before the page loads, as in a capture: an older Chromium, 141, has it at the
     // top left corner by itself, and the menu was open before the recorder looked.)
