@@ -869,6 +869,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) { e.style.visibility = e.dataset.pvHid === '-' ? '' : e.dataset.pvHid; delete e.dataset.pvHid; } });
     };
     const entrances = {}; let ahead = new Map();
+    const heldBack = new Map();
     const only = Array.isArray(screens) ? new Set(screens) : null;
     for (let i = 0; i < MOTION_SCREENS && i * vh < h; i++) {
       // A confirming look goes over only the screens it was asked about, each with the two before it so that a part's
@@ -892,6 +893,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       if (i) first(await looks());
       await sleep(i < 3 ? 2380 : 1380);
       const B = await looks();
+      if (isCopy && otherPlatform() && !ruleOff('waitedThenCame')) for (const [k, key, o, t, tr] of await page.evaluate(([rows, cols]) => [...document.querySelectorAll('[data-pv-reveal]')].filter((e) => e.__pvLk).map((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e), x = r.left + r.width / 2, y = r.top + r.height / 2; return y < 0 || y > innerHeight || !r.width || (+c.opacity > 0.05 && c.transform === 'none') ? null : [e.__pvLk, `in:${Math.floor((y + scrollY) / Math.round(innerHeight / rows))}:${Math.min(cols - 1, Math.max(0, Math.floor(x / (innerWidth / cols))))}`, +c.opacity, c.transform !== 'none', c.transform]; }).filter(Boolean), [MOTION_ROWS, MOTION_COLS]).catch(() => [])) heldBack.set(k, [key, o, t, tr]);
       await watch();
       // What changed between the two, and not again since (that would be something moving by itself).
       const C = await looks(0.3); ahead = C;
@@ -1003,6 +1005,13 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
     }
     out.__entrances = entrances;
+    // A part the copy still held back where the check stopped, just short of the spot that sets it off, is above the window
+    // at the next stop: it was never seen coming in, and read as "simply there". Skinolift's words on a film come in 27 px
+    // of scroll later than on the live page, and the stop fell between the two (Shopify, 2027-01-01). Where a part with an
+    // entrance of ours stood waiting, and has come in by the end, that is said (gate.mjs). Other platforms only.
+    // PRESERVE_OFF=waitedThenCame
+    if (heldBack.size) out.__waited = await page.evaluate((W) => { const m = new Map(W), o = {}; for (const e of document.querySelectorAll('[data-pv-reveal]')) { const w = m.get(e.__pvLk); if (!w || o[w[0]]) continue; const c = getComputedStyle(e);
+      if (+c.opacity - w[1] > 0.3 || (w[2] && c.transform !== w[3])) o[w[0]] = 1; } return o; }, [...heldBack]).catch(() => ({}));
     for (const id of focus) {
       if (out[id]) continue;
       const ok = await page.evaluate((id) => {

@@ -593,6 +593,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         {
           const liveE = liveM.__entrances || {}, copyE = copyM.__entrances || {};
           let lost = lostEntrances(liveE, copyE);
+          lost = lost.filter((k) => !entranceNear(copyM.__waited || {}, k));   // (held back where the check stopped, and in by the end: check.mjs waitedThenCame)
           if (lost.length) {
             const { live: live2, copy: copy3 } = await secondLook();
             const again = new Set(lostEntrances(live2.__entrances || {}, copy3.__entrances || {}));
