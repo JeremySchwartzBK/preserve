@@ -173,6 +173,26 @@ section{height:900px;border-top:1px solid #999}button{width:160px;height:44px}.p
     if (!off) { await q.click('#b'); await sleep(200); await q.evaluate(() => scrollTo(0, 400)); await sleep(200); await q.click('#b'); await sleep(300); assert.equal(await foot(), 800, 'and with the strip scrolled away'); }
     await q.context().close();
   }
+  // The same, where the theme writes the header's beginning and the room left under it (Milu, Shopify, 2027-01-01;
+  // barHeadLeft). A setting of 0 that is not named for a place stays as recorded.
+  const HEAD = FOOT.replace('height:calc(100vh - var(--foot, 100px))', 'height:var(--menu-h);margin-top:calc(var(--head-top) - var(--head-top) + var(--bar-width))');
+  const HEADJS = FOOTJS.replace("r.style.setProperty('--foot', parseInt(h.getBoundingClientRect().bottom) + 'px')", "{ var q = h.getBoundingClientRect(); r.style.setProperty('--head-top', q.top + 'px'); r.style.setProperty('--menu-h', (innerHeight - q.bottom) + 'px'); r.style.setProperty('--bar-width', '0px'); }").replace('; else r', ' else r');
+  for (const off of ['', 'barHeadLeft']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: HEAD }));
+    await c.route('https://theme.test/foot.js', (r) => r.fulfill({ contentType: 'text/javascript', body: HEADJS }));
+    await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(400);
+    await p.evaluate(() => { document.getElementById('strip').style.marginTop = '-50px'; });
+    const rec = await recordInteractions(p, 'desktop');
+    await p.evaluate(() => document.getElementById('strip').removeAttribute('style')); await p.evaluate(PUT_BACK_TAPS);
+    const html = (await p.content()).replace(/<script src="https:\/\/theme\.test\/foot\.js"><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>'); await c.close();
+    const q = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage(); await q.setContent(html); await sleep(200);
+    await q.click('#b'); await sleep(300);
+    const got = await q.evaluate(() => [Math.round(document.getElementById('m').getBoundingClientRect().bottom), ...['--head-top', '--bar-width'].map((v) => document.documentElement.style.getPropertyValue(v))]);
+    assert.deepEqual(got, off ? [850, '0px', '0px'] : [800, '50px', '0px'], (off || 'at the top') + ' ' + JSON.stringify(rec)); await q.context().close();
+  }
   // A window an earlier step left half open is shut by the first press on the page, which puts the page back where it
   // was then: the menu button does not scroll the page, the arrow under it does (Guests on Earth, 2026-12-29).
   const LEFT = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}button{display:block;width:60px;height:60px;margin-bottom:200px}#m{display:none;position:fixed;top:70px;left:0;width:300px;height:500px;background:#dde}#m.open{display:block}section{height:900px;border-top:1px solid #999}</style></head><body>

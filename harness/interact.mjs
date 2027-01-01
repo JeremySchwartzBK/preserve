@@ -1610,7 +1610,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // its message strip, it ran 55 px past the window (Shopify, 2026-12-28; st.feet below, build.mjs ACT_SCRIPT).
     // Every platform but Squarespace. PRESERVE_OFF=barFoot
     if (c.k === 'c' && otherPlatform() && !ruleOff('barFoot')) await page.evaluate((i) => { const L = window.__pvBars = []; const t = document.querySelector(`[data-preserve-ic~="${i}"]`);
-      for (let e = t && t.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { const r = e.getBoundingClientRect(); if (r.width >= innerWidth * 0.8 && r.height >= 24 && r.height <= innerHeight * 0.4 && r.bottom > 0 && r.bottom <= innerHeight * 0.5) L.push([e, r.bottom]); } }, c.i).catch(() => {});
+      for (let e = t && t.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { const r = e.getBoundingClientRect(); if (r.width >= innerWidth * 0.8 && r.height >= 24 && r.height <= innerHeight * 0.4 && r.bottom > 0 && r.bottom <= innerHeight * 0.5) L.push([e, r.bottom, r.top]); } }, c.i).catch(() => {});
     const films0 = c.k === 'c' && otherPlatform() && !ruleOff('filmControls') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.paused)).catch(() => null) : null;
     const fp0 = films0 ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.hasAttribute('data-pv-fplay'))).catch(() => null) : null;
     // (Which of them could be seen before the press: a film that only shows once the press has opened the window it
@@ -2245,7 +2245,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     let st = null;
     if (keep) {
       // Number what took part, keep the change (the elements a plugin added stay aside until the end).
-      st = await page.evaluate(([trig, kind, why, sib, moves, toPage, strips]) => {
+      st = await page.evaluate(([trig, kind, why, sib, moves, toPage, strips, headLeft]) => {
         const S = window.__pvActs ||= { n: 0, states: [], hold: [] };
         const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++)); return e.getAttribute('data-pv-at'); };
         const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return null;
@@ -2258,7 +2258,16 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         if (window.__pvShared) for (const n of window.__pvLast.fresh) { const d = (window.__pvLast.ch.find(([e]) => e === n) || [])[1], w = d && d.style && /(?:^|;)\s*display\s*:\s*([a-z-]+)/i.exec(d.style[1] || ''); if (w && w[1] !== 'none') n.__pvShown = w[1]; }
         let feet = null;
         if (kind === 'c') for (const [x, d] of ch) for (const m of d.style && window.__pvBars && window.__pvBars.length ? (d.style[1] || '').matchAll(/(?:^|;)\s*(--[\w-]+)\s*:\s*([\d.]+)px\s*(?=;|$)/g) : []) {
-          const bar = window.__pvBars.find(([e, y]) => e.isConnected && Math.abs(y - +m[2]) <= 1); if (bar && !(d.style[0] || '').includes(m[0].replace(/^;?\s*/, ''))) ((feet ||= {})[x] ||= {})[m[1]] = id(bar[0]);
+          // (Or where the bar begins, "t", and what is left of the window under it, "l": Milu's phone menu was sized by both,
+          // as they stood part way down the page, and at the top, under the message strip, ran 41 px past the window;
+          // Shopify, 2027-01-01. A beginning is often 0, as many settings are: only one named for a place counts.
+          // PRESERVE_OFF=barHeadLeft)
+          let how = '', bar = window.__pvBars.find(([e, y]) => e.isConnected && Math.abs(y - +m[2]) <= 1);
+          if (!bar && headLeft) {
+            bar = +m[2] > 100 && window.__pvBars.find(([e, y]) => e.isConnected && Math.abs(innerHeight - y - +m[2]) <= 1); if (bar) how = 'l';
+            else if (/head|nav|top|bottom|position|offset/i.test(m[1]) && !/scroll|width/i.test(m[1]) && (bar = window.__pvBars.find(([e, , y]) => e.isConnected && Math.abs(y - +m[2]) <= 1))) how = 't';
+          }
+          if (bar && !(d.style[0] || '').includes(m[0].replace(/^;?\s*/, ''))) ((feet ||= {})[x] ||= {})[m[1]] = how + id(bar[0]);
         }
         const added = window.__pvLast.fresh.map((n) => { S.hold.push(n); return S.hold.length - 1; });
         const cb = document.querySelector('[data-preserve-close]'); const close = cb ? id(cb) : null; if (cb) cb.removeAttribute('data-preserve-close');
@@ -2300,7 +2309,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         const N = window.__pvMarks;
         if (N) { const had = new Set(N.map((m) => m.e)); for (const e of document.body.querySelectorAll('[data-pv-at]')) if (!had.has(e)) N.push(window.__pvNote(e)); }
         return { t: id(t), k: kind, ch, sc, added, tags, close, also, own, re, ...(feet ? { feet } : {}), set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
-      }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib, !ruleOff('pressMoves'), SHOP && !ruleOff('movesToPage'), otherPlatform() && !ruleOff('pressStrips')]);
+      }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib, !ruleOff('pressMoves'), SHOP && !ruleOff('movesToPage'), otherPlatform() && !ruleOff('pressStrips'), otherPlatform() && !ruleOff('barHeadLeft')]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
     // The whole movement, not only where it ends: a hover a script plays by writing styles frame by frame (a card's
