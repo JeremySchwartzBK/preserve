@@ -8,9 +8,9 @@ const run = async (platform, off = '') => {
   process.env.PRESERVE_OFF = off;
   const { imageHints } = await import('./build.mjs');
   const $ = load(`<div data-pv-gal='{"auto":3000}'><img id="self" width="9" height="9" loading="lazy" decoding="async"></div>
-    <div data-pv-gal='{"auto":0}'><img id="hand" width="9" height="9" decoding="async"></div><img id="page" width="9" height="9"><img id="bare">`);
+    <div data-pv-gal='{"auto":0}'><img id="hand" width="9" height="9" decoding="async"></div><div data-pv-swiper='{"autoplay":0}'><img id="row" width="9" height="9" loading="lazy" decoding="async"></div><img id="page" width="9" height="9"><img id="bare">`);
   imageHints($);
-  return Object.fromEntries(['self', 'hand', 'page', 'bare'].map((i) => [i, `${$('#' + i).attr('loading') || '-'} ${$('#' + i).attr('decoding') || '-'}`]));
+  return Object.fromEntries(['self', 'hand', 'row', 'page', 'bare'].map((i) => [i, `${$('#' + i).attr('loading') || '-'} ${$('#' + i).attr('decoding') || '-'}`]));
 };
 const want = process.argv[2];
 if (!want) {
@@ -25,9 +25,10 @@ if (!want) {
   assert.ok(!see, 'nothing before the page has loaded'); on.load(); later.forEach((f) => f());
   see([{ isIntersecting: false, target: row }]); assert.deepEqual(pics.map((x) => x.loading), ['lazy', 'lazy', 'lazy'], 'a row far away waits');
   see([{ isIntersecting: true, target: row }]); assert.deepEqual(pics.map((x) => x.loading), ['eager', 'lazy', 'eager']); assert.equal(left, 1);
+  assert.ok(pics.every((x) => !('decoding' in x)), 'how they are decoded is not changed on the way: the picture was then never drawn (Little Amps, 2027-01-01)');
   console.log('image hints: ok');
 } else {
   const got = await run(want.startsWith('shopify') ? 'shopify' : '', want.endsWith('-off') ? 'slideDecode' : '');
   const side = want === 'shopify' ? '-' : 'async';
-  assert.deepEqual(got, { self: `- ${side}`, hand: `lazy ${side}`, page: 'lazy async', bare: '- async' }, want);
+  assert.deepEqual(got, { self: `- ${side}`, hand: `lazy ${side}`, row: `lazy ${side}`, page: 'lazy async', bare: '- async' }, want);
 }

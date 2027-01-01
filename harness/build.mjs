@@ -28,12 +28,16 @@ export function imageHints($) {
   const auto = new Set();
   if (!ruleOff('eagerAutoSlides')) for (const a of ['data-pv-swiper', 'data-pv-scr', 'data-pv-gal']) $(`[${a}]`).each((_, e) => { try { const c = JSON.parse($(e).attr(a) || '{}'); if (+c.autoplay > 0 || +c.auto > 0 || c.flow) auto.add(e); } catch {} });
   const slideDecode = otherPlatform() && !ruleOff('slideDecode');
+  const rowDecode = !ruleOff('rowDecode');
   const selfPlaying = (el) => { for (let a = el.parent; a; a = a.parent) if (auto.has(a)) return true; return false; };
   $('img').each((_, el) => { if ($(el).closest('[data-pv-tick]').length || (auto.size && selfPlaying(el))) $(el).removeAttr('loading'); else if (!$(el).attr('loading') && ($(el).attr('width') || $(el).attr('height'))) $(el).attr('loading', 'lazy');
     // A slide's picture is drawn together with the slide: decoded on the side, it left its place grey for a moment as
     // the slide came in, where the live row never does (Yellowbox's photo row, Shopify working set 2026-12-29).
     // Other platforms. PRESERVE_OFF=slideDecode
-    if (slideDecode && ($(el).closest('[data-pv-gal]').length || selfPlaying(el))) $(el).removeAttr('decoding'); else $(el).attr('decoding', 'async'); });
+    // So is every picture of a row a visitor moves by hand. The script below fetches those early, and a picture whose
+    // mark was changed from "async" to "sync" while it was on its way was fetched and never drawn: Little Amps' mug
+    // stayed an empty card in 6 of 9 tries, in none of 9 without the mark (2027-01-01). PRESERVE_OFF=rowDecode
+    if (slideDecode && ($(el).closest('[data-pv-gal]').length || selfPlaying(el) || (rowDecode && $(el).closest(ROWS).length))) $(el).removeAttr('decoding'); else $(el).attr('decoding', 'async'); });
 }
 // The photos of a row a visitor moves by hand, fetched once the page has loaded and the row is near the window. They came
 // only as they came into view: "previous" on a row's first slide runs past all the others to the last, and Burnside's
@@ -41,7 +45,7 @@ export function imageHints($) {
 // them. Other platforms. PRESERVE_OFF=rowsAhead
 const ROWS = '[data-pv-scr],[data-pv-gal],[data-pv-swiper]';
 export const ROWS_AHEAD_SCRIPT = `<script>(function(){function go(){var rows=[].slice.call(document.querySelectorAll('${ROWS}'));
-function bring(r){[].slice.call(r.querySelectorAll('img[loading="lazy"]')).filter(function(i){return i.getClientRects().length}).slice(0,24).forEach(function(i){i.decoding='sync';i.loading='eager'})}
+function bring(r){[].slice.call(r.querySelectorAll('img[loading="lazy"]')).filter(function(i){return i.getClientRects().length}).slice(0,24).forEach(function(i){i.loading='eager'})}
 if(!window.IntersectionObserver)return;var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){o.unobserve(x.target);bring(x.target)}})},{rootMargin:'400px 0px'});rows.forEach(function(r){o.observe(r)})}
 function soon(){setTimeout(go,300)}if(document.readyState==='complete')soon();else addEventListener('load',soon)})();</script>`;
 // What a film's player says about itself (playing, paused, waiting) is the film's own doing: not where the page is
