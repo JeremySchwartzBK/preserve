@@ -206,10 +206,11 @@ function diffAll(rest, now, only) {
 // swatches were empty circles at the widths where the file's rule wins, 5.5% of the page at 360 on three copies
 // running, and 47 addresses in its stylesheet led nowhere (Shopify working set, 2026-12-25). While looks are read and
 // while the two photos are taken, such an address in a stylesheet file is written whole, so it is found from
-// wherever it is used and our stylesheet names the file where it is. Not Squarespace until a site check there.
+// wherever it is used and our stylesheet names the file where it is. On Squarespace too since 2026-12-30 (a floating
+// button drawn as an empty circle).
 // PRESERVE_OFF=ownCssVarUrlsFile
 const wholeVarUrls = async (ctx) => {
-  if (!otherPlatform() || ruleOff('ownCssVarUrlsFile')) return;
+  if (ruleOff('ownCssVarUrlsFile')) return;
   await ctx.route(/\.css(\?|$)/, async (route) => {
     try {
       const res = await route.fetch(); const at = route.request().url();

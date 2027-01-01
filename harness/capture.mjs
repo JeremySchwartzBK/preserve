@@ -20,6 +20,7 @@ import { recordCompareDrag } from './compare-drag.mjs';
 import { recordRowDots } from './row-dots.mjs';
 import { recordSwiperCounts } from './swiper-count.mjs';
 import { ruleOff } from './rules.mjs';
+import { turningStops, gatherStops } from './scroll-corners.mjs';
 import { boxFilms } from './box-films.mjs';
 import { plays } from './plays.mjs';
 import { drawnAnimations } from './lottie.mjs';
@@ -837,6 +838,8 @@ export function snapshotDom() {
     } catch {}
     return t;
   };
+  // (A wait a script wrote on a part's own style, which Chrome writes out as a fade: lib.mjs DELAY_KEPT_INIT.)
+  if (window.__pvStyleText) for (const e of document.querySelectorAll('[style*="transition"]')) { const t = window.__pvStyleText(e); if (t) e.setAttribute('style', t); }
   for (const st of document.querySelectorAll('style')) {
     try {
       const rules = [...st.sheet.cssRules].map(ruleText).join('\n');
@@ -1009,8 +1012,10 @@ export function snapshotDom() {
     const holds = Math.abs(p.clientWidth - pw) < 1 && Math.abs(p.clientHeight - ph) < 1;
     st.display = d;
     if (!holds) continue;
-    const at = (o, box, size) => (Math.abs(box - size) < 1.5 ? 50 : Math.max(0, Math.min(100, Math.round(o / (box - size) * 1000) / 10)));
-    img.setAttribute('data-pv-fit', `${fit} ${at(l, pw, w)}% ${at(t, ph, h)}%`);
+    // (A side that matches the box here is cut where the other window widths showed it cut, if they agree: widthSizes.)
+    const seen = (k) => { const L = (!window.__pvNoFitSeen && img.__pvFitAt?.[k]) || []; return L.length && Math.max(...L) - Math.min(...L) <= 3 ? L[0] : 50; };
+    const at = (o, box, size, k) => (Math.abs(box - size) < 1.5 ? seen(k) : Math.max(0, Math.min(100, Math.round(o / (box - size) * 1000) / 10)));
+    img.setAttribute('data-pv-fit', `${fit} ${at(l, pw, w, 'x')}% ${at(t, ph, h, 'y')}%`);
     if (ps.position === 'static') p.setAttribute('data-pv-fitbox', '');
   }
   // The same for a box the loader fitted (a video's frame inside its grid cell, dreamsake): placed and sized in pixels
@@ -1171,6 +1176,14 @@ export async function loadPlaceholders(page) {
 // the site played the gallery by itself, on the same timer. The timer is the site's setting where Squarespace records
 // one (gallery blocks), otherwise measured here by watching the gallery before touching it. Swiper sliders have their
 // own player (SLIDER_SCRIPT), and carousels from a site's own code are not Squarespace's, so both are left out. The gallery is put back on its first slide before the page is saved.
+// The page's own repeating timers, noted from the start: a row that its owner's code turns every ten seconds can stand
+// still all through a nine-second watch. On one capture of a site it was seen to turn, on the next it was not, and
+// that phone copy never moved by itself (2026-12-30). Read by recordGalleries (__pvPace: the longest timer still
+// running of 2.5 to 16 seconds). PRESERVE_OFF=timerPace
+export const PACE_INIT = `(() => { if (window.__pvPace) return; const M = new Map(), set = window.setInterval, clr = window.clearInterval;
+  window.setInterval = function (f, ms, ...a) { const id = set.call(window, f, ms, ...a); if (ms >= 2500 && ms <= 16000) M.set(id, +ms); return id; };
+  window.clearInterval = function (id) { M.delete(id); return clr.call(window, id); };
+  window.__pvPace = () => Math.max(0, ...M.values()); })()`;
 export async function recordGalleries(page, opts = {}) {
   await page.evaluate(([a, b, c, d, e]) => { window.__pvPickFrame = e; window.__pvDotsByPlace = d; window.__pvPlainPicks = a; window.__pvMarkOrder = b; window.__pvStatedPace = c; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked'), otherPlatform() && !ruleOff('statedPace'), otherPlatform() && !ruleOff('dotsByPlace'), otherPlatform() && !ruleOff('pickersInFrame')]).catch(() => {});
   const out = await recordGalleriesInPage(page, opts);
@@ -1415,6 +1428,7 @@ export const SELF_ROWS_ARM = () => {
 };
 
 async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxMs = 45000, allMs = 0, anyKeys = otherPlatform() } = {}) {
+  if (ruleOff('timerGoesOn')) await page.evaluate(() => { window.__pvNoGoesOn = 1; }).catch(() => {});
   return page.evaluate(async ([gSel, nSel, pSel, watchMs, maxSteps, maxMs, allMs, anyKeys, arrowRows, pickRound, stagedFade, dragHidden, autoBack, stagedWatch, foundCtl, stepVars, curParts, twoSided, firstSlide, skipPause, pickOrder, homeDiff, selfRows, slimOk, nativeRows, arrowLook, timerOrder, wordsBeside, dragAgain, ownRow, tapToo, ringToo, homeRedrawn, autoFound, firstRest, markFirst, boxArrows, markTurns, turnEntrances, picksMarked]) => {
     const T0 = performance.now();
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1706,12 +1720,14 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           const on = at.some((a) => /auto-?(play|rotate|slide|advance)(-enabled)?$/.test(a.name) && a.value !== '');
           for (const a of at) { const v = +a.value; if (!(v > 1) || !(/auto-?(play|rotate|slide|advance)$/.test(a.name) || (on && /(speed|interval|delay|frequency|duration|time)$/.test(a.name)))) continue; const ms = v <= 60 ? v * 1000 : v; if (ms >= 2000 && ms <= 30000) stated = Math.max(stated, ms); }
         }
+        const pace = window.__pvPace ? window.__pvPace() : 0; if (pace > stated) stated = pace;
         while (performance.now() - t0 < (seen.length ? watchMs : Math.max(watchMs, stated ? stated + 3000 : 0))) { await sleep(200); await note(snap()); }
         if (stagedWatch && seen.length === 1) while (seen.length === 1 && performance.now() - seen[0] < 31000) { await sleep(200); await note(snap()); }
         // The watch may end on a change: its later stages are let through before the first slide is noted.
         if (stagedWatch && seen.length && performance.now() - seen[seen.length - 1] < 1600) await sleep(1600 - (performance.now() - seen[seen.length - 1]));
         for (let i = 1; i < seen.length; i++) dwell = Math.max(dwell, seen[i] - seen[i - 1]);
         if (seen.length >= 2) auto = Math.max(1500, Math.round((seen[1] - seen[0]) / 250) * 250);
+        else if (seen.length === 1 && pace > watchMs - 1500) auto = pace;
         else if (seen.length === 1) auto = Math.max(2000, Math.round((seen[0] - t0) / 500) * 500);
       }
       if (inst) { try { inst._clearAutoplay?.(); inst.set?.('autoplay', false); } catch {} }
@@ -2411,7 +2427,11 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         const round = per < cur.length && per * by < N ? per * by : 0;
         if (per < cur.length) cur = cur.slice(0, per);
         if (!by || cur.some((c, k) => k && ((c - cur[k - 1]) % N + N) % N !== by)) return null;
-        const prev = (c0 + N - 1) % N, inf = per < states.length || res.stop === 'back to the first slide' || (!far(X[0][prev]) && X[0][prev] < x0) || cur.some((c, k) => k && c < cur[k - 1]);
+        // (A row that moves by its own timer and was still going when our watch ran out had slides left to show: it does not
+        // end where we stopped looking. Eleven of a row's 35 slides were seen, the copy took the eleventh for the last, and
+        // the row stood still there for good, whichever way it was swiped, 2026-12-30.)
+        const goesOn = !window.__pvNoGoesOn && res.how === 'timer' && !res.stop && cur.length * by < N;
+        const prev = (c0 + N - 1) % N, inf = goesOn || per < states.length || res.stop === 'back to the first slide' || (!far(X[0][prev]) && X[0][prev] < x0) || cur.some((c, k) => k && c < cur[k - 1]);
         // A size written on the slide (reels: each picture's width for the strip's height) follows the strip's height.
         const ph = par.getBoundingClientRect().height || 1;
         const sized = sl.map((i) => { const e = els[i], w = parseFloat(e.style.width), h = parseFloat(e.style.height); return /px/.test(e.style.width) && /px/.test(e.style.height) && w > 0 && h > 0 ? [Math.round(w / h * 1e4) / 1e4, Math.round(h / ph * 1e3) / 1e3] : null; });
@@ -4550,8 +4570,32 @@ export async function scrollLinked(page) {
   // way down, and a box the page's code moves as it scrolls (a picture's frame held by the window and slid into view)
   // then read from where it sat there. Modern Human HR's first picture, inside such a frame, was saved over two
   // thousand off and stood out of sight from the top of the page (2026-12-14).
+  // The places between two stops where a kept part's look turns (scroll-corners.mjs) are read as well, as settled as the
+  // others were; at most forty, and no longer than forty seconds. PRESERVE_OFF=scrollCorners
+  const extra = new Set();
+  if (keep.length && samples.length === ys.length && !ruleOff('scrollCorners')) {
+    const nums = (v) => { const m = v && v[0], n = !m ? null : m === 'none' ? [1, 0, 0, 1, 0, 0] : (m.slice(m.indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number); return n && n.length === 6 ? [...n, +v[1], v[2] || 0, Math.max(0, v[3] ?? 0), Math.max(0, v[4] ?? 0)] : null; };
+    const opt = { ends: [null, null, null, null, null, null, [0, 1]], small: [0.01, 0.01, 0.01, 0.01, 2, 2, 0.02, 0.3, 2, 2] };
+    const t1 = Date.now(), rows = [];
+    for (const y of gatherStops(keep.map((i) => turningStops(ys, samples.map((q) => nums(q[i])), opt)))) {
+      if (Date.now() - t1 > 40000) break;
+      if (inSteps && y > 4) { await page.evaluate((y) => scrollTo(0, y), y - 4); await sleep(50); }
+      await page.evaluate((y) => scrollTo(0, y), y); await sleep(250);
+      let a = await read(), still = false;
+      for (let t = 0; t < 12 && !still; t++) { await sleep(250); const b = await read(); still = keep.every((i) => b[i] && a[i] && (same(b[i], a[i]) || close(b[i], a[i], 0.6, 0.003))); a = b; }
+      if (still) rows.push([y, a]);
+    }
+    for (const [y, a] of rows) { const j = ys.findIndex((q) => q > y); if (j < 1) continue; ys.splice(j, 0, y); samples.splice(j, 0, a); }
+    for (const [y] of rows) extra.add(ys.indexOf(y));
+    if (process.env.PV_DEBUG_SL) console.log('scrollLinked turning places', rows.map((q) => q[0]));
+  }
   await page.evaluate(() => scrollTo(0, 0)); await sleep(400);
-  await page.evaluate(([keep, ys, samples, pctBase, noFlat]) => {
+  await page.evaluate(([keep, ys, samples, pctBase, noFlat, extra]) => {
+    // A place read because another part turns there says nothing of a part that goes straight on through it.
+    const num = (v) => [...(v[0] === 'none' ? [1, 0, 0, 1, 0, 0] : (v[0].slice(v[0].indexOf('(') + 1).match(/-?[\d.e-]+/g) || []).map(Number)), v[1], v[2] || 0, v[3] || 0, v[4] || 0];
+    const straight = (i, j) => { let a = j - 1, b = j + 1; while (extra.includes(a)) a--; while (extra.includes(b)) b++; if (!samples[a] || !samples[b]) return false;
+      const A = num(samples[a][i]), V = num(samples[j][i]), B = num(samples[b][i]); if (A.length !== V.length || B.length !== V.length || String(samples[a][i][6]) !== String(samples[j][i][6]) || String(samples[b][i][6]) !== String(samples[j][i][6])) return false;
+      const k = (ys[j] - ys[a]) / (ys[b] - ys[a]), p = V.length - 4; return V.every((v, c) => Math.abs(v - A[c] - (B[c] - A[c]) * k) <= (c === p ? 0.01 : c > p || (p === 6 ? c > 3 : c > 11 && c < 15) ? 0.6 : 0.004)); };
     // Positions are measured from the box the effect scrolls with: its parent, or, inside a section that sticks while you
     // scroll, the box around that section (a sticky box's own top moves with the scroll, so it can't be the measure).
     const sticky = (e) => { let s = null; for (let x = e.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).position === 'sticky') s = x; return s; };
@@ -4639,7 +4683,7 @@ export async function scrollLinked(page) {
       // (Or the written height, when the width stays as it is: a line that grows down the page.)
       const wq = varies(3) ? 3 : varies(4) ? 4 : 0, wide = wq > 0;
       const wv = (v) => (wide ? v[wq] : 0);
-      ys.forEach((y, j) => { const v = samples[j][i], last = pts[pts.length - 1], next = samples[j + 1] && samples[j + 1][i];
+      ys.forEach((y, j) => { if (extra.includes(j) && straight(i, j)) return; const v = samples[j][i], last = pts[pts.length - 1], next = samples[j + 1] && samples[j + 1][i];
         // Drop points in the middle of a flat stretch.
         if (last && last[1] === v[0] && last[2] === v[1] && (last[3] || 0) === (v[2] || 0) && (last[4] || 0) === wv(v) && next && next[0] === v[0] && next[1] === v[1] && (next[2] || 0) === (v[2] || 0) && wv(next) === wv(v)) return;
         pts.push(wide ? [Math.round(y - top), v[0], v[1], v[2] || 0, v[wq]] : blur ? [Math.round(y - top), v[0], v[1], v[2] || 0] : [Math.round(y - top), v[0], v[1]]); });
@@ -4689,7 +4733,7 @@ export async function scrollLinked(page) {
     document.querySelectorAll('[data-preserve-sl]').forEach((e) => e.removeAttribute('data-preserve-sl'));
     document.querySelectorAll('[data-preserve-slw],[data-preserve-slh],[data-preserve-sll],[data-preserve-slv],[data-preserve-slt]').forEach((e) => { for (const x of ['slw', 'slh', 'sll', 'slv', 'slt']) e.removeAttribute('data-preserve-' + x); });
     scrollTo(0, 0);
-  }, [keep, ys, samples, otherPlatform() && !ruleOff('scrollShareOfSize'), otherPlatform() && !ruleOff('scrollFlatDropped')]);
+  }, [keep, ys, samples, otherPlatform() && !ruleOff('scrollShareOfSize'), otherPlatform() && !ruleOff('scrollFlatDropped'), [...extra]]);
   await sleep(600);
   return keep.length;
 }
@@ -7056,6 +7100,15 @@ const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns, autoFade]) => {
   const first = !window.__pvWsSeen; window.__pvWsSeen = 1;
   for (const e of document.body.getElementsByTagName('*')) {
     const svg = e instanceof SVGElement;
+    // Where a photo fitted in pixels is cut, seen at the widths where it is larger or smaller than its box: at the width
+    // we save it may match the box exactly on one side, and that says nothing of where the site holds it. A hero photo
+    // the live page holds at its left edge was centred in the copy, and sat 0 px off at our width and a sixth off in a
+    // window 1024 wide (an insurance office, 2026-12-30). Read when the picture is marked (data-pv-fit).
+    if (e.tagName === 'IMG' && e.parentElement && /px$/.test(e.style.width) && /px$/.test(e.style.height) && (e.style.left || e.style.top)) {
+      const q = e.parentElement, F = (e.__pvFitAt ||= {});
+      for (const [k, o, box, size] of [['x', parseFloat(e.style.left) || 0, q.clientWidth, parseFloat(e.style.width)], ['y', parseFloat(e.style.top) || 0, q.clientHeight, parseFloat(e.style.height)]])
+        if (box > 8 && Math.abs(box - size) > 20) (F[k] ||= []).push(Math.max(0, Math.min(100, Math.round(o / (box - size) * 1000) / 10)));
+    }
     // Class names the site's script gives a part for the room it has (a film player marked "medium" from a certain
     // width up, with a bigger play button): each name that comes or goes on a part that was there from the start is
     // read like a written value, '1' with the name and '' without, under the name with a dot before it.
@@ -7108,6 +7161,15 @@ const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns, autoFade]) => {
     if (!Object.keys(o).length && !e.__pvWs) continue;
     if (!e.__pvWs) e.__pvWs = number(e);
     out[e.__pvWs] = o;
+  }
+  // The page's body itself, for the room it leaves above and below: a template pins its small header at the narrower
+  // widths and pushes the page down by that bar's height, written on the body. Saved at a wide window, the copy had
+  // no such room and its first screen stood 76 px up, under the bar, at 1024 (2026-12-30). Listed at every width,
+  // empty where nothing is written, so a room that comes only at some widths is seen.
+  if (!window.__pvNoBodyRoom) {
+    const b = document.body, o = {}; for (const q of ['margin-top', 'margin-bottom', 'padding-top', 'padding-bottom']) { const v = b.style.getPropertyValue(q); if (v && !(ownsPad && q === 'padding-top')) o[q] = v; }
+    if (!b.__pvWs) b.__pvWs = 'w' + (++window.__pvWsN);
+    out[b.__pvWs] = o;
   }
   return out;
 };
@@ -7386,6 +7448,7 @@ export const wsFullAtSave = () => {
 
 export async function widthSizes(page, prof) {
   const vp = page.viewportSize(); if (!vp) return 0;
+  if (ruleOff('bodyRoom')) await page.evaluate(() => { window.__pvNoBodyRoom = 1; }).catch(() => {});   // PRESERVE_OFF=bodyRoom
   const W = vp.width, H = vp.height;
   const widths = (prof === 'mobile' ? [320, 344, 360, 375, 414, 430] : [1024, 1152, 1280, 1360, 1536, 1632, 1728, 1920, 2240, 2560]).filter((w) => w !== W);
   // The pointer rests wherever the last step left it, often mid-window. As the window changes width the page moves
@@ -7430,7 +7493,19 @@ export async function widthSizes(page, prof) {
     const still = async () => { for (let k = 0; k < 30; k++) { const a = where(); await wait(60); if (where() === a) return true; } return false; };
     for (let k = 0; k < 3; k++) { if (!await still()) return; const a = where(); dispatchEvent(new Event('resize')); await wait(220); if (where() === a) return; }
   }).catch(() => {});
-  const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); if (auto) await toldAgain(); if (glide) for (let k = 0; k < 15 && await gliding(); k++) await sleep(100); return snap(); };
+  const at = async (w) => { await page.setViewportSize({ width: w, height: H }); await sleep(450); if (auto) await toldAgain(); if (glide) for (let k = 0; k < 15 && await gliding(); k++) await sleep(100); return stood(await snap()); };
+  // A mark or a hidden look that a change of the window brings up is looked at again a second later before it is taken
+  // for that width's: a blog list hides its posts on every change and fades them back in, and two posts still on their
+  // way at 1024 were missing there from the copy (2026-12-30). One that stood once is not waited for again.
+  // PRESERVE_OFF=marksStand
+  const stand = new Set(), MARK = /^[.?]|^(opacity|visibility|display)$/;
+  const stood = async (now) => {
+    if (ruleOff('marksStand')) return now;
+    const fresh = (o) => Object.keys(o).flatMap((id) => Object.keys(o[id]).filter((q) => MARK.test(q) && o[id][q] !== '' && o[id][q] !== ((s0[id] || {})[q] ?? '')).map((q) => id + ' ' + q));
+    const a = fresh(now).filter((k) => !stand.has(k)); if (!a.length) return now;
+    await sleep(1000); const later = await snap(), b = new Set(fresh(later)); for (const k of a) if (b.has(k)) stand.add(k);
+    return later;
+  };
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
   const s0 = await snap(); await sleep(700); const s0b = await snap();
   const S = {}, again = {}; let s1, C0 = {};
@@ -7470,6 +7545,15 @@ export async function widthSizes(page, prof) {
     for (const w in S) { const v = at0(S[w], id, p); if (v == null) continue; rows.push([+w, v]); if (!wsSame(v, base)) differs = true; }
     if (!differs || rows.length < 3) continue;
     if (Object.keys(again).some((w) => !wsSame(at0(again[w], id, p), at0(S[w], id, p)))) { moving++; continue; }
+    // The same at every other width, narrower and wider alike, and otherwise only at the width that was not come to by
+    // a change of the window: that is what the page does when the window changes, not what it is at a width. A blog
+    // list hides its posts each time, lays them out and fades them back in, later than we look; the third post was
+    // missing from the copy at every width but the capture's (2026-12-30). Marks and what shows or hides a part only:
+    // a size is read as before. PRESERVE_OFF=resizeNotWidth
+    if (!ruleOff('resizeNotWidth') && /^[.?]|^(opacity|visibility|display|transform|scale)$/.test(p)) {
+      const oth = rows.filter((r) => r[0] !== W);
+      if (oth.length >= 4 && oth.some((r) => r[0] < W) && oth.some((r) => r[0] > W) && oth.every((r) => r[1] === oth[0][1])) { notBack++; continue; }
+    }
     // Back at its own width the page may write the value in another way than it did on load ("100%" where the first
     // layout wrote pixels): what it writes now is what the saved page holds, and it counts when it sits in line with
     // the widths on either side. A value that is simply somewhere else (a slideshow that moved on) is left out.
@@ -7539,7 +7623,7 @@ export async function widthSizes(page, prof) {
     if (base == null || back == null || at0(s0b, id, p) !== base || wsSame(back, base)) continue;
     (fixed[id] ||= {})[p] = base; putBack++;
   }
-  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of document.body.getElementsByTagName('*')) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; for (const q of ['font-size', 'line-height', 'letter-spacing']) if (T[id][q] && !e.style.getPropertyValue(q)) e.style.setProperty(q, getComputedStyle(e).getPropertyValue(q)); } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
+  const parts = await page.evaluate(([T, F, W]) => { let k = 0; for (const e of [document.body, ...document.body.getElementsByTagName('*')]) { const id = e.__pvWs; if (!id) continue; if (T[id]) { e.setAttribute('data-pv-ws', JSON.stringify({ '~': W, ...T[id] })); k++; for (const q of ['font-size', 'line-height', 'letter-spacing']) if (T[id][q] && !e.style.getPropertyValue(q)) e.style.setProperty(q, getComputedStyle(e).getPropertyValue(q)); } for (const p in F[id] || {}) { const v = F[id][p]; if (p[0] === '@') { if (v === '') e.removeAttribute(p.slice(1)); else e.setAttribute(p.slice(1), v); } else if (v === '') e.style.removeProperty(p); else e.style.setProperty(p, v, e.style.getPropertyPriority(p)); } } return k; }, [tables, fixed, W]).catch(() => 0);
   // A row that grew on the way: a reel that keeps copies of its pictures to fill the window makes more of them in a
   // wide window and leaves them where it last put them when the window narrows again. One lay over the slide at the
   // left edge, so the copy showed the same picture twice at rest (Spartan Seal's reel, gap row 223). A part that
@@ -8433,6 +8517,7 @@ export async function capture(url, outDir, opts = {}) {
     // PV_DEBUG_PROMO=1 (with PV_DEBUG_CLS set, which prints the lines): each part marked as a pop-up, and from where.
     if (process.env.PV_DEBUG_PROMO) await ctx.addInitScript(() => { const o = Element.prototype.setAttribute; Element.prototype.setAttribute = function (k, v) { if (k === 'data-preserve-promo') console.log('PVCLS promo ' + this.tagName + '#' + this.id + '.' + String(this.className).slice(0, 40) + ' y' + Math.round(scrollY) + ' ' + (new Error().stack || '').split('\n').slice(2, 4).join(' | ').slice(0, 200)); return o.call(this, k, v); }; });
     await ctx.addInitScript(VIEW_INIT);
+    if (!ruleOff('timerPace')) await ctx.addInitScript(PACE_INIT);
     await ctx.addInitScript(JUMP_INIT);
     if (!ruleOff('ruleSource')) await ctx.addInitScript(RULE_INIT);
     if (!ruleOff('intros')) await ctx.addInitScript(INTRO_INIT, { poseFirst: otherPlatform() && !ruleOff('introPoseFirst'), early: otherPlatform() && !ruleOff('introEarly'), endOnly: otherPlatform() && !ruleOff('introEndOnly'), lost: otherPlatform() && !ruleOff('introLostFrames') });
@@ -8518,6 +8603,7 @@ export async function capture(url, outDir, opts = {}) {
     if (ruleOff('selectShown')) await page.evaluate(() => { window.__pvNoSelects = 1; }).catch(() => {}); else await page.evaluate(noteSelects).catch(() => {});
     // …and every half second from here on: one that loops is running only until our own steps hold the page still.
     if (!ruleOff('scriptRunAnims')) await page.evaluate(`(${noteScriptRun})(); if (!window.__pvRunIv) window.__pvRunIv = setInterval(${noteScriptRun}, 500);`).catch(() => {});
+    if (ruleOff('fitSeen')) await page.evaluate(() => { window.__pvNoFitSeen = 1; }).catch(() => {});   // PRESERVE_OFF=fitSeen: a photo's cut on a side that matches its box is taken as centred
     if (ruleOff('promoHides')) await page.evaluate(() => { window.__pvNoPromoHides = 1; }).catch(() => {});
     if (ruleOff('chatWindow')) await page.evaluate(() => { window.__pvNoChatWin = 1; }).catch(() => {});
     if (ruleOff('chatBubble')) await page.evaluate(() => { window.__pvNoChat = 1; }).catch(() => {});   // PRESERVE_OFF=chatBubble: the copy keeps a chat bubble
@@ -8525,6 +8611,7 @@ export async function capture(url, outDir, opts = {}) {
     if (ruleOff('adCard')) await page.evaluate(() => { window.__pvNoAdCard = 1; }).catch(() => {});   // PRESERVE_OFF=adCard: a pinned advert that can be closed stays
     if (ruleOff('sisterStore')) await page.evaluate(() => { window.__pvNoSisterStore = 1; }).catch(() => {});   // PRESERVE_OFF=sisterStore: a "go to our other country's site" bar stays
     if (ruleOff('shadeBeside')) await page.evaluate(() => { window.__pvNoShadeBeside = 1; }).catch(() => {});   // PRESERVE_OFF=shadeBeside: only a veil named as the menu's is the menu's (lib.mjs menuVeil)
+    if (ruleOff('dimDialog')) await page.evaluate(() => { window.__pvNoDimDialog = 1; }).catch(() => {});   // PRESERVE_OFF=dimDialog: a pop-up's dimmed layer goes alone, its dialog stays (lib.mjs dialogOver)
     info.promos = (info.promos || 0) + await page.evaluate(markPromos).catch(() => 0); await sleep(500);
     // A pop-up's lock on the page goes with the pop-up, now and whenever one opens later (lib.mjs unlockPromoLock).
     if (otherPlatform() && !ruleOff('promoLock')) { const u = await page.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')).catch(() => 0); if (u) { (info.promoLock ||= {})[prof] = u; await sleep(300); } }
