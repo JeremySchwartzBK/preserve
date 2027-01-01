@@ -1495,6 +1495,15 @@ async function layoutCss(base, stage, layout, report) {
     const cdp = await ctx.newCDPSession(page); await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
     const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
     let hoverRules = 0;
+    // Dots beside each other, one of them marked as the current one ("swiper-pagination-bullet-active"): what the pointer does
+    // to that one is the mark's, which moves on with the slideshow. Tied to the element, the faint ring round Robags' current
+    // dot came on the first dot only, current or not (Shopify working set, 2027-01-01). Other platforms. PRESERVE_OFF=hoverOfMark
+    const marked = otherPlatform() && !ruleOff('hoverOfMark') ? await page.evaluate((list) => { const on = new Set(list), out = [], seen = new Set();
+      for (const e of document.querySelectorAll('[data-pz]')) { const up = e.parentElement; if (!on.has(+e.dataset.pz) || !up || seen.has(up)) continue; seen.add(up);
+        const l = [...up.children].filter((x) => x.localName === e.localName && on.has(+x.dataset.pz)); if (l.length < 2 || l.some((x) => x.textContent.trim().length > 3)) continue;
+        const marks = [...new Set(l.flatMap((x) => [...x.classList]))].filter((c) => /(^|[-_])(active|selected|current)$/i.test(c) && l.filter((x) => x.classList.contains(c)).length === 1);
+        if (marks.length === 1) out.push({ mark: marks[0], lit: +l.find((x) => x.classList.contains(marks[0])).dataset.pz, l: l.map((x) => +x.dataset.pz) }); }
+      return out; }, targets.list) : [], dotHover = new Map();
     for (const t of targets.list) {
       const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `[data-pz="${t}"]` });
       if (!nodeId) continue;
@@ -1510,8 +1519,17 @@ async function layoutCss(base, stage, layout, report) {
         else { const k = ti.up.findIndex((a, k) => ti.sib[k].includes(t)); if (k >= 0) rel = `.u${t}:hover ~ ` + (ti.up[k] === +i ? `.u${i}` : `.u${ti.up[k]} .u${i}`), unique.add(ti.up[k]); }
         if (!rel) continue;
         unique.add(t); unique.add(+i);
+        if (+i === t && marked.some((g) => g.l.includes(t))) { dotHover.set(t, d[i]); continue; }
         for (const ps in d[i]) { stateRules.push(`${rel}${ps}{${ser(d[i][ps])}}`); hoverRules++; }
       }
+    }
+    for (const g of marked) {
+      const dim = g.l.filter((t) => t !== g.lit), say = (d) => JSON.stringify(Object.entries(d || {}).map(([ps, v]) => [ps, ser(v)]).sort());
+      // (Only where the others agree among themselves and the marked one differs from them; else each keeps its own.)
+      const moves = dim.every((t) => say(dotHover.get(t)) === say(dotHover.get(dim[0]))) && say(dotHover.get(g.lit)) !== say(dotHover.get(dim[0]));
+      const put = (t, sel, d) => { for (const ps in d || {}) { stateRules.push(`.u${t}${sel}:hover${ps}{${ser(d[ps])}}`); hoverRules++; } };
+      for (const t of g.l) { unique.add(t); if (!moves) { put(t, '', dotHover.get(t)); continue; }
+        put(t, `.${esc(g.mark)}`, dotHover.get(g.lit)); put(t, `:not(.${esc(g.mark)})`, dotHover.get(dim[0])); }
     }
     // And what it changes in the box around it (has-hover.mjs). Other platforms. PRESERVE_OFF=hasHover
     let around = 0;
@@ -1565,7 +1583,7 @@ async function layoutCss(base, stage, layout, report) {
     // one kept, so which rule wins where two apply stays as it was.
     const adoptedRules = [], adoptedAt = adopted.length ? new Map(els.map((el, i) => [el, i])) : new Map();
     for (const g of adopted) {
-      const name = (tag, cls) => tag + cls.map((c) => '.' + CSS_ESC(rename(c))).join('');
+      const name = (tag, cls) => tag + cls.map((c) => '.' + esc(rename(c))).join('');
       const root = `.u${g.p}>${name(g.tag, g.cls)}`;
       unique.add(g.p);
       for (const [ps, d] of Object.entries(rest[g.i] || {})) adoptedRules.push(`${root}${ps}{${ser(d)}}\n`);

@@ -371,11 +371,15 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
             // open one over the other in the copy, and the first could not be gone back to (Shopify working set, 2026-12-29).
             // PRESERVE_OFF=levelsTabs
             if (!u && !says.length && !ruleOff('levelsTabs')) {
-              const lost = await page.evaluate(([row, ch]) => { const L = window.__pvLv, e = L.els.get(row), cls = (v) => String(v || '').split(/\s+/).filter(Boolean);
-                const mine = ch.find((x) => x[0] === row)?.[1].class; if (!e || !mine) return null;
-                const got = cls(mine[1]).filter((c) => !cls(mine[0]).includes(c));
-                const l = ch.filter(([k, d]) => { const o = L.els.get(k); return k !== row && d.class && o && o.parentElement === e.parentElement && o.localName === e.localName && got.some((c) => cls(d.class[0]).includes(c) && !cls(d.class[1]).includes(c)); });
-                return l.length === 1 ? l[0][0] : null; }, [q.row, r.ch]);
+              const lost = await page.evaluate(([row, ch, saidOff]) => { const L = window.__pvLv, e = L.els.get(row), cls = (v) => String(v || '').split(/\s+/).filter(Boolean);
+                const mine = ch.find((x) => x[0] === row)?.[1]; if (!e || !mine) return null;
+                const got = mine.class ? cls(mine.class[1]).filter((c) => !cls(mine.class[0]).includes(c)) : [];
+                // (Or only says so: "Explore" turns aria-expanded to true as "Shop" beside it turns to false, with no class
+                // at all. Almada's first tab could not be gone back to, 2027-01-01. PRESERVE_OFF=levelsTabsSaid)
+                const said = (d, way) => saidOff ? [] : ['aria-expanded', 'aria-selected', 'aria-current', 'aria-pressed'].filter((n) => d[n] && way.every((v, i) => (d[n][i] === 'true') === v));
+                const won = said(mine, [false, true]);
+                const l = ch.filter(([k, d]) => { const o = L.els.get(k); return k !== row && o && o.parentElement === e.parentElement && o.localName === e.localName && ((d.class && got.some((c) => cls(d.class[0]).includes(c) && !cls(d.class[1]).includes(c))) || said(d, [true, false]).some((n) => won.includes(n))); });
+                return l.length === 1 ? l[0][0] : null; }, [q.row, r.ch, ruleOff('levelsTabsSaid')]);
               if (lost !== null && same(await showing(), at1) && await press(lost) && wentBack(await showing(), at0, more)) { u = { by: [lost], tab: 1 }; out.tabs = (out.tabs || 0) + 1; }
               else if (lost !== null) await press(q.row);
             }
