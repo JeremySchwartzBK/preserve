@@ -45,6 +45,21 @@ var shut=function(){w.hidden=true;q.setAttribute('aria-expanded','false')};x.add
   const held = await shop(), loose = await shop('lateStylesHeld');
   assert.deepEqual(held, { late: 1, page: 'rgb(255, 219, 0) 0px', inside: 'rgb(255, 42, 0) 3px' }, 'the window keeps its look, the page keeps its own: ' + JSON.stringify(held));
   assert.equal(loose.page, 'rgb(255, 42, 0) 3px', 'the rule off: the page is recoloured, as before: ' + JSON.stringify(loose));
+  // Boxes our presses tick are as the site had them when the page is saved (Burnside's "Compare" boxes, 2027-01-01).
+  const TICKS = `<!doctype html><style>body{margin:0;height:900px}input{width:30px;height:30px;margin:30px 60px;display:inline-block}button{width:120px;height:40px}</style><p><input type="checkbox" id="a"><button id="m">Compare</button><input type="checkbox" id="b" checked></p><p><input type="radio" name="g" id="c" checked><input type="radio" name="g" id="d"></p><p id="o">0</p>
+<script>var a=document.getElementById('a'),b=document.getElementById('b'),d=document.getElementById('d');document.getElementById('m').addEventListener('click',function(){a.checked=true;b.checked=false;d.checked=true;document.getElementById('o').textContent='1'});
+//# sourceURL=https://theme.example/compare.js
+</script>`;
+  const ticks = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.desktop.context }); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.setContent(TICKS); await sleep(300);
+    const r = await recordInteractions(page, 'desktop'); delete process.env.PRESERVE_OFF;
+    const on = await page.evaluate(() => ['a', 'b', 'c', 'd'].filter((i) => document.getElementById(i).checked).join('')); await ctx.close(); return { on, n: r.ticksBack || 0 };
+  };
+  const kept = await ticks(), loose2 = await ticks('ticksBack');
+  assert.equal(kept.on, 'bc', 'the boxes stand as the site had them: ' + JSON.stringify(kept)); assert.ok(kept.n >= 1);
+  assert.equal(loose2.on, 'ad', 'the rule off: as the press left them, as before: ' + JSON.stringify(loose2));
   // Of several panels the one open at rest is open when the page is saved (Sharge's, 2026-12-27): here the pointer's
   // leaving shuts them all, late.
   const PANELS = `<!doctype html><style>body{margin:0;height:900px}#r div{height:60px;margin:10px 100px;background:#eee}#r div[aria-current=true]{height:140px;background:#9cf}</style><div id="r"><div aria-current="true">A</div><div>B</div><div>C</div></div>

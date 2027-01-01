@@ -227,6 +227,7 @@ const noteRest = (page) => page.evaluate(async () => {
   const row = (p) => [...p.children].map((e) => [e, e.getAttribute('aria-current'), e.getAttribute('class')]), rows = [];
   for (const e of document.querySelectorAll('[aria-current="true"]')) { const p = e.parentElement; if (rows.length < 40 && p && p.children.length > 1 && p.children.length <= 12 && !rows.some((r) => r[0][0].parentElement === p) && !e.closest('[data-pv-gal],[data-pv-swiper],[data-pv-swd],[data-pv-gi],[data-pv-gal-pick],[data-pv-rdi],.swiper,.slick-slider,.flickity-enabled,.splide,.glide,.keen-slider,a')) rows.push(row(p)); }
   await new Promise((r) => setTimeout(r, 300));
+  window.__pvTicks = [...document.querySelectorAll('input[type=checkbox],input[type=radio]')].slice(0, 3000).map((e) => [e, e.checked]);
   window.__pvNums = [...document.querySelectorAll('input[type=number],input[name=quantity],input[name="updates[]"]')].slice(0, 60).map((e) => [e, e.value]);
   window.__pvAtRest = { at: one, state, rows: rows.filter((r) => r.every(([e, v, c]) => e.getAttribute('aria-current') === v && e.getAttribute('class') === c)) };
 }).catch(() => {});
@@ -291,6 +292,17 @@ const backToRest = (page) => page.evaluate(async (cur) => {
   let n = put; for (const [e, v, now] of left) if (e.getAttribute('style') === now) { if (v == null) e.removeAttribute('style'); else e.setAttribute('style', v); n++; }
   return n;
 }, !ruleOff('currentAtRest')).catch(() => 0);
+
+// A box or round button our presses ticked is unticked again, and one they unticked is ticked. Burnside's "Compare"
+// boxes, and thirty of Premiata's, are empty on the site and were saved ticked: nothing took our ticks back, and the
+// menu recorder after us writes a box as it finds it (Shopify working set, 2027-01-01). Set without an event, so the
+// site does not answer it as a press. PRESERVE_OFF=ticksBack
+const ticksBack = (page) => page.evaluate(() => {
+  let n = 0;
+  // (The ticked ones first: ticking a round button unticks the others of its group by itself.)
+  for (const want of [true, false]) for (const [e, was] of window.__pvTicks || []) if (was === want && e.isConnected && e.checked !== was) { e.checked = was; n++; }
+  return n;
+}).catch(() => 0);
 
 const restRule = () => otherPlatform() && !ruleOff('controlsAtRest');
 
@@ -441,6 +453,7 @@ export async function recordInteractions(page, prof, opts = {}) {
     if (restRule() && prof !== 'mobile' && !ruleOff('currentPointed')) await within(pointCurrent(page), 12000, 0);
     const out = await Promise.race([recordPresses(page, prof, opts), watchFrozen(page, stop), cap]);
     if (restRule() && !ruleOff('numbersBack')) { const n = await within(numbersBack(page), 5000, 0); if (n) out.numbersBack = n; }
+    if (restRule() && !ruleOff('ticksBack')) { const n = await within(ticksBack(page), 5000, 0); if (n) out.ticksBack = n; }
     if (restRule()) { if (prof !== 'mobile') await parkPointer(page); await sleep(700); const n = await within(backToRest(page), 5000, 0); if (n) out.atRest = n; }
     if (ownShut) out.ownShut = ownShut;
     if (leftShut) out.dialogsShut = (out.dialogsShut || 0) + leftShut;
