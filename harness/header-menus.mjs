@@ -4,7 +4,7 @@
 // Platforms other than Squarespace, desktop only. PRESERVE_OFF=headerMenuCheck
 import { ruleOff } from './rules.mjs';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const MAX_ITEMS = 12;
+const MAX_ITEMS = 12, MAX_SAID = 18;
 // At least this many of the 42 looked-at points must be newly covered on the live page before it counts as a menu.
 export const MENU_POINTS = 2;
 
@@ -12,18 +12,22 @@ export const MENU_POINTS = 2;
 // "places" which of the points those are.
 export async function probeHeaderMenus(page, places = {}) {
   await page.evaluate(() => scrollTo(0, 0)); await page.mouse.move(700, 885); await sleep(900);
-  const items = await page.evaluate((max) => {
+  const items = await page.evaluate(([max, most, saidFirst]) => {
     const out = [], said = new Set();
     for (const e of document.querySelectorAll('header a,header button,header summary,header span,header li,[class*="header" i] a,[class*="header" i] summary,[class*="header" i] button,nav a')) {
       const t = (e.innerText || '').trim().replace(/\s+/g, ' ').toLowerCase(), r = e.getBoundingClientRect();
-      if (!t || t.length > 26 || said.has(t) || r.width < 8 || r.height < 6 || r.top < 0 || r.top > 210) continue;
+      if (!t || t.length > 26 || said.has(t) || r.width < 8 || r.height < 6 || r.top < 0 || r.top > 300) continue;
+      const S = '[aria-haspopup]:not([aria-haspopup="false"]),[aria-expanded],summary', opens = saidFirst && (!!e.closest(S) || (r.height < 90 && !!e.querySelector(S)));
+      if (r.top > 210 && !opens) continue;
       if (!e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       const x = r.left + r.width / 2, y = r.top + r.height / 2, hit = document.elementFromPoint(x, y);
       if (!hit || !(hit === e || e.contains(hit) || hit.contains(e))) continue;
-      said.add(t); out.push([t, x, y]); if (out.length >= max) break;
+      said.add(t); out.push([t, x, y, opens]); if (!saidFirst && out.length >= max) break;
     }
-    return out;
-  }, MAX_ITEMS);
+    // The items that say they open something come first: Fiesta Factory has twelve plain links ahead of its five menus,
+    // two of them dead in a copy that passed (Shopify, 2027-01-01). PRESERVE_OFF=menusSaidFirst
+    return saidFirst ? [...out.filter((o) => o[3]), ...out.filter((o) => !o[3]).slice(0, max)].slice(0, Math.max(max, Math.min(most, out.length))) : out;
+  }, [MAX_ITEMS, MAX_SAID, !ruleOff('menusSaidFirst')]);
   // What lies on each point of a grid under the header, and whether that is a part of a header or a menu.
   const grid = () => page.evaluate(() => {
     const ids = (window.__pvHmIds ||= new WeakMap()), out = [];
@@ -47,6 +51,8 @@ export async function probeHeaderMenus(page, places = {}) {
       const then = await grid(), stay = (g) => places[t].filter((k) => g[k][0] === then[k][0] && g[k][0] !== rest[k][0]);
       await page.mouse.move(700, 885); let g = rest, left = places[t];
       for (let n = 0; n < 5 && left.length; n++) { await sleep(400); g = await grid(); left = stay(g); }
+      // (Or it goes only as the pointer moves off its link over the rest of the header, as Fiesta Factory's menus do; 2027-01-01.)
+      if (left.length) { await page.mouse.move(x, y, { steps: 3 }); await sleep(250); await page.mouse.move(x, 16, { steps: 8 }); await sleep(600); await page.mouse.move(700, 885); await sleep(300); g = await grid(); left = stay(g); }
       if (left.length) { places[t] = places[t].filter((k) => !left.includes(k)); rest = g; }
     }
     out[t] = places[t].length;

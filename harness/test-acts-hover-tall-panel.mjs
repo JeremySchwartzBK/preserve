@@ -53,6 +53,16 @@ nav li{padding:14px 30px}.panel{position:absolute;top:120px;left:0;right:0;heigh
 <script>var T = [].slice.call(document.querySelectorAll('.t')), P = document.querySelectorAll('.panel');
 function show(k) { T.forEach(function (t, i) { t.setAttribute('aria-expanded', String(i === k)); P[i].classList.toggle('is-open', i === k); }); }
 document.querySelector('header').addEventListener('mouseover', function (e) { if (e.target.closest('.panel')) return; var t = e.target.closest('li'); show(t ? T.indexOf(t.querySelector('a')) : -1); });</script></body></html>`;
+  // The check sees such menus, behind more plain links than it used to look at, and not a window that came by itself.
+  const { probeHeaderMenus } = await import('./header-menus.mjs');
+  for (const off of ['', 'menusSaidFirst']) {
+    process.env.PRESERVE_OFF = off;
+    const q = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await q.setContent(STAYS.replace('<p>Shop</p>', `<p>${Array.from({ length: 12 }, (_, i) => `<a href="/l${i}">Link ${i}</a> `).join('')}</p>`)); await sleep(200);
+    const seen = await probeHeaderMenus(q);
+    if (off) assert.equal(seen.plates, undefined); else assert.ok(seen.plates > 1 && seen.cups > 1 && seen['link 0'] === 0 && seen['link 11'] === 0, JSON.stringify(seen));
+    await q.close();
+  }
   for (const off of ['', 'hoverHeader']) {
     process.env.PRESERVE_OFF = off;
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 } });
