@@ -13,6 +13,7 @@ import { intoView, slottedHelper, PROFILES, launch, sleep, nudgeSize, phoneRootC
 import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES, markStreamVideos, streamsSeen, streamVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
+import { styleStates } from './style-states.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED, hoverMarksOff, HOVER_MARKS_OFF, noteCurrent, putCurrent } from './interact.mjs';
 import { recordHoverScrub } from './hover-scrub.mjs';
 import { recordMenuLevels } from './menu-levels.mjs';
@@ -8746,6 +8747,8 @@ export async function capture(url, outDir, opts = {}) {
     // close; at the old limit of thirty SoccerMaxx's hero came one short on desktop, the round was never found, and its
     // fourteen dots did nothing in the copy while the phone copy's worked (Shopify working set, 2026-12-23).
     // PRESERVE_OFF=galleryRoundRoom)
+    // Looks a site's own style knows by a slide's exact style attribute, as attributes of their own (style-states.mjs).
+    if (!ruleOff('styleStates')) { const ss = await styleStates(page, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] })); if (ss) (info.styleStates ||= {})[prof] = ss; }
     if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, galleryRoom(recordLonger(pins)));
     if (!ruleOff('galleryMarkCopies')) await page.evaluate(stampGalleryParts).catch(() => {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
