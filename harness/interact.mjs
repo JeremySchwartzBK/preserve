@@ -1250,12 +1250,22 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // beside it. The site puts that back as the finger lands, the slide goes from under it, and the press opens nothing:
   // the last four of Little Big Bikes' six review films on a phone, 2026-12-27. The opening is put back where it stood,
   // and the slide is brought in by slideIn, below. PRESERVE_OFF=pressSlideAside)
-  const whereNow = (i) => page.evaluate(([i, hovs, back, head]) => {
+  const whereNow = (i) => page.evaluate(([i, hovs, back, head, aside]) => {
     const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e) return null;
     const g = back && e.closest('[data-pv-gal]'), views = [];
     for (let a = g ? e.parentElement : null; a; a = a === g ? null : a.parentElement) if (/hidden|clip/.test(getComputedStyle(a).overflowX)) views.push([a, a.scrollLeft]);
     e.scrollIntoView({ block: 'center', behavior: 'instant' });
     for (const [a, x] of views) if (a.scrollLeft !== x) a.scrollTo({ left: x, behavior: 'instant' });
+    // In a row that snaps to its cards, scrolling just far enough to show a button is undone at once by the snap: the row
+    // had been moved on by its own arrow, its first card's "Quick shop" stood off to the left when its turn came, and it
+    // opened nothing in the copy (Puntaloca, 2027-01-01). There the button's whole card is lined up. Other platforms.
+    // PRESERVE_OFF=pressRowAside
+    if (aside) for (let a = e.parentElement, it = e; a && a !== document.body; it = a, a = a.parentElement) {
+      if (a.scrollWidth <= a.clientWidth + 40 || !/auto|scroll/.test(getComputedStyle(a).overflowX)) continue;
+      const q = e.getBoundingClientRect(), v = a.getBoundingClientRect(), x = q.left + q.width / 2;
+      if (x < Math.max(0, v.left) || x > Math.min(innerWidth, v.right)) a.scrollTo({ left: a.scrollLeft + it.getBoundingClientRect().left - v.left - (parseFloat(getComputedStyle(a).scrollPaddingLeft) || 0), behavior: 'instant' });
+      break;
+    }
     let r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return null;
     // A part that opens within itself is pressed on its heading, the second time too: opened, the middle of a fold-out
     // row (or of a box that grew) is what it holds, the press that should shut it fell on the text there, and the row
@@ -1279,7 +1289,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     { const x = Math.min(innerWidth - 1, Math.max(0, r.left + r.width / 2)), y = Math.min(innerHeight - 1, Math.max(0, r.top + r.height / 2)), t = document.elementFromPoint(x, y);
       window.__pvCoveredBy = (window.__pvCoveredBy || []).concat([t ? t.tagName.toLowerCase() + (t.id ? '#' + t.id : '') + '.' + String(t.className).trim().split(/\s+/).slice(0, 2).join('.') : 'nothing']).slice(-5); }
     return null;
-  }, [i, hovIds, SHOP && !ruleOff('pressSlideAside'), SHOP && !ruleOff('pressHeading')]);
+  }, [i, hovIds, SHOP && !ruleOff('pressSlideAside'), SHOP && !ruleOff('pressHeading'), SHOP && !ruleOff('pressRowAside')]);
   // A header that slides back in after we scroll to an element can leave it covered for a moment: look again once.
   // Every platform but Squarespace: a control still covered may be under a pop-up that opened after the pass began.
   // Yellowbox Shoes' chat window (Re:amaze) opened over the whole phone page part way through: ten controls were
@@ -1520,6 +1530,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (out.slidIn) await slideIn(null);
     const kept0 = states.length; last = null;
     if (c.k === 'c' && c.pair >= 0 && hoverKept.has(c.pair)) { skip('opens on hover already'); continue; }
+    // (A dot that turns a row beside it has its own player, row-dots.mjs; what the pointer does to it is still recorded.)
+    if (c.k === 'c' && SHOP && await page.evaluate((i) => !!document.querySelector(`[data-preserve-ic~="${i}"][data-pv-rdj]`), c.i).catch(() => false)) { skip('a dot of a row'); continue; }
     if (c.row === 'rest') { skip('stands open already'); continue; }
     if (otherPlatform() && !ruleOff('timerClicks')) await page.evaluate(() => { if (window.__pvTimerClicksOff) window.__pvTimerClicksUntil = performance.now() + 30000; }).catch(() => {});
     if (process.env.PV_DEBUG_IA) console.log('interact try', c.i, c.k, Math.round((Date.now() - t0) / 1000) + 's', JSON.stringify(out.skipped));

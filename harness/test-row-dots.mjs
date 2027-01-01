@@ -61,6 +61,16 @@ try {
   await q.setContent((await q.content()).replace(/<script>[\s\S]*?<\/script>/, '') + ROW_DOTS_SCRIPT);
   await q.evaluate(() => { document.querySelectorAll('.track')[1].scrollLeft = 520; }); await sleep(300);
   assert.deepEqual(await q.evaluate(() => [...document.querySelectorAll('.pips')].map((p) => [...p.children].map((e) => (getComputedStyle(e).backgroundColor === 'rgb(17, 17, 17)' ? 1 : 0)).join(''))), ['100', '001', '10'], 'only the second card\'s dots move');
+  // Two dots on a photo, each naming an item of the row beside it, showing a label under the pointer (Puntaloca).
+  const spots = `<!doctype html><style>@keyframes pulse{to{outline:4px solid red}}body{margin:0;height:2500px}.photo{position:relative;width:500px;height:400px;background:#cde}.spot{position:absolute;left:100px;top:100px;width:40px;height:40px;background:rgba(90,9,20,.6)}#b{left:300px;top:250px}.spot.now{background:rgb(90,9,20);animation:pulse 1s infinite}.spot:hover{background:rgb(255,255,255)}.row{display:flex;overflow-x:auto;width:400px;height:200px}.row li{flex:0 0 100%;list-style:none}</style><div class="photo"><button class="spot now" id="a" aria-describedby="i1"></button><div><button class="spot" id="b" aria-describedby="i2"></button></div></div><ul class="row" style="padding:0"><li id="i1">One</li><li id="i2">Two</li></ul>`;
+  const wire = `<script>var r=document.querySelector('.row'),d=[a,b];d.forEach(function(e,k){e.onclick=function(){r.scrollTo({left:k*400,behavior:'smooth'});d.forEach(function(x){x.classList.toggle('now',x===e)})}})</script>`;
+  const h = await b.newPage({ viewport: { width: 1200, height: 900 } }); await h.setContent(spots + wire); const ho = await recordRowDots(h);
+  assert.equal(ho.kept, 1, JSON.stringify(ho)); await h.setContent((await h.content()).replace(/<script>[\s\S]*?<\/script>/, '') + ROW_DOTS_SCRIPT);
+  const look = () => h.evaluate(() => [Math.round(document.querySelector('.row').scrollLeft), ...['a', 'b'].map((i) => { const c = getComputedStyle(document.getElementById(i)); return c.backgroundColor + c.animationName; })].join());
+  const A = 'rgb(90, 9, 20)pulse', I = 'rgba(90, 9, 20, 0.6)none'; assert.equal(await look(), [0, A, I].join());
+  await h.click('#b'); await sleep(900); assert.ok((await look()).endsWith('rgb(255, 255, 255)pulse'), 'the pointer still shows: ' + await look()); await h.mouse.move(900, 800); await sleep(100); assert.equal(await look(), [400, I, A].join());
+  await h.click('#a'); await h.mouse.move(900, 800); await sleep(900); assert.equal(await look(), [0, A, I].join(), 'and back');
+  process.env.PRESERVE_OFF = 'namedDots'; await h.setContent(spots + wire); assert.equal((await recordRowDots(h)).rows, 0);
   process.env.PRESERVE_OFF = 'rowDots';
   const p = await b.newPage(); await p.setContent(html(js)); assert.equal((await recordRowDots(p)).rows, 0, 'switched off, nothing is looked for');
   console.log('row dots ok');

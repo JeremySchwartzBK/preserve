@@ -7,6 +7,8 @@
 // loads, does not cost the fade its place (custom-built sites, round 12, 2026-12-27; PRESERVE_OFF=introInstantDropped).
 // Also: a rise the site plays again just as the notes are read (Burnside replays a section's entrance as the page comes
 // back up) is still the opening it was (Shopify held-back stores, 2026-12-30; PRESERVE_OFF=introMidMove).
+// Also: a rise whose end is written in three dimensions ("translate3d(0px, 0px, 0px)") ends on the look the part stands at
+// (Puntaloca's words under its first photo, 2027-01-01; PRESERVE_OFF=introFlat3d).
 // Usage: node test-intro-same-dropped.mjs
 import http from 'node:http';
 import assert from 'node:assert/strict';
@@ -19,7 +21,9 @@ const live = `<!doctype html><meta name="viewport" content="width=device-width">
 <div id="b" style="width:200px;height:50px;background:#036">Button</div>
 <div id="w" style="width:200px;height:50px;background:#630">Word</div>
 <div id="m" class="go" style="width:200px;height:50px;background:#360">Heading</div><style>@keyframes up{from{transform:translateY(60px)}to{transform:translateY(0)}}#m.go{animation:up .6s ease}#m.re{animation:up 20s linear}</style>
+<div id="d" style="width:200px;height:50px;background:#306;transform:translateY(0px)">Rise</div>
 <script>
+document.getElementById('d').animate([{transform:'translate3d(0px, 24px, 0px)'},{transform:'translate3d(0px, 0px, 0px)'}],{duration:600,delay:100,fill:'both'});
 document.getElementById('h').animate([{transform:'none'},{transform:'matrix(1, 0, 0, 1, 0, 0)'}],{duration:16,delay:200,fill:'forwards'});
 document.getElementById('b').animate([{opacity:0},{opacity:1}],{duration:500,delay:200,easing:'ease',fill:'forwards'});
 const w = document.getElementById('w'); w.animate([{opacity:0},{opacity:0}],{duration:0,fill:'forwards'}); w.animate([{opacity:0},{opacity:1}],{duration:500,delay:50,fill:'forwards'});
@@ -35,7 +39,7 @@ const run = async () => {
   await page.waitForTimeout(4600);
   await page.evaluate(() => { document.getElementById('m').className = 're'; }); await page.waitForTimeout(400);
   await markIntros(page);
-  const r = await page.evaluate(() => ({ h: document.getElementById('h').getAttribute('data-pv-reveal'), b: document.getElementById('b').getAttribute('data-pv-reveal'), w: document.getElementById('w').getAttribute('data-pv-reveal'), m: document.getElementById('m').getAttribute('data-pv-reveal'), at: document.getElementById('m').getAnimations()[0].currentTime }));
+  const r = await page.evaluate(() => ({ h: document.getElementById('h').getAttribute('data-pv-reveal'), b: document.getElementById('b').getAttribute('data-pv-reveal'), w: document.getElementById('w').getAttribute('data-pv-reveal'), m: document.getElementById('m').getAttribute('data-pv-reveal'), d: document.getElementById('d').getAttribute('data-pv-reveal'), at: document.getElementById('m').getAnimations()[0].currentTime }));
   await ctx.close(); return r;
 };
 try {
@@ -46,6 +50,9 @@ try {
   assert.equal(JSON.parse(on.w).a.length, 1, 'only the fade is played: ' + on.w);
   assert.ok(on.m && JSON.parse(on.m).a[0].d === 600, 'the rise being replayed is kept as it opened: ' + on.m);
   assert.ok(on.at > 300 && on.at < 12000, 'and the replay goes on where it was: ' + on.at);
+  assert.ok(on.d && JSON.parse(on.d).a[0].d === 600, 'the rise written in three dimensions is kept: ' + on.d);
+  process.env.PRESERVE_OFF = 'introFlat3d';
+  assert.equal((await run()).d, null, 'with introFlat3d off it is lost');
   process.env.PRESERVE_OFF = 'introMidMove';
   assert.equal((await run()).m, null, 'with introMidMove off it is lost');
   process.env.PRESERVE_OFF = 'introSameDropped';
