@@ -23,10 +23,12 @@ alter table copy add column if not exists terms_version text;
 alter table copy add column if not exists terms_agreed_at timestamptz;
 
 -- Every start goes through request_copy_in (signed in, with extra pages, or with just an email), and that is the only
--- place a person's start inserts a copy; made-for-you and gifted Preserves will record theirs when claimed.
+-- place a person's start inserts a copy. A gifted copy (schema-gifts.sql, PR 658: cloned_from set) records nothing
+-- here: it carries the giver's font decisions and its recipient is never asked about fonts (Jeremy, 2026-12-30).
+-- Made-for-you Preserves record theirs when claimed. cloned_from is read through jsonb so this loads before that file.
 create or replace function copy_terms_at_start() returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if new.terms_version is null then
+  if new.terms_version is null and to_jsonb(new) ->> 'cloned_from' is null then
     select version into new.terms_version from terms_setting;
     if new.terms_version is not null then new.terms_agreed_at := now(); end if;
   end if;
