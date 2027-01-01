@@ -1263,6 +1263,7 @@ export const PACE_INIT = `(() => { if (window.__pvPace) return; const M = new Ma
   window.__pvPace = () => Math.max(0, ...M.values()); })()`;
 export async function recordGalleries(page, opts = {}) {
   await page.evaluate((v) => { window.__pvEndNote = v; }, otherPlatform() && !ruleOff('endNoteOnly'));
+  await page.evaluate((v) => { window.__pvDotsByPress = v; }, otherPlatform() && !ruleOff('dotsByPress'));
   await page.evaluate(([a, b, c, d, e]) => { window.__pvPickFrame = e; window.__pvDotsByPlace = d; window.__pvPlainPicks = a; window.__pvMarkOrder = b; window.__pvStatedPace = c; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked'), otherPlatform() && !ruleOff('statedPace'), otherPlatform() && !ruleOff('dotsByPlace'), otherPlatform() && !ruleOff('pickersInFrame')]).catch(() => {});
   const out = await recordGalleriesInPage(page, opts);
   // A row found by its own code's moves (SELF_ROWS_ARM) glides from step to step by a script tween: what was noted on
@@ -2188,7 +2189,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         }
       }
       const curOk = !!cObs && swapsOnly();
-      const moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])) && !(curOk && inCur(els[i])));
+      const dotsRead = new Set(), moving = els.map((_, i) => i).filter((i) => states.some((s) => s[i].some((v, k) => v !== states[0][i][k])) && !(curOk && inCur(els[i])));
       // A strip's spare slides can stay parked through every step (not crispy enough: twelve slides, six steps); they
       // are slides all the same, so they are numbered with the ones that moved.
       { const at = new Map(els.map((e, i) => [e, i])), byPar = new Map();
@@ -2390,6 +2391,24 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           if (window.__pvDbgPick) res.dbgPick = at.slice();
           const hit = at.filter((k) => k >= 0);
           if (hit.length >= picks.length / 2 && new Set(hit).size === hit.length) { pickAt = at; picks.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = at; }
+          // Dots the site itself lights a beat off its slides: Little Big Bikes' first dot stood lit for two reviews, its fifth
+          // for none, while a press on each brings up its own. Kept as read, the copy's dots ran one behind and two were lit
+          // at once (the player lights the pressed one, the recorded steps another; Shopify working set, 2027-01-01). Where the
+          // presses pair dots and slides one to one and one class name lights at most one dot at a time, but not each in
+          // its turn, the steps say what the presses say. (A bar that fills up dot by dot lights several: left alone.)
+          // Other platforms. PRESERVE_OFF=dotsByPress
+          if (window.__pvDotsByPress && pickAt && !res.join && !round && at.length === states.length && at.every((k) => k >= 0)) {
+            const own = picks.map((b) => { const i = els.indexOf(b); return i >= 0 ? i : els.findIndex((e) => e.contains(b) && picks.filter((q) => e.contains(q)).length === 1 && e.parentElement === picks[0].parentElement); });
+            const tok = (i, j) => String(states[i][j][0]).split(/\s+/).filter(Boolean), vary = new Set();
+            for (const j of own) if (j >= 0) { const all = states.map((_, i) => tok(i, j)); for (const t of all.flat()) if (!all.every((l) => l.includes(t))) vary.add(t); }
+            if (vary.size === 1 && own.filter((j) => j >= 0).length === picks.length) {
+              const t = [...vary][0], lit = states.map((_, i) => own.map((j, k) => (tok(i, j).includes(t) ? k : -1)).filter((k) => k >= 0));
+              if (lit.every((l) => l.length <= 1) && lit.some((l, i) => l.length !== 1 || at[l[0]] !== i) && new Set(lit.flat()).size < picks.length) {
+                own.forEach((j, k) => { dotsRead.add(j); states.forEach((st, i) => { const c = tok(i, j).filter((x) => x !== t); if (at[k] === i) c.push(t); st[j] = [c.join(' '), ...st[j].slice(1)]; }); if (!moving.includes(j)) { moving.push(j); els[j].setAttribute('data-pv-gi', moving.length - 1); } });
+                res.dotsByPress = lit.map((l) => l[0] ?? -1);
+              }
+            }
+          }
           // One that plays by itself and was found on a later slide (the recorder starts when it gets to it, so Betterment's
           // hero was saved on its third slide, while a visitor sees the first: the check at other widths found 70% of the
           // first screen different; custom-built sites, round 5, 2026-12-23): its first picker names the slide a visitor
@@ -2609,7 +2628,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (window.__pvSwiperNote) { const px = (e) => /(^|;)\s*width:\s*[\d.]+px/.test(e.getAttribute('style') || '');
         const tr = moving.map((i) => els[i]).find((e) => px(e) && /transform:[^;]*px/.test(e.getAttribute('style') || '') && e.parentElement && [...e.children].filter(px).length > 1);
         const vw = tr ? tr.parentElement.getBoundingClientRect().width : 0; if (vw > 50) { timed.sw = Math.round(vw * 10) / 10; tr.setAttribute('data-pv-gal-track', id); } }
-      { const out = (tab) => [...tab.values()].filter((v) => moving.includes(v.i)).map((v) => ({ f: v.f, t: v.t, s: v.s }));
+      { const out = (tab) => [...tab.values()].filter((v) => moving.includes(v.i) && !dotsRead.has(v.i)).map((v) => ({ f: v.f, t: v.t, s: v.s }));
         if (res.join) timed.join = res.join;
         const f = out(trF), b = out(trB); if (f.length) { timed.tr = { f, b }; res.transit = [f.length, b.length]; if (stagedFade) timed.sf = 1; }
         // (With no path seen, a row and the slides in it that both changed place are still not both moved: Hazlewood's
