@@ -310,7 +310,9 @@ export function settleScaledText() {
 }
 
 // Rows whose items run past their holder's edge (products side by side, moved by arrows or a swipe): the items in order
-// and which one shows first. Read twice, 2.5 s apart, so a row that moves by itself is left out. The Essential's
+// and which one shows first. Read twice, 2.5 s apart, so a row that moves by itself is left out; one that waits longer
+// between two steps is known by our own player's note on it (Rosie Ray's reviews step every three seconds and a bit,
+// and were held for standing one review on, 2027-01-01. PRESERVE_OFF=rowsSelfPlaying). The Essential's
 // Bestsellers and then its New Arrivals opened two and three products along in the Preserve and nothing said so
 // (Shopify working set, 2026-12-27).
 export const rowStarts = () => {
@@ -323,6 +325,8 @@ export const rowStarts = () => {
     let l = 0, r = innerWidth;
     for (let e = strip; e && e !== document.body; e = e.parentElement) { const c = getComputedStyle(e); if (c.display === 'none' || c.visibility === 'hidden') { r = l; break; } if (c.overflowX !== 'visible') { const q = e.getBoundingClientRect(); l = Math.max(l, q.left); r = Math.min(r, q.right); } }
     if (r - l < a.width * 0.6) continue;
+    const play = !window.__pvRowsAll && strip.closest('[data-pv-gal],[data-pv-swiper]');
+    if (play && /"auto(play)?":[1-9]/.test((play.getAttribute('data-pv-gal') || '') + (play.getAttribute('data-pv-swiper') || ''))) continue;
     on.sort((i, j) => rs[i].left - rs[j].left);
     if (rs[on[on.length - 1]].right <= r + 20 && rs[on[0]].left >= l - 20) continue; // all of it shows
     const names = on.map((i) => (kids[i].textContent || '').toLowerCase().replace(/[^\p{L}]+/gu, '').slice(0, 80));
@@ -411,6 +415,7 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
     if (process.env.PV_DEBUG_LAYOUT_PAINT) await page.evaluate(() => { window.__pvKeepPaint = 1; });
     const m = await page.evaluate(measure);
     if (otherPlatform() && !ruleOff('rowStarts')) {
+      if (ruleOff('rowsSelfPlaying')) await page.evaluate(() => { window.__pvRowsAll = 1; }).catch(() => {});
       const one = await page.evaluate(rowStarts).catch(() => []); await sleep(2500);
       const two = new Map((await page.evaluate(rowStarts).catch(() => [])).map((x) => [x.key, x.first]));
       m.rows = one.filter((x) => x.first && two.get(x.key) === x.first);

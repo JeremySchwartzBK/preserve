@@ -4064,8 +4064,13 @@ export function putArrowsRest() {
 // room when the page arrived takes none at the top of the copy, at any width. -> how many. PRESERVE_OFF=restSpacers
 export function putSpacers() {
   if (scrollY > 5) return 0; let n = 0;
+  // (Unless the bar is still held by the window as the page is saved: then the box is what keeps its place. The same
+  // store's phone theme never lets go of the bar once it has held it, and with the box at nothing the page's opening
+  // film began 70 px too high, half under the bar; 2027-01-01. PRESERVE_OFF=spacersHeld)
+  const holding = (e) => { const h = parseFloat(e.style.height) || 0; return h > 0 && !!e.parentElement && [...e.parentElement.querySelectorAll('*')].slice(0, 400).some((x) => { const r = x.getBoundingClientRect(); return Math.abs(r.height - h) <= 2 && r.width >= innerWidth * 0.5 && getComputedStyle(x).position === 'fixed' && r.top < 200; }); };
   for (const e of window.__pvSpacers || []) {
     if (!e.isConnected || e.firstElementChild || e.textContent.trim()) continue;
+    if (!window.__pvNoSpHeld && holding(e)) continue;
     let ws = null; try { ws = JSON.parse(e.getAttribute('data-pv-ws')); } catch {}
     if (ws && 'height' in ws) { delete ws.height; if (Object.keys(ws).some((k) => k !== '~')) e.setAttribute('data-pv-ws', JSON.stringify(ws)); else e.removeAttribute('data-pv-ws'); n++; }
     if (/^[\d.]+px$/.test(e.style.height) && parseFloat(e.style.height) > 0) { e.style.height = '0px'; n++; }
@@ -8921,6 +8926,7 @@ export async function capture(url, outDir, opts = {}) {
     if (otherPlatform() && !ruleOff('loadMore')) { const lm = await loadMore(page); if (lm && (lm.error || lm.length)) { (info.loadMore ||= {})[prof] = lm; await sleep(500); } }
     { const n = await noteRowPlaces(page); if (n) (info.rowPlaces ||= {})[prof] = { noted: n }; }
     if (!otherPlatform() || ruleOff('styleUnlock')) await page.evaluate(() => { window.__pvNoStyleUnlock = true; }).catch(() => {});
+    if (ruleOff('spacersHeld')) await page.evaluate(() => { window.__pvNoSpHeld = 1; }).catch(() => {});
     if (!otherPlatform() || ruleOff('restSpacers')) await page.evaluate(() => { window.__pvNoSpacers = 1; }).catch(() => {});
     if (!ruleOff('restClasses')) await page.evaluate(noteRest).catch(() => {});
     if (otherPlatform() && !ruleOff('currentFirst')) await page.evaluate(noteCurrent).catch(() => {});

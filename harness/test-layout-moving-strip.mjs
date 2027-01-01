@@ -6,7 +6,7 @@ import http from 'node:http';
 process.env.PRESERVE_PLATFORM = 'shopify';
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
-import { probeLayout, compareLayout } from './layout.mjs';
+import { probeLayout, compareLayout, rowStarts } from './layout.mjs';
 
 const page = (delay, pad) => `<!doctype html><title>Home</title><style>body{margin:0}@keyframes run{to{transform:translateX(-4000px)}}
 .strip{display:flex;width:max-content;animation:run 20s linear infinite;animation-delay:${delay}s}.strip div{width:400px;height:60px;flex:none}
@@ -23,6 +23,14 @@ const b = await launch(), u = `http://127.0.0.1:${srv.address().port}`;
 const live = await probeLayout(b, `${u}/live`), copy = await probeLayout(b, `${u}/copy`, { isCopy: true }), moved = await probeLayout(b, `${u}/copy-moved`, { isCopy: true });
 const lateH = async (off) => { if (off) process.env.PRESERVE_OFF = off; const m = await probeLayout(b, `${u}/grows`); delete process.env.PRESERVE_OFF; return m.blocks.late?.box; };
 const reached = await lateH(''), stopped = await lateH('layoutWalkGrows');
+// A row that plays by itself is left out by the copy's own note, however long it waits (Rosie Ray's reviews, 2027-01-01).
+{
+  const rp = await b.newPage(); const names = ['tee', 'mug', 'cap', 'sock', 'coat', 'belt'];
+  const made = (auto) => `<!doctype html><body style="margin:0"><section id="r" style="width:600px;overflow:hidden"><div data-pv-gal='{"id":0,"auto":${auto}}'><div style="display:flex">${names.map((n) => `<div style="flex:0 0 200px;height:200px">${n}</div>`).join('')}</div></div></section></body>`;
+  const seen = async (auto, all) => { await rp.setContent(made(auto)); return rp.evaluate(`window.__preserveAnchor = () => ({ blockId: 'r' }); window.__pvRowsAll = ${all ? 1 : 0}; (${rowStarts})().length`); };
+  assert.equal(await seen(0), 1, 'a row that waits for the visitor is compared'); assert.equal(await seen(3000), 0, 'one that plays is not'); assert.equal(await seen(3000, true), 1, 'the rule off: it is, as before');
+  await rp.close();
+}
 await b.close(); srv.close();
 assert.notDeepEqual(reached, stopped, 'the part near the end is measured once it has come in: ' + JSON.stringify([reached, stopped]));
 assert.equal(live.blocks.word?.moves, true, 'the strip is seen to travel: ' + JSON.stringify(live.blocks.word) + (live.error || ''));
