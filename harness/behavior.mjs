@@ -139,7 +139,11 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     // a menu button that is out of the window is not one the copy fails to open (Shopify working set, 2026-12-28).
     // Read before the page has moved at all: brought back up in one jump, the live header stays away too.
     // Not Squarespace until a site check there. PRESERVE_OFF=topBarMissing
-    if (otherPlatform() && !ruleOff('topBarMissing')) out.atTop = await page.evaluate(() => {
+    // And when none is drawn yet, read again once the header's own opening has played (up to five seconds, the page
+    // still unmoved): Oscar Health fades its header in 1.3 s after it opens, on the live page and in the copy alike, and
+    // the copy, served in an instant, was read before it had begun (custom-built sites, held back, 2026-12-30).
+    // PRESERVE_OFF=topBarOpening
+    const topNow = () => page.evaluate(() => {
       let n = 0, best = null; const seen = new Set();
       for (const h of document.querySelectorAll('header,#header,.header,[role="banner"]')) for (const e of h.querySelectorAll('a,button,summary,[role="button"],img,svg')) {
         if (seen.has(e)) continue; seen.add(e); const b = e.getBoundingClientRect();
@@ -148,6 +152,13 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       }
       return { n, at: best && window.__preserveAnchor ? window.__preserveAnchor(best) : null };
     }).catch(() => null);
+    if (otherPlatform() && !ruleOff('topBarMissing')) {
+      out.atTop = await topNow();
+      if (out.atTop && !out.atTop.n && !ruleOff('topBarOpening')) {
+        const until = await page.evaluate(() => { let end = 0; for (const h of document.querySelectorAll('header,#header,.header,[role="banner"]')) for (const e of [h, ...h.querySelectorAll('*')]) for (const a of e.getAnimations?.() || []) { const t = a.effect?.getComputedTiming?.(); if (t && Number.isFinite(t.endTime) && a.playState !== 'finished') end = Math.max(end, t.endTime - (a.currentTime || 0)); } return end; }).catch(() => 0);
+        if (until > 0) { await sleep(Math.min(5000, until + 200)); out.atTop = (await topNow()) || out.atTop; }
+      }
+    }
     const vh = await page.evaluate(() => innerHeight), vw = await page.evaluate(() => innerWidth);
     // Through the page once, so lazy pictures load and entrance animations have run before anything is compared.
     const H = await page.evaluate(() => document.documentElement.scrollHeight);
