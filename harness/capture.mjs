@@ -1017,6 +1017,11 @@ export function snapshotDom() {
     // (A side that matches the box here is cut where the other window widths showed it cut, if they agree: widthSizes.)
     const seen = (k) => { const L = (!window.__pvNoFitSeen && img.__pvFitAt?.[k]) || []; return L.length && Math.max(...L) - Math.min(...L) <= 3 ? L[0] : 50; };
     const at = (o, box, size, k) => (Math.abs(box - size) < 1.5 ? seen(k) : Math.max(0, Math.min(100, Math.round(o / (box - size) * 1000) / 10)));
+    // Written wider than it may be: the site's styles cap the picture at its box's width ("max-width: 100%") while its
+    // height still fills it, so the browser draws the whole picture squeezed into the box, and its visitors see that (a
+    // winery's first screen on a phone: the copy showed an enlarged middle strip instead; 2027-01-01). The copy
+    // squeezes it too. window.__pvNoFitSqueezed (PRESERVE_OFF=fitSqueezed)
+    if (fit === 'cover' && !window.__pvNoFitSqueezed && w > img.offsetWidth + 1.5 && Math.abs(img.offsetWidth - pw) < 1.5 && Math.abs(img.offsetHeight - ph) < 1.5 && getComputedStyle(img).objectFit === 'fill' && Math.abs(img.getBoundingClientRect().left - p.getBoundingClientRect().left) < 1.5) { img.setAttribute('data-pv-fit', 'fill 50% 50%'); if (ps.position === 'static') p.setAttribute('data-pv-fitbox', ''); continue; }
     img.setAttribute('data-pv-fit', `${fit} ${at(l, pw, w, 'x')}% ${at(t, ph, h, 'y')}%`);
     if (ps.position === 'static') p.setAttribute('data-pv-fitbox', '');
   }
@@ -8666,6 +8671,7 @@ export async function capture(url, outDir, opts = {}) {
     if (ruleOff('selectShown')) await page.evaluate(() => { window.__pvNoSelects = 1; }).catch(() => {}); else await page.evaluate(noteSelects).catch(() => {});
     // …and every half second from here on: one that loops is running only until our own steps hold the page still.
     if (!ruleOff('scriptRunAnims')) await page.evaluate(`(${noteScriptRun})(); if (!window.__pvRunIv) window.__pvRunIv = setInterval(${noteScriptRun}, 500);`).catch(() => {});
+    if (ruleOff('fitSqueezed')) await page.evaluate(() => { window.__pvNoFitSqueezed = 1; }).catch(() => {});
     if (ruleOff('fitSeen')) await page.evaluate(() => { window.__pvNoFitSeen = 1; }).catch(() => {});   // PRESERVE_OFF=fitSeen: a photo's cut on a side that matches its box is taken as centred
     if (ruleOff('promoHides')) await page.evaluate(() => { window.__pvNoPromoHides = 1; }).catch(() => {});
     if (ruleOff('chatWindow')) await page.evaluate(() => { window.__pvNoChatWin = 1; }).catch(() => {});

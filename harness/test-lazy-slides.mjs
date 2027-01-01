@@ -13,14 +13,16 @@ var w=el.swiper={params:{loop:false},activeIndex:0,get slides(){return [].slice.
 add(4);draw();document.getElementById('next').onclick=function(){w.slideNext()};var P=document.getElementById('plain'),moves=0;P.swiper={params:{loop:false},activeIndex:0,slides:[].slice.call(P.firstChild.children),slideNext:function(){moves++},slideTo:function(){moves++}};</script></body>`;
 const b = await launch();
 try {
-  const read = async (off) => {
+  const read = async (off, afresh) => {
     if (off) process.env.PRESERVE_OFF = 'lazySlides'; else delete process.env.PRESERVE_OFF;
     const p = await b.newPage(); await p.setContent(HTML);
-    const r = await lazySlides(p, { wait: 120 }), at = await p.evaluate(() => w.activeIndex); await fillSlides(p); delete process.env.PRESERVE_OFF;
+    const r = await lazySlides(p, { wait: 120 }), at = await p.evaluate(() => w.activeIndex); if (afresh) await p.evaluate(() => { while (wr.children.length > 4) wr.lastChild.remove(); w.activeIndex = 0; draw(); }); await fillSlides(p); delete process.env.PRESERVE_OFF;
     const o = await p.evaluate(() => ({ cards: [...document.querySelectorAll('#r .swiper-slide')].map((e) => (e.textContent.match(/number (\d+)/g) || []).join()), moves, next: !!window.__pvRowArrows?.has(document.getElementById('next')) })); await p.close(); return { r, at, ...o };
   };
   const on = await read();
+  // (afresh: the add-on starts its row again with its first four cards before the page is saved)
   assert.deepEqual(on.cards, Array.from({ length: 9 }, (_, i) => 'number ' + (i + 1)), 'every card once, and full: ' + JSON.stringify(on.cards));
+  assert.deepEqual((await read(false, true)).cards, on.cards, 'the cards added on the way are there though the row was started afresh');
   assert.equal(on.at, 0, 'the row is back on its first card'); assert.ok(on.next, 'its arrow is known as its own');
   assert.equal(on.moves, 0, 'a row whose cards are all there is not touched');
   assert.deepEqual(on.r, [{ cards: 9, first: 4, held: 9 }]);

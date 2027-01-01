@@ -5,6 +5,7 @@
 // Usage: node test-fit-held.mjs   (needs Playwright's Chromium)
 import assert from 'node:assert/strict';
 import { launch, sleep } from './lib.mjs';
+import { snapshotDom } from './capture.mjs';
 import { load } from 'cheerio';
 import { FIT_HOLD_SCRIPT, dropFitActStyles } from './build.mjs';
 
@@ -37,5 +38,16 @@ try {
   await page.setViewportSize({ width: 1000, height: 800 }); await sleep(200);
   const [h2, s2] = await size();
   assert.equal(h2, s2, 'a change of the window fits the picture to its box again, as the site\'s script does');
+  // A picture written wider than its box but capped at the box's width is squeezed into it, not cut (a phone's first
+  // screen, 2027-01-01); without the cap it is cut, as before. capture.mjs, PRESERVE_OFF=fitSqueezed
+  const PIC = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#a33"/></svg>');
+  const marked = async (cap, off) => {
+    await page.setContent(`<!doctype html><body style="margin:0"><div style="position:relative;width:390px;height:844px;overflow:hidden"><img src='${PIC}' style="display:block;position:relative;left:-438px;top:0px;width:1266px;height:844px"></div><style>${cap ? 'img{max-width:100%;left:0!important}' : ''}</style></body>`);
+    await page.evaluate((o) => { window.__pvNoFitSqueezed = o; }, off); await page.evaluate(`(${snapshotDom})()`);
+    return page.evaluate(() => document.querySelector('img').getAttribute('data-pv-fit'));
+  };
+  assert.equal(await marked(true), 'fill 50% 50%', 'capped: the whole picture, squeezed');
+  assert.match(await marked(false) || '', /^cover /, 'not capped: cut');
+  assert.match(await marked(true, 1) || '', /^cover /, 'with the rule off it was cut');
   console.log('fit held: ok');
 } finally { await browser.close(); }

@@ -446,6 +446,35 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
   return out;
 }
 
+// Blocks whose only movement on the live page is words that flip between two sizes less than a pixel or two apart: code
+// that fits a heading to its box can fail to settle and sizes it again many times a second (a restaurant's headings went
+// 44.6, 44.9, 45.3 px and back). Nobody set that as a movement, and the copy, which fits them once, was held as
+// "moves by itself on the live page but stays still" (cause list, 2027-01-01). Watched frame by frame: the size of some
+// words changes back and forth by under 3 in 100, nothing in the block moves or grows by more than 3 px or 2 in 100 of its width, nothing fades, and
+// there is no animation, film, drawing surface or frame in it. -> the blocks, of those asked, that only flicker.
+// PRESERVE_OFF=textFlicker (gate.mjs)
+export async function textFlickers(browser, url, profileName, ids, { ms = 3000, settle = 2500 } = {}) {
+  const ctx = await browser.newContext({ ...PROFILES[profileName].context }), out = new Set();
+  try {
+    const page = await ctx.newPage(); await page.goto(url, { waitUntil: 'load', timeout: 60000 }).catch(() => {}); await sleep(settle); await hideOverlays(page).catch(() => {});
+    for (const id of ids) {
+      const only = await page.evaluate(async ([id, ms]) => {
+        const e = document.getElementById(id) || document.querySelector(`[data-section-id="${CSS.escape(id)}"]`); if (!e) return false;
+        e.scrollIntoView({ block: 'center', behavior: 'instant' }); await new Promise((r) => setTimeout(r, 1200));
+        if (e.querySelector('video,canvas,iframe') || e.getAnimations({ subtree: true }).some((a) => a.playState === 'running')) return false;
+        const L = [e, ...e.querySelectorAll('*')].slice(0, 400), look = () => { const y = e.getBoundingClientRect().top; return L.map((x) => { const r = x.getBoundingClientRect(), c = getComputedStyle(x); return [r.left, r.top - y, r.width, r.height, +c.opacity * 100, parseFloat(c.fontSize)]; }); };
+        const was = look(), lo = was.map((v) => [...v]), hi = was.map((v) => [...v]); let flips = 0, last = was;
+        for (const t0 = performance.now(); performance.now() - t0 < ms;) { await new Promise((r) => requestAnimationFrame(r)); const now = look();
+          if (now.some((v, i) => Math.abs(v[5] - last[i][5]) > 0.01)) flips++; last = now;
+          now.forEach((v, i) => v.forEach((n, k) => { if (n < lo[i][k]) lo[i][k] = n; if (n > hi[i][k]) hi[i][k] = n; })); }
+        return flips >= 4 && lo.every((v, i) => v.every((n, k) => hi[i][k] - n <= (k === 5 ? 0.03 * n : k === 4 ? 1 : Math.max(3, 0.02 * was[i][2]))));
+      }, [id, ms]).catch(() => false);
+      if (only) out.add(id);
+    }
+  } finally { await ctx.close().catch(() => {}); }
+  return out;
+}
+
 // Which parts of the page move by themselves (custom code stage one, Jeremy 2026-10-29: a widget that moved or reacted
 // on the live site but is still in the Preserve is a fidelity gap; one still in both needs no note). The first few
 // screens are each watched for a couple of seconds with fixed and sticky parts hidden, and each block whose pixels

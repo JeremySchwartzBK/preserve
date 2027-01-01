@@ -8,7 +8,7 @@ import { deadRows, stuckRows, menuStays } from './menu-levels.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { check, diffPct, firstScreenInTurn, probeGalleries, probeMotion, screensOf, movesByItself, opensInView, probeStuck, probePhoneMenu, probeMenuRow, menuLostLinks, menuMisplaced, menuFootOff, countBrokenImages } from './check.mjs';
+import { check, diffPct, firstScreenInTurn, probeGalleries, probeMotion, screensOf, movesByItself, textFlickers, opensInView, probeStuck, probePhoneMenu, probeMenuRow, menuLostLinks, menuMisplaced, menuFootOff, countBrokenImages } from './check.mjs';
 import { loadPins, shootPins, comparePins } from './pins.mjs';
 import { MOVE_FAMILY, codeOf } from './fix-menu.mjs';
 import { PROFILES, launch, sleep, OVERLAY_SELECTORS, markPromos, fullPageShot, fontSwapsFor, routeFontSwaps, OVERLAY_HIDE_CSS, hideOverlays, pastBotWall, gotoSteady, otherPlatform } from './lib.mjs';
@@ -582,6 +582,8 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
           const { live: live2, copy } = await secondLook(); copy2 = copy;
           const again = new Set(heldStill(live2, copy2).map(([k]) => k)); frozen = frozen.filter(([k]) => again.has(k));
         }
+        // Words the site's own fitting code never stops resizing, by under a pixel or two, are not a movement (check.mjs textFlickers).
+        if (frozen.length && frozen.length <= 6 && !ruleOff('textFlicker')) { const ids = frozen.map(([, m]) => m.at?.blockId).filter(Boolean), fl = ids.length ? await withBrowser((b) => textFlickers(b, url, prof, ids)).catch(() => new Set()) : new Set(); frozen = frozen.filter(([, m]) => !fl.has(m.at?.blockId)); }
         frozen = frozen.map(([, m]) => m.at);
         // For the person's pins about movement (judged at the end): what moves live, and what was seen moving here. A pin
         // only reads "looks fixed" when its part was actually seen moving in the copy.

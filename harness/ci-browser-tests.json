@@ -30,6 +30,7 @@
   {"name": "A slideshow the site glides with its own CSS from the first move on is left to that glide from the first press", "file": "test-gallery-own-glide-first.mjs", "secs": 10},
   {"name": "A fading slideshow keeps the slide going out drawn until the copy's fade is over", "file": "test-gallery-fade-hidden.mjs", "secs": 10},
   {"name": "A style that knows the slide in front by its exact style attribute goes on lighting it in the copy", "file": "test-style-states.mjs", "secs": 50},
+  {"name": "A reviews row that draws only the cards near the one in front is saved with every card, once", "file": "test-lazy-slides.mjs", "secs": 15},
   {"name": "A finger swipe that starts on a slideshow's own arrow moves the slideshow, a swipe we try never sends a phone page back, and a press on the picture turns the slideshow where it does live", "file": "test-gallery-swipe-from-arrow.mjs", "secs": 200},
   {"name": "A slideshow arrow hidden during capture is shown again as it was when the slideshow was recorded", "file": "test-gallery-arrows-rest.mjs", "secs": 20},
   {"name": "A row arrow our presses switched off is put back as it looked when the page opened", "file": "test-gallery-arrows-at-open.mjs", "secs": 8},
