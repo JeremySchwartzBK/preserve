@@ -1222,7 +1222,64 @@ export async function recordGalleries(page, opts = {}) {
   try { await swipeTests(page, out); } finally { await page.evaluate(() => document.getElementById('pv-swipe-pass')?.remove()).catch(() => {}); }
   return out;
 }
+// Does a plain press on the picture turn the slideshow? Squarespace's gallery block goes on to the next one on a press
+// anywhere on it, and the copy did nothing (the cause list, 2027-01-01). Pressed only where the page itself listens for a
+// press on the slideshow or on what lies under the pointer, never on a link, a button or a picture that opens larger.
+// Twice towards the right side and once towards the left: one that goes back from its left side is noted as such. One that
+// plays by itself is pressed soon after it has turned, so its own next turn can't be taken for an answer.
+// cfg.press: 1 = on, wherever it is pressed; 2 = back from the left half. PRESERVE_OFF=galleryPress
+const PRESS_NOT = 'a[href],button,[role="button"],input,select,textarea,label,summary,video,audio,iframe,[contenteditable],[class*="lightbox" i],[data-lightbox],[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick]';
+async function pressTests(page, out) {
+  const touch = (page.viewportSize()?.width || 1440) < 768, url = page.url();
+  for (const r of out) {
+    if (r.strip || r.id === undefined || !(r.steps > 1)) continue;
+    try {
+      const at = await page.evaluate(([id, not]) => {
+        const L = window.__pvL; if (!L) return null;
+        const g = [...document.querySelectorAll('[data-pv-gal]')].find((e) => { try { return JSON.parse(e.getAttribute('data-pv-gal')).id === id; } catch { return false; } });
+        if (!g || g.closest('a[href],button')) return null;
+        const hears = (e) => { for (let a = e; a; a = a.parentElement) { if (L.own.has(a) || L.reg.get(a)?.c) return true; if (a === g) return false; } return false; };
+        if (![g, ...g.querySelectorAll('*')].some((e) => L.own.has(e) || L.reg.get(e)?.c)) return null;
+        g.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const wide = [...g.querySelectorAll('[data-pv-gi]')];
+        window.__pvPr = { g,
+          // Which slides are drawn in the slideshow's box now.
+          on: () => { const q = g.getBoundingClientRect(); return wide.map((e, i) => { let o = 1; for (let a = e; a && a !== g; a = a.parentElement) o *= +getComputedStyle(a).opacity; const b = e.getBoundingClientRect(), w = Math.min(b.right, q.right) - Math.max(b.left, q.left); return o > 0.5 && b.height > 0 && w > b.width / 2 && getComputedStyle(e).visibility !== 'hidden' ? i : -1; }).filter((i) => i >= 0).join(); },
+          at: (f) => { const q = g.getBoundingClientRect(), x = q.left + q.width * f, y = Math.max(10, Math.min(innerHeight - 10, q.top + q.height / 2)), e = document.elementFromPoint(x, y); return e && g.contains(e) && hears(e) && !(e.closest(not) && g.contains(e.closest(not))) ? { x, y } : null; } };
+        return { auto: +JSON.parse(g.getAttribute('data-pv-gal')).auto || 0 };
+      }, [r.id, PRESS_NOT]);
+      if (!at || (at.auto && at.auto < 3000)) continue;
+      await sleep(700);
+      const on = () => page.evaluate(() => window.__pvPr.on());
+      // Settled: for one that plays by itself, 1.2 s after a turn of its own; else when it holds still.
+      const quiet = async () => {
+        const from = await on(); let last = from, since = Date.now(); const t0 = since;
+        while (Date.now() - t0 < (at.auto ? at.auto + 3000 : 4000)) {
+          await sleep(150); const n = await on(); if (n !== last) { last = n; since = Date.now(); }
+          if (Date.now() - since > 1200 && (!at.auto || since > t0)) return last;
+        }
+        return at.auto ? null : last;
+      };
+      const press = async (f) => {
+        const was = await quiet(), q = was === null ? null : await page.evaluate((v) => window.__pvPr.at(v), f);
+        if (!q) return null;
+        if (touch) await page.touchscreen.tap(q.x, q.y); else await page.mouse.click(q.x, q.y);
+        await sleep(Math.min(1100, at.auto ? at.auto - 1700 : 1100));
+        if (page.url() !== url) return { gone: true };
+        const now = await on(); return { was, now, went: now !== was };
+      };
+      const one = await press(0.75), two = one?.went ? await press(0.75) : null, left = two?.went ? await press(0.2) : null;
+      if (one?.gone || two?.gone || left?.gone) { r.pressError = 'a press changed the address'; return; }
+      // One that answered by opening something over the page instead: shut again.
+      if (one && !one.went) await page.keyboard.press('Escape').catch(() => {});
+      r.press = two?.went ? (left?.went && left.now === two.was && left.now !== two.now && r.steps > 2 ? 2 : 1) : 0;
+      if (r.press) await page.evaluate((v) => { const g = window.__pvPr.g, c = JSON.parse(g.getAttribute('data-pv-gal')); c.press = v; g.setAttribute('data-pv-gal', JSON.stringify(c)); }, r.press);
+      await page.evaluate((id) => window.__pvHome && window.__pvHome[id] && window.__pvHome[id](), r.id);
+    } catch (e) { r.pressError = String(e.message).split('\n')[0]; }
+  }
+}
 async function swipeTests(page, out) {
+  if (Array.isArray(out) && !ruleOff('galleryPress')) await pressTests(page, out);
   // Can a visitor drag the strip? Only a real pointer tells: press on it, move 60 pixels and see whether the slides
   // came along, then move back and let go where the press began, so it rests where it was. (The reel on borrachito
   // does not follow a drag; list carousels do.) The click that would follow is swallowed so no link opens.

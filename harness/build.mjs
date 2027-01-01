@@ -963,7 +963,12 @@ g.addEventListener('pointermove',function(e){if(sx!==null&&Math.abs(e.clientX-sx
 g.addEventListener('pointerup',function(e){if(sx===null)return;var dx=e.clientX-sx,dy=e.clientY-sy;sx=null;setTimeout(function(){moved=false},30);
 if(cfg.swipe!==0&&Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){slide(dx<0?1:-1);restart()}},true);
 g.addEventListener('pointercancel',function(){sx=null},true);
-g.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
+// (A press on the picture itself turns one that does so live: cfg.press, capture.mjs pressTests. The click a mouse drag ends
+// with counts too where the live one knows no drag of its own. window.__pvNoGalPress switches it off.)
+var PR=window.__pvNoGalPress?0:cfg.press;
+g.addEventListener('click',function(e){if(moved&&!(PR&&cfg.swipe===0)){e.preventDefault();e.stopImmediatePropagation();moved=false;return}moved=false;
+if(!PR||away())return;var q=e.target.closest('a[href],button,[role="button"],input,select,textarea,label,summary,video,audio,iframe,[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick]');if(q&&g.contains(q))return;
+var r=g.getBoundingClientRect();slide(PR===2&&e.clientX<r.left+r.width/2?-1:1);restart()},true);
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y';
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(cur||trk)draw(cur,false)},60)});
