@@ -553,7 +553,16 @@ export async function pressMenuShut(page, openMenu) {
       const x = r.left + r.width / 2, y = r.top + r.height / 2, h = document.elementFromPoint(x, y);
       return { k, named, ok: !away && (named || bare) && r.width <= 100 && r.height <= 100 && r.top < innerHeight * 0.4 && !!h && (e.contains(h) || h.contains(e)), at: [Math.round(x), Math.round(y)] }; })
       .filter((x) => x.ok).sort((a, b) => b.named - a.named || a.at[1] - b.at[1]).slice(0, 3).map(({ named, at }) => ({ named, at })); }, open);
-  if (opener) signs.push({ at: opener });
+  // An X that is no button to the browser, only an element of the site's own shown as something to press and called "close"
+  // (Homebred's), is pressed first; and the spot the menu's button stood on is left alone where a link that goes elsewhere
+  // has come to lie there, which said "shuts" of the live page and "stays" of the copy (2027-01-01). PRESERVE_OFF=menuSignPlain
+  if (!ruleOff('menuSignPlain')) {
+    const more = await page.evaluate(() => [...document.querySelectorAll('[aria-label*="close" i],[title*="close" i],[class*="close" i],[id*="close" i]')].map((e) => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, h = r.width > 4 && r.height > 4 && document.elementFromPoint(x, y), l = e.closest('a[href]');
+      return h && (e === h || e.contains(h)) && r.width <= 100 && r.height <= 100 && y < innerHeight * 0.4 && getComputedStyle(e).cursor === 'pointer' && !(l && !/^(#.*|javascript:.*)?$/.test(l.getAttribute('href'))) ? { named: true, at: [Math.round(x), Math.round(y)] } : null; }).filter(Boolean).slice(0, 2));
+    signs.unshift(...more.filter((m) => !signs.some((s) => s.named && Math.hypot(s.at[0] - m.at[0], s.at[1] - m.at[1]) < 12)));
+  }
+  const goes = !!opener && !ruleOff('menuSignPlain') && await page.evaluate(([x, y]) => { const l = document.elementFromPoint(x, y)?.closest('a[href]'); return !!l && !/^(#.*|javascript:.*)?$/.test(l.getAttribute('href')); }, opener);
+  if (opener && !goes) signs.push({ at: opener });
   for (const s of signs) {
     await page.touchscreen.tap(...s.at); await sleep(1100);
     if (page.url().split('#')[0] !== from) return { state: 'left the page' };

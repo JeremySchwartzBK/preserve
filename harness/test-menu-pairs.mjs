@@ -65,5 +65,10 @@ try {
     await p.route('http://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: html })); await p.goto('http://copy.test/'); const r = await pressMenuShut(p, async () => { await p.locator('#burger').tap(); return true; }); await c.close(); return r; };
   const [live, good, bad] = await Promise.all([shuts(page(code)), shuts(on.html), shuts(on.html, () => { window.__pvNoShutWords = 1; })]);
   assert.deepEqual([live.shut, menuStays(live, good), menuStays(live, bad)], [true, false, true], JSON.stringify([live, good, bad]));
+  // An X that is only an element of the site's own, called "close", in a menu that lays a link where its button stood (Homebred).
+  const plain = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}#burger{width:60px;height:60px}#drawer{position:fixed;inset:0;background:#fff;display:none}#drawer.open{display:block}li{height:60px}x-shut{position:absolute;right:20px;top:20px;width:20px;height:20px;cursor:pointer}</style></head><body><button id="burger" onclick="drawer.className='open'">=</button>
+<div id="drawer"><ul style="margin:0;padding:0">${['Search', 'Women', 'Men', 'Shoes', 'Sale'].map((w) => `<li><a href="/go/${w}">${w}</a></li>`).join('')}</ul><x-shut aria-label="close" onclick="drawer.className=''"><svg width="20" height="20"></svg></x-shut></div></body></html>`;
+  assert.equal((await shuts(plain)).shut, true, 'the plain X is found and pressed');
+  process.env.PRESERVE_OFF = 'menuSignPlain'; assert.notEqual((await shuts(plain)).shut, true, 'without the rule it is not'); delete process.env.PRESERVE_OFF;
 } finally { await browser.close(); }
 console.log('menu pairs: ok');

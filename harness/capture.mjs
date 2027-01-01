@@ -1214,6 +1214,7 @@ export const PACE_INIT = `(() => { if (window.__pvPace) return; const M = new Ma
   window.clearInterval = function (id) { M.delete(id); return clr.call(window, id); };
   window.__pvPace = () => Math.max(0, ...M.values()); })()`;
 export async function recordGalleries(page, opts = {}) {
+  await page.evaluate((v) => { window.__pvEndNote = v; }, otherPlatform() && !ruleOff('endNoteOnly'));
   await page.evaluate(([a, b, c, d, e]) => { window.__pvPickFrame = e; window.__pvDotsByPlace = d; window.__pvPlainPicks = a; window.__pvMarkOrder = b; window.__pvStatedPace = c; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked'), otherPlatform() && !ruleOff('statedPace'), otherPlatform() && !ruleOff('dotsByPlace'), otherPlatform() && !ruleOff('pickersInFrame')]).catch(() => {});
   const out = await recordGalleriesInPage(page, opts);
   // A row found by its own code's moves (SELF_ROWS_ARM) glides from step to step by a script tween: what was noted on
@@ -1896,6 +1897,10 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       if (!step) continue;
       if (inst) await idle();
       const states = [await settle()], dt = [0], holds = [null];
+      const looks = () => { const b = block.getBoundingClientRect(); return els.map((e) => { const q = e.getBoundingClientRect(), c = getComputedStyle(e); return [q.left - b.left, q.top - b.top, q.width, q.height].map(Math.round).join() + c.opacity + c.visibility + c.display + c.backgroundColor; }).join('|'); };
+      const onlyNote = (a, b) => a.length === b.length && a.every((x, i) => { const y = b[i]; if (x[0] !== y[0] || x[1] !== y[1]) return false; if (x[2] === y[2]) return true;
+        const A = x[2].split('\u001f'), B = y[2].split('\u001f'); return [...A.filter((t) => !B.includes(t)), ...B.filter((t) => !A.includes(t))].every((t) => /^data-[\w-]*(transition|direction)[\w-]*(=|$)/i.test(t)); });
+      let seenLast = null;
       if (cObs) kid0 = els.map((e) => [...e.children]);
       // What a part passes through on its way from one step to the next: Squarespace's gallery-section slideshows mark
       // the slide coming in for one frame (so it starts see-through and small), then mark it shown, and keep the one
@@ -2007,6 +2012,13 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
         // same classes and state attributes as the first slide after they had changed.
         const now = performance.now(), gap = Math.round(now - tPrev); tPrev = now;
         if (same(s, states[0]) || (classes(s) === classes(states[0]) && states.some((x) => classes(x) !== classes(states[0])))) { res.stop = 'back to the first slide'; dt[0] = gap; break; }
+        // A press at the end that moves nothing and only turns the site's note of the way the row last went: Homebred's
+        // product rows said "at_start" where they had said "at_end", so every row was kept with one step too many, no
+        // longer matched its dots, which did nothing in the copy, and "previous" took two presses there (Shopify, 2027-01-01).
+        // Other platforms. PRESERVE_OFF=endNoteOnly
+        const seen = !auto && window.__pvEndNote ? looks() : null;
+        if (seen && seenLast === seen && onlyNote(s, states[states.length - 1])) { res.stop = 'no change'; break; }
+        seenLast = seen;
         if (same(s, states[states.length - 1])) { res.stop = 'no change'; break; }
         if (states.some((x) => same(s, x))) {
           res.stop = 'repeats';
@@ -2322,7 +2334,7 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // first label was taken to stand for (Shopify working set, 2026-12-30). Other platforms. PRESERVE_OFF=picksMarked
           if (picksMarked && picks.length > 1) {
             const own = picks.map((b) => els.map((e, i) => (e === b || b.contains(e) || (e.contains(b) && picks.filter((q) => e.contains(q)).length === 1) ? i : -1)).filter((i) => i >= 0));
-            const on = (v) => !!v && (/aria-(current|selected)=(true|page|step)/.test(v[2]) || v[0].split(/\s+/).some((t) => /(^|[-_])(active|current|selected)$/i.test(t)));
+            const on = (v) => !!v && (/aria-(current|selected)=(true|page|step)/.test(v[2]) || (window.__pvEndNote && /(^|\u001f)data-(is-)?(active|current|selected)=true(\u001f|$)/.test(v[2])) || v[0].split(/\s+/).some((t) => /(^|[-_])(active|current|selected)$/i.test(t)));
             const from = res.join || 0, says = states.map((x, i) => { if (i < from) return -1; const w = own.map((is, k) => (is.some((j) => on(x[j])) ? k : -1)).filter((k) => k >= 0); return w.length === 1 ? w[0] : -2; });
             const by = picks.map((_, k) => says.indexOf(k));
             if (states.length - from === picks.length && !says.includes(-2) && by.every((k) => k >= 0)) { if (by.some((k, i) => k !== at[i])) res.pickMarked = at.slice(); at.length = 0; at.push(...by); }
