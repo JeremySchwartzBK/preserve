@@ -170,13 +170,50 @@ export async function launch() {
   // every script on the page for a browser whose navigator.platform says x86_64 Linux, to look fast to speed tests:
   // Craft a Brew's page reached us with 103 scripts turned into text/lazyload, never run, and its phone menu did
   // nothing live or in the copy (Flash Speed app, measuring round e, 2026-12-10). The user agent is left as it is.
-  if (otherPlatform()) {
+  const inits = [...(otherPlatform() ? [VISITOR_PLATFORM_INIT] : []), ...(ruleOff('delayKept') ? [] : [DELAY_KEPT_INIT])];
+  if (inits.length) {
     const make = browser.newContext.bind(browser);
-    browser.newContext = async (o) => { const ctx = await make(o); await ctx.addInitScript(VISITOR_PLATFORM_INIT).catch(() => {}); return ctx; };
+    browser.newContext = async (o) => { const ctx = await make(o); for (const t of inits) await ctx.addInitScript(t).catch(() => {}); return ctx; };
     browser.newPage = async (o) => { const ctx = await browser.newContext(o); return ctx.newPage(); };
   }
   return browser;
 }
+// Chrome writes a rule out without its "0s" when a wait follows it: "transition: opacity 0s .5s" (stay as you are for
+// half a second, then go) reads back as "opacity 0.5s" (fade for half a second). Every step of ours that carries styles
+// over as Chrome writes them turned a wait into a fade: an older Squarespace template's slideshow, whose last photo
+// stays put under the arriving one, faded both and dipped to the background between photos (2026-12-30). The same words
+// are how menus and drop-downs are commonly kept in view until they have faded. Rules and style attributes are read
+// back with both times here, in every browser we open. __pvStyleText(e) gives an element's own style the same way, or
+// null where Chrome's words are right. PRESERVE_OFF=delayKept
+export const DELAY_KEPT_INIT = `(() => { try {
+  if (window.__pvStyleText) return;
+  const R = Object.getOwnPropertyDescriptor(CSSRule.prototype, 'cssText'), D = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'cssText');
+  if (!R || !R.get || !D || !D.get) return;
+  const list = (t) => { const o = []; let d = 0, x = ''; for (const c of t || '') { if (c === '(') d++; if (c === ')') d--; if (c === ',' && !d) { o.push(x.trim()); x = ''; } else x += c; } if (x.trim()) o.push(x.trim()); return o; };
+  const right = (st) => {
+    const du = list(st.transitionDuration), de = list(st.transitionDelay), pr = list(st.transitionProperty), ti = list(st.transitionTimingFunction), be = list(st.transitionBehavior);
+    if (!du.length || !de.length || !pr.length) return null;
+    const at = (l, i) => l[i % l.length] || ''; let bad = false;
+    const out = pr.map((p, i) => { const a = at(du, i), b = at(de, i); if (!parseFloat(a) && parseFloat(b)) bad = true; return [p, a, ti.length ? at(ti, i) : '', b, /allow/.test(be.length ? at(be, i) : '') ? 'allow-discrete' : ''].filter(Boolean).join(' '); });
+    return bad ? out.join(', ') : null;
+  };
+  const SH = /((?:^|[;{\\s])(?:-webkit-)?transition:\\s*)[^;}]*?(\\s*!important)?(?=\\s*(?:;|\\}|$))/;
+  const fix = (t, st) => { if (!SH.test(t)) return t; const w = right(st); return w ? t.replace(SH, (m, a, b) => a + w + (b || '')) : t; };
+  const text = (r) => {
+    let t = R.get.call(r); if (!t.includes('transition')) return t;
+    if (r.style) t = fix(t, r.style);
+    if (r.cssRules) for (const c of r.cssRules) { const a = R.get.call(c); if (!a.includes('transition')) continue; const b = text(c); if (a !== b) t = t.split(a).join(b); }
+    return t;
+  };
+  Object.defineProperty(CSSRule.prototype, 'cssText', { ...R, get() { return text(this); } });
+  Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', { ...D, get() { const t = D.get.call(this); return t.includes('transition') ? fix(t, this) : t; } });
+  window.__pvStyleText = (e) => {
+    const was = e.getAttribute('style') || ''; if (!was.includes('transition')) return null;
+    const p = document.createElement('i'); p.setAttribute('style', was);
+    if (p.style.transitionDuration === e.style.transitionDuration && p.style.transitionDelay === e.style.transitionDelay) return null;
+    const now = fix(was, e.style); return now === was ? null : now;
+  };
+} catch {} })();`;
 export const VISITOR_PLATFORM_INIT = `(() => { try { const p = /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Linux armv81' : 'MacIntel'; Object.defineProperty(Navigator.prototype, 'platform', { get: () => p, configurable: true }); } catch (e) {} })();`;
 
 export async function applyThrottle(page, profile) {
@@ -497,10 +534,11 @@ export async function unholdPage(page) {
 // the header's scroll switches come at other places, and the whole page can be dragged sideways. The copy's phone
 // page clips sideways at its root (build.mjs CLIP_CSS), so its window is the phone's. Capture and every look the
 // check takes at the live page give the live page the same clip first, so both are the same window; the check held
-// the copy for four differences that were only this (2026-12-22). Other platforms, phone-sized windows only.
+// the copy for four differences that were only this (2026-12-22). Phone-sized windows only; on Squarespace too since
+// 2026-12-30 (a newsletter frame of a fixed 480 px made the phone page 505 wide).
 // PRESERVE_OFF=phoneRootClip. -> true when the clip was needed.
 export async function phoneRootClip(page) {
-  if (!otherPlatform() || ruleOff('phoneRootClip')) return false;
+  if (ruleOff('phoneRootClip')) return false;
   const vp = page.viewportSize(); if (!vp || vp.width >= 700) return false;
   const wide = await page.evaluate(() => innerWidth > document.documentElement.clientWidth + 1).catch(() => false);
   if (!wide) return false;
@@ -870,6 +908,22 @@ export function markPromos() {
       return pts.some((x) => m.contains(x)) && !pts.includes(e);
     });
   }
+  // The box such a layer dims the page for, where the two stand side by side: an owner's own offer pop-up, written as an
+  // empty dimmed layer and a dialog beside it, lost only the layer, and its dialog stood at the foot of the copy as
+  // plain content, 285 px of it (cause list, 2026-12-30). A pinned box above the layer that calls itself a dialog, can be
+  // closed and holds no way around the site goes with its layer. Every platform. window.__pvNoDimDialog
+  function dialogOver(dim, z) {
+    if (window.__pvNoDimDialog) return 0;
+    let k = 0;
+    for (const d of document.querySelectorAll('[role="dialog"],[role="alertdialog"],[aria-modal="true"],dialog')) {
+      const c = getComputedStyle(d), r = d.getBoundingClientRect();
+      if (d.closest('[data-preserve-promo],header,#header,nav') || c.position !== 'fixed' || c.display === 'none' || c.visibility === 'hidden' || !r.width || !r.height || (+c.zIndex || 0) < z) continue;
+      if (d.contains(dim) || inMenu(d) || holdsSiteWays(d)) continue;
+      if (![...d.querySelectorAll('button,[role="button"],a')].some((x) => CLOSE.test(x.textContent || '') || /close|dismiss/i.test((x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('class') || '')))) continue;
+      d.setAttribute('data-preserve-promo', ''); k++;
+    }
+    return k;
+  }
   for (const e of document.querySelectorAll('body *')) {
     const s = getComputedStyle(e);
     if (s.position !== 'fixed' || s.display === 'none' || e.closest('header,#header,[data-preserve-promo]') || inMenu(e)) continue;
@@ -883,7 +937,7 @@ export function markPromos() {
     // read too, or the backdrop of a theme's own pop-up was no dimmed layer to us. Not on Squarespace until a site check.
     const bgNew = !bg && !SQS ? s.backgroundColor.match(/^color\(\s*[\w-]+\s+[^/)]+(?:\/\s*([\d.]+)(%?))?\s*\)$/) : null;
     const alpha = bg ? (bg[4] === undefined ? 1 : +bg[4]) * +s.opacity : bgNew ? (bgNew[1] === undefined ? 1 : +bgNew[1] * (bgNew[2] ? 0.01 : 1)) * +s.opacity : 0;
-    if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95 && !(!SQS && menuVeil(e))) { e.setAttribute('data-preserve-promo', ''); n++; continue; }
+    if (r.width * r.height >= innerWidth * innerHeight * 0.8 && alpha >= 0.3 && alpha <= 0.95 && !(!SQS && menuVeil(e))) { e.setAttribute('data-preserve-promo', ''); n++; if (!e.children.length) n += dialogOver(e, +s.zIndex || 0); continue; }
     // A layer over the whole window that holds nothing but a consent app's boxes is that app's holder: dimmed more
     // lightly than the modal rule above asks, it stayed in the live reference pictures after the notice inside it was
     // hidden by name, and Eddie Rocket's copy read as differing over the whole first screen (consent.studio, 2026-12-15).

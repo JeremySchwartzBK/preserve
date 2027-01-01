@@ -7,22 +7,33 @@
 // independent confident looks that both name what changed. Anything less is "small changes" or "we couldn't compare".
 import Anthropic from '@anthropic-ai/sdk';
 
-export const AUDIT_MODEL = process.env.AUDIT_MODEL || 'claude-opus-5-6';
-const PRICE = { in: 4, out: 20, cacheRead: 0.4, cacheWrite: 5 };  // $ per million tokens, Opus 5.6 list price (checked 2026-12-26)
+// Two models (Jeremy, 2026-12-30, from the CTO thread's test on the 78 hand-checked projects): a cheap one picks links,
+// reads case studies, searches and identifies; Opus does the side-by-side look, including the second look before any
+// "redesigned". Same accuracy, about half the cost.
+export const LOOK_MODEL = process.env.AUDIT_LOOK_MODEL || process.env.AUDIT_MODEL || 'claude-opus-5-6';
+export const READ_MODEL = process.env.AUDIT_READ_MODEL || process.env.AUDIT_MODEL || 'claude-haiku-5-5';
+// $ per million tokens, list prices (checked 2026-12-29). Haiku 5.5 costs more past 100k input tokens.
+const PRICES = {
+  'claude-opus-5-6': () => ({ in: 4, out: 20, cacheRead: 0.4, cacheWrite: 5 }),
+  'claude-haiku-5-5': (input) => (input > 100e3 ? { in: 0.5, out: 2.5, cacheRead: 0.05, cacheWrite: 0.625 } : { in: 0.1, out: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }),
+};
+const FALLBACKS = /^claude-(opus|fable|sonnet)-5/;   // models that take server-side refusal fallbacks; Haiku doesn't
 
 // What the report can say about one project, in the order the report lists them.
 export const CATEGORIES = ['intact', 'small_changes', 'redesigned', 'gone', 'unclear'];
 
 let client;
-async function ask({ system, content, schema, effort = 'low', max = 4000, tools }) {
+async function ask({ system, content, schema, effort = 'low', max = 4000, tools, model = READ_MODEL }) {
   client ||= new Anthropic();
   const msg = await client.beta.messages.create({
-    model: AUDIT_MODEL, max_tokens: max, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+    model, max_tokens: max, ...(FALLBACKS.test(model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
     thinking: { type: 'adaptive' }, output_config: { effort, format: { type: 'json_schema', schema } },
     system, messages: [{ role: 'user', content }], ...(tools ? { tools } : {}),
   });
   const u = msg.usage || {};
   const searches = u.server_tool_use?.web_search_requests || 0;   // $10 per 1,000 searches
+  const inTok = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+  const PRICE = (PRICES[model] || PRICES['claude-opus-5-6'])(inTok);
   const cost = ((u.input_tokens || 0) * PRICE.in + (u.output_tokens || 0) * PRICE.out + (u.cache_read_input_tokens || 0) * PRICE.cacheRead + (u.cache_creation_input_tokens || 0) * PRICE.cacheWrite) / 1e6 + searches * 0.01;
   if (msg.stop_reason === 'refusal' || msg.stop_reason === 'schema_enforcement_failed' || msg.stop_reason === 'max_tokens') {
     return { data: null, cost, error: msg.stop_reason };
@@ -81,7 +92,7 @@ export async function compare({ launch, live, liveUrl, client, source, device })
     { type: 'text', text: `Client: ${client || 'unknown'}\nLive address: ${liveUrl}\n\nLaunch view:` }, img(launch),
     { type: 'text', text: 'Live site today:' }, img(live),
   ];
-  return ask({ system, content, schema, max: 3000, effort: 'medium' });
+  return ask({ system, content, schema, max: 3000, effort: 'medium', model: LOOK_MODEL });
 }
 
 // 4. When a case study doesn't link to the client's site: search the web for the client's own website. Only
