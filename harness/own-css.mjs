@@ -162,7 +162,14 @@ const ALSO_SETS = {
   'place-items': ['align-items', 'justify-items'], 'place-content': ['align-content', 'justify-content'], 'place-self': ['align-self', 'justify-self'],
   font: ['line-height'], columns: ['column-width', 'column-count'],
 };
-function diffDecls(a = [], z = []) {
+// "border-color" and "border-bottom" each set the colour of the bottom line, and neither holds the other whole, so covers
+// says nothing of them. Where the one written changed, the other, kept and written after it on the site, is written
+// again too: Almada's menu tabs say "border-color: currentcolor; border-bottom: 1px solid transparent", and as another
+// tab was tapped our rule put the first back alone, so the line under the tab left stayed (Shopify, 2027-01-01).
+// Other platforms. PRESERVE_OFF=bordersCross
+const ASPECT = /^border-(width|style|color)$/, SIDE = /^border-(top|right|bottom|left|block|inline)(-start|-end)?$/;
+const crosses = (a, b) => ((ASPECT.test(a) && SIDE.test(b)) || (SIDE.test(a) && ASPECT.test(b))) && otherPlatform() && !ruleOff('bordersCross');
+export function diffDecls(a = [], z = []) {
   a = a.filter((x) => !NO_LOOK.has(x[0])); z = z.filter((x) => !NO_LOOK.has(x[0]));
   const am = new Map(a.map((x) => [x[0], x])), zm = new Map(z.map((x) => [x[0], x]));
   const out = [], put = [];
@@ -183,7 +190,7 @@ function diffDecls(a = [], z = []) {
   }
   for (const [k, x] of zm) {
     const y = am.get(k), under = strong.size > 0 && [...strong].some((p) => covers(p, k));
-    if (!y || y[1] !== x[1] || y[2] !== x[2] || again.has(k) || under || put.some((p) => covers(p, k))) out.push([k, x[1], x[2] || !!(y && y[2]) || strong.has(k) || under]), put.push(k);
+    if (!y || y[1] !== x[1] || y[2] !== x[2] || again.has(k) || under || put.some((p) => covers(p, k) || crosses(p, k))) out.push([k, x[1], x[2] || !!(y && y[2]) || strong.has(k) || under]), put.push(k);
   }
   return out;
 }

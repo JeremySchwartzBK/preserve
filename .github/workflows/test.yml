@@ -154,6 +154,9 @@ jobs:
       - name: A film's player state follows the film, not the scroll or the window
         working-directory: harness
         run: node test-film-states.mjs
+      - name: A state's rule writes again what overlaps the value that changed
+        working-directory: harness
+        run: node test-own-css-diff.mjs
       - name: A scroll effect reaches its turning points between two recorded stops
         working-directory: harness
         run: node test-scroll-corners.mjs
