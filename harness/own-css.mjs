@@ -472,6 +472,7 @@ async function layoutCss(base, stage, layout, report) {
     });
     const page = await ctx.newPage();
     await page.goto(`${base}/.oc-${layout}.html`, { waitUntil: 'load', timeout: 60000 });
+    if (otherPlatform() && !ruleOff('repeatSheets')) { const n = await page.evaluate(REPEAT_SHEETS_OFF).catch(() => 0); if (n) report.repeatSheets = n; }
     if (process.env.PV_TEST_CORNER) await page.mouse.move(1, 1); // (that older browser's pointer, for the test)
     if (otherPlatform() && !ruleOff('noPointerHere')) await page.mouse.move(-10, -10).catch(() => {});
     await stayPut(page);
@@ -2014,6 +2015,24 @@ export async function shots(base, layout, name) {
     return out;
   } finally { await browser.close(); }
 }
+// A stylesheet the page loads again further down: a store theme links a section's styles in every section that uses them
+// (Milu's phone page: 231 links to 50 files), and each was read in full for every look of every menu and fold, 25 minutes
+// for the two layouts (Shopify, 2027-01-01; Milu and Sonari had run out of their time on it). What an earlier copy
+// says, the last one says again with the same weight and later, so an earlier one never decides anything: it is switched
+// off while we read. Not a sheet with cascade layers in it, whose order the first copy sets. -> how many.
+// Other platforms. PRESERVE_OFF=repeatSheets
+export const REPEAT_SHEETS_OFF = () => {
+  const last = new Map(), L = [...document.querySelectorAll('link[rel~="stylesheet" i][href]')].filter((l) => l.sheet && !l.disabled && !/alternate/i.test(l.rel));
+  const key = (l) => l.href + '|' + (l.media || 'all'); for (const l of L) last.set(key(l), l);
+  const layered = (rs) => { for (const r of rs) if (/^CSSLayer/.test(r.constructor.name) || r.layerName != null || (r.cssRules && !r.selectorText && layered(r.cssRules))) return true; return false; };
+  const no = new Map(); let n = 0;
+  for (const l of L) { const k = key(l); if (last.get(k) === l) continue; if (!no.has(k)) { let y = true; try { y = layered(last.get(k).sheet.cssRules); } catch {} no.set(k, y); } if (!no.get(k)) { l.disabled = true; n++; } }
+  // The same for a section's own style block, written out again with each card (Sonari: 305 blocks, 42 different ones).
+  const S = [...document.querySelectorAll('style')].filter((e) => e.sheet && !e.id && !e.sheet.disabled && e.textContent.trim()), sk = (e) => (e.media || 'all') + '|' + e.textContent, lastS = new Map();
+  for (const e of S) lastS.set(sk(e), e);
+  for (const e of S) { const l = lastS.get(sk(e)); if (l === e) continue; let y = true; try { y = layered(l.sheet.cssRules); } catch {} if (!y) { e.textContent = ''; n++; } }
+  return n;
+};
 const EXTRA_WIDTHS = { desktop: [1024, 1280, 1920], mobile: [360, 430] };
 export function pctDiff(a, b, masks = []) {
   const A = PNG.sync.read(a), B = PNG.sync.read(b);
