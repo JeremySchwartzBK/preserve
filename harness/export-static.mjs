@@ -17,7 +17,7 @@ import { intoView, PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStill
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
-import { providerStill, blankShot, playerRefuses, fillsItsBox, heldOutOfFlow, stillHtml } from './embed-still.mjs';
+import { providerStill, blankShot, playerRefuses, fillsItsBox, heldOutOfFlow, stillHtml, BOT_WORDS, frameWords, sheetsLost, otherWords } from './embed-still.mjs';
 import { ruleOff } from './rules.mjs';
 import { MUX_SEL, muxBase, findMuxFilms, videoUrl } from './video.mjs';
 import { animationData, playerSource } from './lottie.mjs';
@@ -276,7 +276,10 @@ async function embedStills(layout, pageUrl) {
       const ok = (l) => { try { return !!l.sheet && l.sheet.cssRules.length > 0; } catch { return true; } };
       return links.length > 0 && !links.some(ok) && ![...document.querySelectorAll('style')].some((st) => (st.textContent || '').length > 200);
     }).catch(() => false);
-    const blocked = unstyled || /verifying (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i.test(text.slice(0, 2000));
+    const blocked = unstyled || BOT_WORDS.test(text.slice(0, 2000));
+    // The frame as the live page showed it, photographed at capture (embed-still.mjs liveShot).
+    const kept = ruleOff('frameLiveShot') ? null : await f.getAttribute('data-pv-fshot'), keptAt = kept && path.join(siteDir, 'frame-shots', path.basename(kept));
+    const fshot = keptAt && box && fs.existsSync(keptAt) ? fs.readFileSync(keptAt) : null;
     // A sign-up form we couldn't show as it looked: what it asks for, so the copy can draw a plain stand-in in the
     // page's own font and button colours at the same size (Jeremy's call for colorizemusic, 2026-11-13).
     // A YouTube or Vimeo player that says it will not play here (its owner lets it play on the site's own address
@@ -288,9 +291,15 @@ async function embedStills(layout, pageUrl) {
     // inside it). What stands in for it lies over the box the same way; in the flow it made the box twice as tall.
     const fill = box && !ruleOff('embedFill') ? await f.evaluate(fillsItsBox).catch(() => false) : false;
     if (process.env.PV_DEBUG_EMB) console.log("emb frame", src.slice(0, 90), JSON.stringify(text.slice(0, 120)), JSON.stringify(played.slice(0, 120)), { refused, fill, blocked });
-    const form = blocked && box ? await formOutline(f, page, src, text) : null;
+    const form = blocked && box && !fshot ? await formOutline(f, page, src, text) : null;
     if (form) { out.push({ src, file: null, form, w: Math.round(box.width), h: Math.round(box.height) }); continue; }
-    const shot = !blocked && box && box.width > 2 && box.height > 2 ? await f.screenshot({ timeout: 15000 }).catch(() => null) : null;
+    let shot = !blocked && box && box.width > 2 && box.height > 2 ? await f.screenshot({ timeout: 15000 }).catch(() => null) : null;
+    if (fshot) {
+      const cf = await f.contentFrame().catch(() => null), now = await cf?.evaluate(frameWords).catch(() => '') || '', lost = await cf?.evaluate(sheetsLost).catch(() => 1) ?? 1;
+      let was = ''; try { was = JSON.parse(fs.readFileSync(keptAt + '.json', 'utf8')).words; } catch {}
+      const c0 = shot && (await sharp(shot).greyscale().stats()).channels[0];
+      if (!shot || lost || c0.max - c0.min < 12 || otherWords(now, was)) shot = fshot;
+    }
     // A widget that didn't draw (bot checks often stop it in our capture browser) keeps its space as an empty box.
     const st = shot && (await sharp(shot).greyscale().stats()).channels[0];
     // A YouTube or Vimeo block whose player didn't draw (black, empty, or stopped by a bot check): the provider's own
