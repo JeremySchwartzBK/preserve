@@ -197,13 +197,14 @@ const FIND = (start) => {
     const g = stroked || shapes[0] || e.querySelector('svg') || e, gs = getComputedStyle(g), svg = e.querySelector('svg');
     const sr = svg?.getBoundingClientRect(), vb = svg?.viewBox?.baseVal, scale = sr && vb?.width ? sr.width / vb.width : 1;
     let op = 1; for (let a = e; a && a !== document.body; a = a.parentElement) op *= +getComputedStyle(a).opacity;
+    const plays = (e) => { for (let a = e, i = 0; a && a !== document.body && i < 7; a = a.parentElement, i++) { const l = [...(a.matches('[data-pv-swiper],[data-pv-gal]') ? [a] : []), ...a.querySelectorAll('[data-pv-swiper],[data-pv-gal]')]; if (l.length) return l.some((x) => /"auto(play)?":[1-9]/.test((x.getAttribute('data-pv-gal') || '') + (x.getAttribute('data-pv-swiper') || ''))); } return false; };
     const style = { color: s.color, background: s.backgroundColor, w: Math.round(r.width), h: Math.round(r.height), stroke: gs.stroke, strokeWidth: +((parseFloat(gs.strokeWidth) || 0) * scale).toFixed(2), fill: gs.fill, opacity: +op.toFixed(2) };
     const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
     // Grouped by section, which the copy keeps as the live page has it (a list section's items get new ids in the copy).
     const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;
     // A dot that is lit (the slide on show): pressing it moves nothing, on either page.
     const on = kind === 'dot' && (e.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"]') || /(^|[\s_-])(active|current|selected)(\s|$)/i.test(String(e.className.baseVal ?? e.className)));
-    out.push({ n, kind, group, label: (text || w).slice(0, 60), at, part: +part.dataset.pvCpart, y: r.top + scrollY, style, ...(on ? { on: 1 } : {}), ...(e.closest('[data-pv-tp]') || e.querySelector('[data-pv-tp]') ? { round: 1 } : {}) });
+    out.push({ n, kind, group, label: (text || w).slice(0, 60), at, part: +part.dataset.pvCpart, y: r.top + scrollY, style, ...(on ? { on: 1 } : {}), ...(e.closest('[data-pv-tp]') || e.querySelector('[data-pv-tp]') ? { round: 1 } : {}), ...(/^(prev|next)$/.test(kind) && plays(e) ? { plays: 1 } : {}) });
     n++;
   }
   // Plain parts a visitor can press that no list names: anything the page gives a hand cursor that is not a link to
@@ -366,7 +367,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
     const dotOf = {}, dotKey = {};
     if (!ruleOff('dotNotLit')) for (const c of found) if (c.kind === 'dot') { const pk = `${c.fkey}|${c.part}|dot`; dotKey[pk] ??= c.key; if (!c.on && !dotOf[pk]) dotOf[pk] = c; }
     for (const c of found) {
-      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style, ...(c.on ? { on: 1 } : {}), ...(c.round ? { round: 1 } : {}) };
+      out.controls[c.key] = { kind: c.kind, label: c.label, at: c.at, style: c.style, ...(c.on ? { on: 1 } : {}), ...(c.round ? { round: 1 } : {}), ...(c.plays ? { plays: 1 } : {}) };
       if (c.kind === 'buy') {
         // A buy button is never pressed on the live site. In the copy it must answer with the preview note.
         if (isCopy) {
@@ -658,7 +659,11 @@ export function compareControls(live, copy, prof) {
     const thin = ls.strokeWidth > 0 && cs.strokeWidth > 0 && Math.abs(ls.strokeWidth - cs.strokeWidth) / ls.strokeWidth > 0.25;
     const size = Math.abs((ls.w || 0) - (cs.w || 0)) > Math.max(4, 0.2 * (ls.w || 0)) || Math.abs((ls.h || 0) - (cs.h || 0)) > Math.max(4, 0.2 * (ls.h || 0));
     const paint = (ls.color !== cs.color && ls.stroke === 'none') || ls.background !== cs.background || (ls.stroke !== 'none' && ls.stroke !== cs.stroke);
-    const faint = Math.abs((ls.opacity ?? 1) - (cs.opacity ?? 1)) > 0.3;
+    // (An arrow of a slideshow the copy plays by itself is dimmed where it ends, and each page stands on its own slide when it
+    // is read: Robags' opening one, step for step alike, was held for "35% vs 100%" on both arrows; 2027-01-01. It must
+    // still answer a press. PRESERVE_OFF=dimByTurn)
+    const byTurn = c.plays && otherPlatform() && !ruleOff('dimByTurn') && (c.reacted == null || c.reacted >= CONTROL_REACT || l.reacted < CONTROL_REACT);
+    const faint = !byTurn && Math.abs((ls.opacity ?? 1) - (cs.opacity ?? 1)) > 0.3;
     const base = k.split('|').slice(0, 3).join('|');
     // A dot that is lit on one page and not on the other is not compared by its drawing: a slideshow that moves on by
     // itself stands on another slide by the time each page is read, and many themes draw the lit dot wider or darker.
