@@ -5,7 +5,7 @@
 // Usage: node test-menu-pairs.mjs
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
-import { recordMenuLevels, actsVars, pressMenuShut, menuStays } from './menu-levels.mjs';
+import { recordMenuLevels, actsVars, pressMenuShut, menuStays, pressMenuDown, menuDownFault } from './menu-levels.mjs';
 import { ACT_SCRIPT, FAINT_TAP_SCRIPT } from './build.mjs';
 import { launch, PROFILES } from './lib.mjs';
 
@@ -70,6 +70,14 @@ try {
 <div id="drawer"><ul style="margin:0;padding:0">${['Search', 'Women', 'Men', 'Shoes', 'Sale'].map((w) => `<li><a href="/go/${w}">${w}</a></li>`).join('')}</ul><x-shut aria-label="close" onclick="drawer.className=''"><svg width="20" height="20"></svg></x-shut></div></body></html>`;
   assert.equal((await shuts(plain)).shut, true, 'the plain X is found and pressed');
   process.env.PRESERVE_OFF = 'menuSignPlain'; assert.notEqual((await shuts(plain)).shut, true, 'without the rule it is not'); delete process.env.PRESERVE_OFF;
+  // Part way down the page: the menu comes on the screen and the page stays where it was; one hanging at the page's top, and
+  // one whose closing brings the visitor there, are told (Ecostrong, Little Big Bikes, 2027-01-01).
+  const long = (drawer, shut) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;height:4000px}header{position:sticky;top:0;height:60px}#burger{width:60px;height:60px}#drawer{${drawer};left:0;width:300px;height:600px;background:#fff;display:none}#drawer.open{display:block}li{height:50px}#x{position:absolute;right:10px;top:10px;width:30px;height:30px}</style></head><body><header><button id="burger" aria-label="Menu" onclick="document.querySelector('#drawer').className='open'"><svg width="20" height="20"></svg></button></header>
+<div id="drawer"><ul style="margin:0;padding:0">${['Women', 'Men', 'Shoes', 'Sale'].map((w) => `<li><a href="#${w}">${w}</a></li>`).join('')}</ul><button id="x" aria-label="Close menu" onclick="document.querySelector('#drawer').className='';${shut}"><svg width="20" height="20"></svg></button></div></body></html>`;
+  const down = async (html) => { const c = await browser.newContext({ ...PROFILES.mobile.context }), p = await c.newPage(); await p.route('http://copy.test/**', (r) => r.fulfill({ contentType: 'text/html', body: html })); await p.goto('http://copy.test/');
+    const r = await pressMenuDown(p, async () => { await p.locator('#burger').tap(); return true; }); await c.close(); return r; };
+  const [fine, above, lost] = await Promise.all([down(long('position:fixed;top:0', '')), down(long('position:absolute;top:-300px', '')), down(long('position:fixed;top:0', 'window.scrollTo(0,0)'))]);
+  assert.deepEqual([menuDownFault(fine, fine), menuDownFault(fine, above), menuDownFault(fine, lost), menuDownFault(lost, lost)], [null, 'gone', 'place', null], JSON.stringify([fine, above, lost]));
   // A drawer with a second panel beside it, on desktop: each row puts its panel in the last one's place, none folds in, the
   // panel's place is written with a variable of the stylesheet, and a menu shut with a panel open needs a second press to come
   // again (Aglaiaco, 2027-01-01).

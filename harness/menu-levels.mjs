@@ -572,7 +572,10 @@ export async function pressMenuShut(page, openMenu) {
   const from = page.url().split('#')[0], opener = await page.evaluate(() => window.__pvTap || null);
   await sleep(900);
   const now = () => page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
-  const open = (await now()).filter((k) => !before.includes(k)); if (open.length < 3) return { state: 'few', open: open.length };
+  const open = (await now()).filter((k) => !before.includes(k));
+  // (How many of them stand on the screen: a menu opened part way down the page can hang above it, see pressMenuDown.)
+  const seen = await page.evaluate((open) => open.filter((k) => { const r = window.__pvLv.els.get(k).getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return x > 0 && x < innerWidth && y > 0 && y < innerHeight; }).length, open);
+  if (open.length < 3) return { state: 'few', open: open.length, seen };
   const signs = await page.evaluate((open) => { const L = window.__pvLv;
     return open.map((k) => { const e = L.els.get(k), r = e.getBoundingClientRect(), says = ['aria-label', 'title', 'class', 'id'].map((a) => e.getAttribute(a)).join(' ') + ' ' + e.getAttributeNames().join(' ');
       const named = /close|dismiss|chiud|ferme|schlie|cerrar|fechar|sluit|閉じる/i.test(says), bare = !!e.querySelector('svg,img,i') && (e.innerText || '').trim().length < 3, l = e.closest('a[href]') || e.querySelector('a[href]'), away = !!l && !/^(#.*|javascript:.*)?$/.test(l.getAttribute('href'));
@@ -592,12 +595,34 @@ export async function pressMenuShut(page, openMenu) {
   for (const s of signs) {
     await page.touchscreen.tap(...s.at); await sleep(1100);
     if (page.url().split('#')[0] !== from) return { state: 'left the page' };
-    const left = await now().catch(() => open); if (open.filter((k) => left.includes(k)).length <= open.length * 0.2) return { state: 'pressed', shut: true, at: s.at, open: open.length };
+    const left = await now().catch(() => open); if (open.filter((k) => left.includes(k)).length <= open.length * 0.2) return { state: 'pressed', shut: true, at: s.at, open: open.length, seen };
   }
-  return { state: signs.length ? 'pressed' : 'no sign', shut: false, open: open.length };
+  return { state: signs.length ? 'pressed' : 'no sign', shut: false, open: open.length, seen };
 }
 // Shuts on the live page and stays here.
 export const menuStays = (live, copy) => !!(live?.shut && copy && copy.open >= 3 && copy.shut === false);
+// The same press and close part way down the page, where a visitor reading on opens the menu from a header that came along:
+// the menu is to come on the screen there too, and the page to stand where it stood once it is shut. Ecostrong's and
+// Hazlewood's menus hung above the screen, and closing Little Big Bikes' put the visitor back at the top; the check passed
+// all three, pressing at the top only (Shopify working set, 2027-01-01). { from, tapped, after } are places on the page.
+export async function pressMenuDown(page, openMenu, y = 600) {
+  const at = () => page.evaluate(() => Math.round(scrollY)), go = async () => { for (const t of [y * 0.5, y, y * 1.5, y * 1.2, y]) { await page.evaluate((t) => scrollTo({ top: t, behavior: 'instant' }), t); await sleep(160); } await sleep(700); return at(); };
+  let from = await go();
+  // (A store's own pop-up holds its page still while it is up, hidden by us or not: shut as a visitor can shut it.)
+  if (from < y * 0.6) { await page.keyboard.press('Escape'); await sleep(900); from = await go(); }
+  if (from < y * 0.6) return { state: 'does not scroll' };
+  await page.evaluate(() => addEventListener('pointerdown', () => { window.__pvTapY ??= Math.round(scrollY); }, true));
+  const r = await pressMenuShut(page, openMenu); await sleep(400);
+  return { ...r, from, tapped: await page.evaluate(() => window.__pvTapY ?? null).catch(() => null), after: await at().catch(() => null) };
+}
+// What goes wrong there on the copy alone: 'gone' (the menu is not on the screen), 'place' (the visitor's place is lost).
+// Only where the live page's button was pressed without the page moving, its menu came and shut, and the page stayed.
+export const menuDownFault = (live, copy) => {
+  const still = (r) => r && r.tapped !== null && Math.abs(r.tapped - r.from) < 40;
+  if (!still(live) || !live.shut || !(live.seen >= 3) || Math.abs(live.after - live.from) > 40 || !still(copy)) return null;
+  if (!(copy.seen >= Math.max(1, live.seen * 0.34))) return 'gone';
+  return copy.shut && Math.abs(copy.after - copy.from) > 40 ? 'place' : null;
+};
 
 // A style a press sets can be written with a variable of the theme's stylesheet, which the copy does not carry: Aglaiaco's
 // second menu panel goes to "translateX(calc(var(--transform-logical-flip) * 100%)" and lay hidden under the first one

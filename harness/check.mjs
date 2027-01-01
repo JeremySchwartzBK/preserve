@@ -1,6 +1,6 @@
 // Checks what works and what breaks on a page: errors, overlays, images, scroll animations, menus,
 // galleries, the replica notice, and pixel difference against the original.
-import { pressMenuRow, pressMenuShut } from './menu-levels.mjs';
+import { pressMenuRow, pressMenuShut, pressMenuDown } from './menu-levels.mjs';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
@@ -1262,7 +1262,7 @@ export async function probePhoneMenu(browser, url, { list = false, shot = null }
 }
 
 // One row of the opened phone menu pressed (menu-levels.mjs pressMenuRow), on a page of its own; or, with row 'shut', what
-// shuts it (pressMenuShut).
+// shuts it (pressMenuShut), or 'down' for the same part way down the page (pressMenuDown).
 // (On desktop too, where a "Menu" button opens a drawer: prof.)
 export async function probeMenuRow(browser, url, row, deeper = null, prof = 'mobile') {
   const ctx = await browser.newContext({ ...PROFILES[prof].context, ignoreHTTPSErrors: true }), page = await ctx.newPage();
@@ -1271,6 +1271,7 @@ export async function probeMenuRow(browser, url, row, deeper = null, prof = 'mob
     await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {}); await sleep(2000);
     await page.evaluate(markPromos).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
     if (row === 'shut') return await pressMenuShut(page, async () => (await tapPhoneMenu(page)).state === 'pass');
+    if (row === 'down') return await pressMenuDown(page, async () => (await tapPhoneMenu(page)).state === 'pass');
     return await pressMenuRow(page, async () => (await tapPhoneMenu(page)).state === 'pass', row, deeper, prof);
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
   finally { await ctx.close(); }
