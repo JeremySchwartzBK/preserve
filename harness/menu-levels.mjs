@@ -539,6 +539,13 @@ export async function pressMenuRow(page, openMenu, row = 0, deeper = null, prof 
   if (out.opened >= 2 && !ruleOff('menuRowsFold')) {
     await tap(r.p[0], r.p[1]); await sleep(1200);
     out.folds = await page.evaluate((was) => { const s = new Set(was), l = window.__pvLv.now().map((x) => x[0]); return was.filter((k) => l.includes(k)).length >= was.length * 0.9; }, r.was).then(async (there) => there && (await shows(r.was)) === 0).catch(() => null);
+    // One that does not fold in can be a tab: the one beside it brings back what stood there. Almada's "Shop" did nothing in
+    // the copy once "Explore" was open, and the check passed it (2027-01-01). PRESERVE_OFF=menuTabsBack
+    if (out.folds === false && !ruleOff('menuTabsBack')) {
+      const beside = await page.evaluate(([id, was]) => { const L = window.__pvLv, e = L.els.get(id), text = (x) => (x.innerText || '').trim();
+        return [...(e?.parentElement?.children || [])].filter((x) => x !== e && x.localName === e.localName && text(x) && text(x).length < 40 && !/^(?!#|javascript:)./.test(x.getAttribute('href') || '') && was.includes(L.ref(x))).slice(0, 2).map((x) => { const r = x.getBoundingClientRect(), x0 = r.left + r.width / 2, y = r.top + r.height / 2, h = document.elementFromPoint(x0, y); return h && (x.contains(h) || h.contains(x)) ? { name: text(x).toLowerCase(), at: [x0, y] } : null; }).filter(Boolean); }, [r.id, r.was]).catch(() => []);
+      for (const t of beside) { await tap(...t.at); await sleep(1200); const ok = await page.evaluate((was) => { const l = window.__pvLv.now().map((x) => x[0]); return was.filter((k) => l.includes(k)).length >= was.length * 0.9; }, r.was).catch(() => false); out.back = { name: t.name, ok: ok && (await shows(r.was)) === 0 }; if (out.back.ok) break; }
+    }
   }
   return out;
 }
@@ -547,6 +554,7 @@ export async function pressMenuRow(page, openMenu, row = 0, deeper = null, prof 
 export const deadRows = (live, copy) => (live || []).filter((l) => l.state === 'pressed' && l.opened >= 2).map((l) => {
   const c = (copy || []).find((x) => x.name === l.name); if (!c || c.state !== 'pressed') return null;
   if (c.opened === 0) return l.name;
+  if (l.back?.ok && c.back && !c.back.ok) return `${l.name} \u203a ${l.back.name}`;
   return l.inner?.opened >= 2 && c.inner?.name === l.inner.name && c.inner.opened === 0 ? `${l.name} \u203a ${l.inner.name}` : null;
 }).filter(Boolean);
 

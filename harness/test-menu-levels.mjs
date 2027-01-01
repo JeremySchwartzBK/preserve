@@ -243,7 +243,13 @@ addEventListener('keydown',(e)=>{if(e.key==='Escape'){if(w.hasAttribute('open'))
     if (/Back/.test(off)) assert.ok(!first.startsWith('Boards,'), first); else assert.equal(first, list('Boards'));
     await tap('Scooters'); const then = await tap('Parts');
     if (/^levelsTabs(Said)?$/.test(off)) { if (!said) assert.ok(then.includes('Scooters one'), then); else assert.notEqual(await tap('Boards'), list('Boards')); } else if (!off) { assert.equal(then, list('Parts')); assert.equal(await tap('Boards'), list('Boards')); assert.equal(await tap('Scooters'), list('Scooters')); }
-    delete process.env.PRESERVE_OFF; await p.context().close(); await q.context().close();
+    delete process.env.PRESERVE_OFF;
+    if (said) { // The check presses the tab beside the one it opened (menuTabsBack).
+      const live = path.join(path.dirname(f), 'live.html'); fs.writeFileSync(live, src);
+      const [l, c] = await Promise.all([live, f].map(async (x) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + x); const o = await pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, 'scooters'); await g.context().close(); return o; }));
+      assert.deepEqual(l.back, { name: 'boards', ok: true }, JSON.stringify(l)); assert.deepEqual(deadRows([l], [c]), off ? ['scooters \u203a boards'] : [], JSON.stringify(c));
+    }
+    await p.context().close(); await q.context().close();
   }
   // A title with an arrow before a hidden block of links, heard by the page from the top, is a row (Sharge's third level).
   for (const off of ['', 'levelsTitles']) {
