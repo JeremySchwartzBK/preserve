@@ -1987,7 +1987,25 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
             // (Gone between the wait above and this look counts too: on a slow machine it was lost, 2026-12-29.)
             if (had && !(await showing())) undo.leave = await closed();
           }
-          if (!undo.leave) { const btn = await findClose(); if (btn) { await press(btn); undo.close = await closed(); } }
+          // A header menu that stays open wherever the pointer goes on the page, and shuts once it passes over the header
+          // again: Fiesta Factory's "Dinnerware" opened nothing in the copy, and its neighbours shut by Dinnerware's own
+          // link, taken for their close button (Shopify, 2027-01-01). The pointer is put on the header above the link,
+          // off every part that opened and every other link that opens something. PRESERVE_OFF=hoverHeader
+          if (!undo.leave && SHOP && c.top && !ruleOff('hoverHeader')) {
+            const spots = await page.evaluate((i) => {
+              const t = document.querySelector(`[data-preserve-ic~="${i}"]`), L = window.__pvLast; if (!t || !L) return [];
+              const r = t.getBoundingClientRect(), out = [], parts = [...L.fresh, ...L.ch.map(([x]) => x)].filter((e) => e.isConnected && !e.contains(t));
+              for (const y of [r.top - 6, r.top - 30, r.top - 60, r.top + r.height / 2]) for (const x of [r.left + r.width / 2, innerWidth * 0.03, innerWidth * 0.3, innerWidth * 0.97]) {
+                if (y < 2) continue; const e = document.elementFromPoint(x, y);
+                if (!e || e === t || t.contains(e) || parts.some((p) => p.contains(e)) || e.closest('[aria-haspopup],[aria-expanded],summary')) continue;
+                const box = e.closest('li'); if (box && (box.contains(t) || box.querySelector('[aria-haspopup],[aria-expanded],summary'))) continue;
+                out.push({ x, y });
+              }
+              return out.length > 2 ? [out[0], out[out.length - 1]] : out;
+            }, c.i).catch(() => []);
+            for (const q of spots) { await page.mouse.move(q.x, q.y, { steps: 3 }); if (await closed()) { undo.head = true; break; } }
+          }
+          if (!undo.leave && !undo.head) { const btn = await findClose(); if (btn) { await press(btn); undo.close = await closed(); } }
           await page.mouse.move(away.x, away.y);
         }
         // One that stays changed once the pointer has gone isn't a hover effect we can tell apart from noise: left out.
@@ -1997,7 +2015,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         // headings never moved (Jeremy's review, 2026-12-23). The hover is kept; in the copy the picture goes back
         // with the heading. A part no bigger than four tenths of the window. Back by half counts: text slid back ends a
         // fraction of a pixel off, and its edges read as changed. PRESERVE_OFF=hoverOwnUndone
-        if (!undo.leave && !undo.close && !ruleOff('hoverOwnUndone')) {
+        if (!undo.leave && !undo.head && !undo.close && !ruleOff('hoverOwnUndone')) {
           // (Read over the parts inside it that changed, where there are such: a link as wide as the row also covers
           // what the picture beside it does.)
           const box = await page.evaluate((i) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`); if (!e) return null; const L = window.__pvLast;
@@ -2012,10 +2030,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
           }
         }
         // One of a row of which one always stands open (pointedRows): undone by pointing at the one that was open before.
-        if (!undo.leave && !undo.close && c.row) {
+        if (!undo.leave && !undo.head && !undo.close && c.row) {
           const back = await restRow(c); if (back && await closed()) undo.sib = back.rest;
         }
-        if (!undo.leave && !undo.close && undo.sib === undefined) {
+        if (!undo.leave && !undo.head && !undo.close && undo.sib === undefined) {
           // A header menu gets a second try: where a slideshow behind it moved on by itself while the menu stood open,
           // neither the picture nor the marks match again, though the menu shut. Little Big Bikes' first header menu
           // opened nothing in the copy and its next two did (Shopify, 2026-12-27). PRESERVE_OFF=hoverTwice

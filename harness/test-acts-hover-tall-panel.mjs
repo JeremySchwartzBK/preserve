@@ -43,6 +43,31 @@ try {
     }
     await ctx.close();
   }
+  // A menu that stays open wherever the pointer goes on the page and shuts once it passes over the header again
+  // (Fiesta Factory, Shopify, 2027-01-01): recorded as such, and the copy does the same.
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const { ACT_SCRIPT } = await import('./build.mjs');
+  const STAYS = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}header{height:120px;position:relative;z-index:5;background:#fff}nav{position:absolute;top:70px;left:0;right:0;display:flex;list-style:none;margin:0}
+nav li{padding:14px 30px}.panel{position:absolute;top:120px;left:0;right:0;height:300px;background:#224;color:#fff;visibility:hidden}.panel.is-open{visibility:visible}main{height:1400px;background:#eee}</style></head><body>
+<header><p>Shop</p><nav><li><a href="/new">New</a></li><li><a href="/a" class="t" aria-haspopup="true" aria-expanded="false">Plates</a></li><li><a href="/b" class="t" aria-haspopup="true" aria-expanded="false">Cups</a></li></nav><div class="panel">Plates here</div><div class="panel">Cups here</div></header><main>Page</main>
+<script>var T = [].slice.call(document.querySelectorAll('.t')), P = document.querySelectorAll('.panel');
+function show(k) { T.forEach(function (t, i) { t.setAttribute('aria-expanded', String(i === k)); P[i].classList.toggle('is-open', i === k); }); }
+document.querySelector('header').addEventListener('mouseover', function (e) { if (e.target.closest('.panel')) return; var t = e.target.closest('li'); show(t ? T.indexOf(t.querySelector('a')) : -1); });</script></body></html>`;
+  for (const off of ['', 'hoverHeader']) {
+    process.env.PRESERVE_OFF = off;
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 } });
+    await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: STAYS })); await ctx.addInitScript(LISTEN_INIT);
+    const page = await ctx.newPage(); await page.goto('https://site.test/'); await sleep(500);
+    const rec = await recordInteractions(page, 'desktop');
+    if (off) { assert.ok(!rec.states.some((x) => (x.u || {}).head), JSON.stringify(rec.states)); await ctx.close(); continue; }
+    assert.equal(rec.states.filter((x) => (x.u || {}).head).length, 2, 'both menus: ' + JSON.stringify(rec));
+    const html = (await page.evaluate(() => '<!doctype html>' + document.documentElement.outerHTML)).replace(/<script>var T[\s\S]*?<\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>'); await ctx.close();
+    const copy = await browser.newPage({ viewport: { width: 1200, height: 700 } }); await copy.setContent(html); await sleep(200);
+    const open = async (x, y) => { await copy.mouse.move(x, y, { steps: 4 }); await sleep(400); return copy.evaluate(() => [...document.querySelectorAll('.panel')].map((e) => +e.classList.contains('is-open')).join('')); };
+    const [plates, cups] = await copy.evaluate(() => [...document.querySelectorAll('.t')].map((e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }));
+    assert.deepEqual([await open(...plates), await open(600, 300), await open(600, 600), await open(...cups), await open(600, 20), await open(...plates), await open(50, plates[1])], ['10', '10', '10', '01', '00', '10', '00']);
+    await copy.close();
+  }
   console.log('acts hover tall panel: ok');
 } finally { await browser.close(); }
 process.exit(0);
