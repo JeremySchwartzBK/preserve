@@ -193,6 +193,29 @@ section{height:900px;border-top:1px solid #999}button{width:160px;height:44px}.p
     const got = await q.evaluate(() => [Math.round(document.getElementById('m').getBoundingClientRect().bottom), ...['--head-top', '--bar-width'].map((v) => document.documentElement.style.getPropertyValue(v))]);
     assert.deepEqual(got, off ? [850, '0px', '0px'] : [800, '50px', '0px'], (off || 'at the top') + ' ' + JSON.stringify(rec)); await q.context().close();
   }
+  // A menu that pins the page under it where the visitor stands, and puts them back there as it shuts (Little Big Bikes,
+  // Shopify, 2027-01-01; interact.mjs and build.mjs pinKeepsPlace).
+  const PIN = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}body.held{position:fixed;width:100%}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5}#m{display:none;position:fixed;top:60px;left:0;width:300px;height:400px;background:#dde}.held #m{display:block}#b{width:60px;height:60px}section{height:900px;border-top:1px solid #999}</style></head><body>
+<header id="h"><button id="b" aria-label="Menu">=</button><div id="m"><a href="#a">Shop</a></div></header><section>One</section><section>Two</section><section>Three</section><script src="https://theme.test/pin.js"></script></body></html>`;
+  const PINJS = `document.addEventListener('DOMContentLoaded', function () { var y = 0, B = document.body; document.getElementById('b').addEventListener('click', function () {
+  if (B.classList.contains('held')) { B.classList.remove('held'); B.style.removeProperty('top'); scrollTo(0, y); } else { y = scrollY; B.classList.add('held'); if (y) B.style.top = -y + 'px'; } }); });`;
+  for (const off of ['', 'pinKeepsPlace']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: PIN }));
+    await c.route('https://theme.test/pin.js', (r) => r.fulfill({ contentType: 'text/javascript', body: PINJS }));
+    await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(400);
+    const rec = await recordInteractions(p, 'desktop'); await p.evaluate(PUT_BACK_TAPS);
+    const html = (await p.content()).replace(/<script src="https:\/\/theme\.test\/pin\.js"><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>'); await c.close();
+    const q = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage(); await q.setContent(html); await sleep(200);
+    await q.evaluate(() => scrollTo(0, 700)); await sleep(150);
+    const look = () => q.evaluate(() => [scrollY, Math.round(document.querySelector('section').getBoundingClientRect().top), getComputedStyle(document.body).position, document.body.style.top]);
+    await q.click('#b'); await sleep(250); const open = await look(); await q.click('#b'); await sleep(250); const shut = await look();
+    if (off) assert.equal(shut[0], 0, 'without the rule the visitor is left at the top: ' + JSON.stringify([open, shut, rec]));
+    else assert.deepEqual([open, shut], [[0, -640, 'fixed', '-700px'], [700, -640, 'static', '']], 'the page is held where it stood and comes back there: ' + JSON.stringify([open, shut, rec]));
+    await q.context().close();
+  }
   // A window an earlier step left half open is shut by the first press on the page, which puts the page back where it
   // was then: the menu button does not scroll the page, the arrow under it does (Guests on Earth, 2026-12-29).
   const LEFT = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}button{display:block;width:60px;height:60px;margin-bottom:200px}#m{display:none;position:fixed;top:70px;left:0;width:300px;height:500px;background:#dde}#m.open{display:block}section{height:900px;border-top:1px solid #999}</style></head><body>

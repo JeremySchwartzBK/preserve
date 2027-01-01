@@ -2403,7 +2403,11 @@ function fseen(m){var r=m.getBoundingClientRect();if(r.width<2||r.height<2||r.bo
 function fplay(i,v){var L=[];parts(D[i]).forEach(function(e){var l=e.matches&&e.matches('video[data-pv-fplay]')?[e]:e.querySelectorAll?e.querySelectorAll('video[data-pv-fplay]'):[];[].forEach.call(l,function(m){if(L.indexOf(m)<0)L.push(m)})});if(!L.length)return;
 clearTimeout(D[i].__pvFt);if(!v){L.forEach(function(m){if(m.__pvFp){m.__pvFp=0;try{m.pause()}catch(x){}}});return}
 if(calm||window.__pvStill)return;D[i].__pvFt=setTimeout(function(){if(!on[i])return;L.forEach(function(m){if(!fseen(m))return;m.__pvFp=1;try{m.currentTime=0}catch(x){}var p=m.play();if(p&&p.catch)p.catch(function(){})})},600)}
-function put(i,v,fade,first){var d=D[i];
+// A state that pins the page (d.pin, interact.mjs): held where the visitor stands, and back there as it closes.
+var pinned=null;function pin0(){return getComputedStyle(document.body).position==='fixed'}
+function pin(v,was,y){var b=document.body,now=pin0();if(v&&now&&!was){pinned={y:y,t:b.style.getPropertyValue('top')};b.style.setProperty('top',-y+'px')}
+else if(!v&&was&&!now&&pinned){var p=pinned;pinned=null;if(b.style.getPropertyValue('top')===-p.y+'px')b.style.removeProperty('top');window.scrollTo({left:0,top:p.y,behavior:'instant'})}}
+function put(i,v,fade,first){var d=D[i],pw=d.pin&&pin0(),py=window.scrollY;
 if(d.re)d.re.forEach(function(m){var e=at(m[0]),p=m[1]===-1?document.body:at(m[1]);if(!e||!p)return;
 if(v){if(e.parentNode!==p&&!e.contains(p)){e.__pvHome=[e.parentNode,e.nextSibling];var x=m[2]!=null?at(m[2]):null;p.insertBefore(e,x&&x.parentNode===p?x:null)}}
 else if(e.__pvHome){var h=e.__pvHome;e.__pvHome=null;if(h[0]&&h[0].isConnected)h[0].insertBefore(e,h[1]&&h[1].parentNode===h[0]?h[1]:null)}});
@@ -2415,6 +2419,7 @@ if(c.w){var q=c.w[v?1:0];if(q!=null&&e.textContent!==q&&!e.childElementCount)e.t
 if(c.m&&first)glide(e,c.m[v?1:0]);
 if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(n==='open'&&e.showModal&&e.hasAttribute('data-pv-modal')){modal(e,y!=null);continue}if(n==='preserve-pop'){pop(e,y!=null);if(y!=null)e.setAttribute(n,'');else e.removeAttribute(n);continue}if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}
 if(c.x)try{e.scrollTo({left:c.xf?c.xf[v?1:0]*(e.scrollWidth-e.clientWidth):c.x[v?2:0],top:c.x[v?3:1],behavior:first&&!calm&&!window.__pvStill?'smooth':'instant'})}catch(x){}}
+if(d.pin)pin(v,pw,py);
 // A film the press started live in the window it opened (data-pv-fplay, interact.mjs) starts once that window
 // shows, from its beginning, and stops when the window closes.
 if(d.k==='c')fplay(i,v);
