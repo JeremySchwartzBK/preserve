@@ -1264,6 +1264,7 @@ export const PACE_INIT = `(() => { if (window.__pvPace) return; const M = new Ma
 export async function recordGalleries(page, opts = {}) {
   await page.evaluate((v) => { window.__pvEndNote = v; }, otherPlatform() && !ruleOff('endNoteOnly'));
   await page.evaluate((v) => { window.__pvDotsByPress = v; }, otherPlatform() && !ruleOff('dotsByPress'));
+  await page.evaluate((v) => { window.__pvMidGlide = v; }, otherPlatform() && !ruleOff('midGlideStep'));
   await page.evaluate(([a, b, c, d, e]) => { window.__pvPickFrame = e; window.__pvDotsByPlace = d; window.__pvPlainPicks = a; window.__pvMarkOrder = b; window.__pvStatedPace = c; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked'), otherPlatform() && !ruleOff('statedPace'), otherPlatform() && !ruleOff('dotsByPlace'), otherPlatform() && !ruleOff('pickersInFrame')]).catch(() => {});
   const out = await recordGalleriesInPage(page, opts);
   // A row found by its own code's moves (SELF_ROWS_ARM) glides from step to step by a script tween: what was noted on
@@ -2127,6 +2128,22 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
       // recorded, so the recording started on a later slide, and the copy, which opens on the recording's first state,
       // opened there (Marine Federal's hero opened on its second slide, the holiday loan, 2026-12-04). One that comes
       // round again is turned so its first state is Squarespace's first slide; the copy then opens there.
+      // (First, a step read in the middle of a glide is no slide: the strip already names the place it is going to and its
+      // glide is still written on it, so two readings 150 ms apart are alike, and the next step is the same slide at rest.
+      // B2B Lifelikes' row had eight steps for seven cards, no dot was paired with a card and all seven did nothing in the
+      // copy (Shopify working set, 2027-01-01). Its time goes to the step that follows. Other platforms.
+      // PRESERVE_OFF=midGlideStep)
+      if (window.__pvMidGlide && !res.join && states.length > 3 && [dt, geos, labs, marks, idx, holds].every((a) => a.length === states.length)) {
+        const at = (v) => (/translate\w*\([^)]*\)/.exec(v[1]) || [''])[0], glides = (v) => /transition\s*:[^;]*?(?:[1-9][\d.]*m?s|0?\.\d*[1-9]\d*s)/.test(v[1]);
+        const round = res.stop === 'back to the first slide';
+        for (let i = states.length - 1; i > 0 && states.length > 3; i--) {
+          const n = states.length, to = i + 1 < n ? i + 1 : round ? 0 : -1; if (to < 0) continue;
+          const mid = states[i].some((v, j) => at(v) && glides(v) && !glides(states[to][j]) && at(v) === at(states[to][j]) && at(v) !== at(states[i - 1][j]));
+          if (!mid) continue;
+          const then = to + 1 < n ? to + 1 : round ? 0 : -1; if (then >= 0 && then !== i) dt[then] += dt[to]; dt[to] = dt[i];
+          for (const a of [states, dt, geos, labs, marks, idx, holds]) a.splice(i, 1); res.midGlide = (res.midGlide || 0) + 1; res.steps = states.length;
+        }
+      }
       const rec = states.slice();
       { const k = idx.indexOf(0), loops = res.stop === 'back to the first slide' || (total > 1 && states.length === total);
         if (k > 0 && loops) { const turn = (a) => a.push(...a.splice(0, k)); if (cObs) holds[0] = cHeld(kid0); [states, dt, geos, labs, marks, idx, holds].forEach(turn); res.turned = k; } }

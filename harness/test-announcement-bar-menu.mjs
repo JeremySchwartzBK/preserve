@@ -13,4 +13,14 @@ const left = async (off) => {
 };
 assert.equal(await left(''), 'Our storyOutlet storesFree shipping 1Logo', 'the bar with a menu stays whole, the other two go');
 assert.equal(await left('barWithMenu'), 'Logo', 'rule off: all three go');
+// A country button that stands in the header or the footer stays; the windows that ask which country you are in go, also
+// one the theme keeps inside its header (EcoStrong, 2027-01-01).
+const country = async (off) => {
+  if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+  const { OVERLAY_SELECTORS } = await import('./lib.mjs?c' + (off || 'on')), w = 'orbe_geolocation_app';
+  const $ = cheerio.load(`<body><header><div class="icons"><button class="sel-${w}">US</button></div><div class="${w}-window" role="dialog">Shop in Canada? A</div></header><div class="${w}-window">Shop in Canada? B</div><footer><button class="sel-${w}">EUR</button></footer></body>`);
+  $(OVERLAY_SELECTORS.join(',')).remove(); return $('body').text();
+};
+assert.equal(await country(''), 'USEUR', 'the two buttons stay, both windows go');
+assert.equal(await country('countryButton'), '', 'rule off: all go');
 console.log('announcement bar menu: ok');
