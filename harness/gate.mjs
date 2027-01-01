@@ -501,14 +501,16 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       // …and its rows open what they open there: two of those that hold more are pressed on the live page, then the same
       // ones here. No copy of 11 Shopify stores opened them, and the check passed every one (2026-12-28). A row that
       // opens nothing here is pressed a second time before it holds. PRESERVE_OFF=menuRowsOpen
-      if (prof === 'mobile' && otherPlatform() && !ruleOff('menuRowsOpen') && info.phoneMenu?.copy !== 'fail') {
-        const side = (u, rows) => withBrowser((b) => Promise.all(rows.map((r) => (typeof r === 'number' ? probeMenuRow(b, u, r) : probeMenuRow(b, u, r.name, r.inner?.name ?? false))))).catch(() => []);
+      // (On desktop too, where a button opens a drawer: Aglaiaco's rows opened no second panel there, and the check passed it;
+      // 2027-01-01. PRESERVE_OFF=menuRowsDesktop)
+      if ((prof === 'mobile' || !ruleOff('menuRowsDesktop')) && otherPlatform() && !ruleOff('menuRowsOpen') && (prof !== 'mobile' || info.phoneMenu?.copy !== 'fail')) {
+        const side = (u, rows) => withBrowser((b) => Promise.all(rows.map((r) => (typeof r === 'number' ? probeMenuRow(b, u, r, null, prof) : probeMenuRow(b, u, r.name, r.inner?.name ?? false, prof))))).catch(() => []);
         const live = await side(url, [0, 1]), want = live.filter((r) => r.state === 'pressed' && r.opened >= 2);
         if (want.length) {
-          const copy = await side(`${base}/${id}/mobile`, want); let dead = deadRows(live, copy), stuck = stuckRows(live, copy);
-          if (dead.length) { const l2 = want.filter((r) => dead.some((d) => d === r.name || d.startsWith(r.name + ' \u203a '))); dead = deadRows(l2, await side(`${base}/${id}/mobile`, l2)); }
-          if (stuck.length) { const l3 = want.filter((r) => stuck.includes(r.name)); stuck = stuckRows(l3, await side(`${base}/${id}/mobile`, l3)); }
-          info.menuRows = { live, copy, dead, stuck };
+          const copy = await side(`${base}/${id}/${prof}`, want); let dead = deadRows(live, copy), stuck = stuckRows(live, copy);
+          if (dead.length) { const l2 = want.filter((r) => dead.some((d) => d === r.name || d.startsWith(r.name + ' \u203a '))); dead = deadRows(l2, await side(`${base}/${id}/${prof}`, l2)); }
+          if (stuck.length) { const l3 = want.filter((r) => stuck.includes(r.name)); stuck = stuckRows(l3, await side(`${base}/${id}/${prof}`, l3)); }
+          info[prof === 'mobile' ? 'menuRows' : 'menuRowsDesktop'] = { live, copy, dead, stuck };
           if (dead.length) fail('menu-row-dead', L(`in the opened menu, \u201c${dead[0]}\u201d opens more on the live page and nothing here`));
           if (stuck.length) fail('row-stays-open', L(`in the opened menu, \u201c${stuck[0]}\u201d opens, and a second tap shuts it on the live page, not here`));
         } else info.menuRows = { live };

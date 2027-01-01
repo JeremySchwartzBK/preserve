@@ -2368,7 +2368,9 @@ if(c[0].some(function(x){return !e.classList.contains(x)})||c[1].some(function(x
 // it answers only while that one is open, and goes with it, the deepest first.
 function under(i){var d=D[i];if(d.id)D.forEach(function(o,j){if(on[j]&&o.k==='n'&&o['in']===d.id)set(j,0)})}
 function upOf(d){for(var j=0;j<D.length;j++)if(D[j].id===d['in'])return j;return -1}
-function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;if(!v)under(i);on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)});ours()}
+// Levels that take each other's place (u.x): the one that stands open goes as the next one comes. window.__pvNoLvTurn: both stay.
+function turn(i){var d=D[i];if(d.k==='n'&&d.u&&d.u.x&&!window.__pvNoLvTurn)D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='n'&&o['in']===d['in']&&o.u&&o.u.x)set(j,0)})}
+function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;if(v)turn(i);if(!v)under(i);on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)});ours()}
 // A dialog the live page opens as a modal is lifted over the page by the browser; opened by its attribute alone it stays
 // where it stands in the page, out of sight (interact.mjs modalDialogs). Its dimmer is put back with it, and Escape or a
 // press beside it, which the browser and the site answer on the live page, close the state too.

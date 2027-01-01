@@ -276,6 +276,11 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
           const k = found.filter((f) => f.i === i && f.u?.by?.length && now.includes(f.u.by[0])).sort((x, y) => y.path.length - x.path.length)[0]?.u.by[0]; if (k === undefined) return;
           if (!(await press(k))) { await sleep(800); if (!(await press(k))) return; } } };
       const shut = async () => { await stepOut(); await page.keyboard.press('Escape').catch(() => {}); await sleep(500); if (!same(await showing(), before)) { await press(trig); } await putBack(); await sleep(300); };
+      // The menu does not always come again at the first press once it was shut with a level open in it: Aglaiaco's desktop
+      // drawer gave up after its first row or its third, and the other rows were dead in the copy (Shopify held-back
+      // stores, 2027-01-01). Shut and pressed again, twice at most. PRESERVE_OFF=levelsReopen
+      const reopen = async () => { let m = await open(); for (let n = 0; !m && n < 2 && !ruleOff('levelsReopen') && !late(); n++) { await shut(); await sleep(500); m = await open(); if (m) out.reopened = (out.reopened || 0) + 1; } return m; };
+      const only = new Map();
       let menu = await open();
       // Nothing came: pressed once more. The page was put back by hand after the presses were recorded, and the site's own
       // code can still take its menu for open, so the first press only shuts it (Mackage's "Women" and "Men" were dead in
@@ -311,12 +316,12 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
           }
           return true;
         };
-        if (!(await reach())) { if (again && !q.twice) queue.unshift({ ...q, twice: true }); else skip('not reached'); await shut(); if (!(menu = await open())) break; continue; }
+        if (!(await reach())) { if (again && !q.twice) queue.unshift({ ...q, twice: true }); else skip('not reached'); await shut(); if (!(menu = await reopen())) break; continue; }
         const at0 = await showing();
         await page.evaluate((k) => window.__pvLv.mind(k), q.row);
         out.rows++;
         const went0 = went;
-        if (!(await press(q.row)) && (ruleOff('levelsStepOut') || at(page.url()) !== at(url0) || (await sleep(1000), !(await press(q.row))))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!q.tried && await clear()) { before = await showing(); queue.unshift({ ...q, tried: true }); } if (!(menu = await open())) break; continue; } // (Covered by a pop-up that came up meanwhile: tried once more.)
+        if (!(await press(q.row)) && (ruleOff('levelsStepOut') || at(page.url()) !== at(url0) || (await sleep(1000), !(await press(q.row))))) { skip('covered or left the page'); if (at(page.url()) !== at(url0)) throw new Error(`left the page: ${page.url().slice(0, 120)}`); await shut(); if (!q.tried && await clear()) { before = await showing(); queue.unshift({ ...q, tried: true }); } if (!(menu = await reopen())) break; continue; } // (Covered by a pop-up that came up meanwhile: tried once more.)
         if (again && (await showing()).every((x) => at0.includes(x)) && await page.evaluate(() => { const L = window.__pvLv; return L.diff(L.a, L.snap()).length > 0 && !L.fresh(L.a).length; })) await press(q.row);
         const r = await page.evaluate(() => { const L = window.__pvLv, b = L.snap(); return { ch: L.diff(L.a, b), fresh: L.fresh(L.a).length }; });
         // What an earlier row's press left standing on a part this level shows belongs to this row as well: a site that
@@ -353,7 +358,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
           // The way back: the same row again, else the first of what the new level shows that leads back.
           if (await press(q.row) && wentBack(await showing(), at0, more)) u = { again: true };
           else {
-            if (!same(await showing(), at1)) { await shut(); menu = await open(); if (!menu || !(await reach()) || !(await press(q.row))) { found.push({ ...q, i, ch: r.ch, u: {} }); break; } await keep(); }
+            if (!same(await showing(), at1)) { await shut(); menu = await reopen(); if (!menu || !(await reach()) || !(await press(q.row))) { found.push({ ...q, i, ch: r.ch, u: {} }); break; } await keep(); }
             // (A link to this very page counts: Kidznbaby's way back is <a href="./" class="toggle-back">. Taken for one more level
             // instead, it left every row without a way back; Shopify working set, 2026-12-29. PRESERVE_OFF=levelsBackLink)
             // (And one that says "Back" and nothing else, wherever its address leads: the "Back" of Homebred's third level carries
@@ -378,6 +383,14 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
             // (One with an address of its own only where it was seen to lead back, above.)
             if (!u) { const k = await page.evaluate((l) => l.find((k) => { const h = window.__pvLv.els.get(k)?.getAttribute('href'); try { return !h || /^#/.test(h) || new URL(h, location.href).pathname === location.pathname; } catch { return true; } }) ?? null, says); if (k !== null) u = { by: [k] }; } // it says it leads back
           }
+          // No way back at all, but the row beside it puts its own level in this one's place: a drawer with a second panel
+          // next to it (Aglaiaco's on desktop). One press on a neighbour says so for all the rows of that list; the copy
+          // shuts the one as it opens the other. PRESERVE_OFF=levelsInTurn
+          if (!u && !ruleOff('levelsInTurn')) { const list = q.path.join();
+            if (!only.has(list)) { const beside = [...queue, ...found.filter((f) => f.i === i)].find((o) => o.row !== q.row && o.path.join() === list)?.row; let yes = false;
+              if (beside !== undefined && same(await showing(), at1) && await press(beside)) { const now = new Set(await showing()); yes = more.filter((x) => now.has(x)).length <= more.length * 0.1 && at0.filter((x) => now.has(x)).length >= at0.length * 0.9; }
+              only.set(list, yes); }
+            if (only.get(list)) { u = { x: 1 }; out.inTurn = (out.inTurn || 0) + 1; } }
           let one = null; if (pairs) for (const f of found) if (f.i === i && f.path.join() === q.path.join() && does(f) === does({ ch: r.ch, u: u || {} }) && await inOne(f.row, q.row)) { one = f; break; }
           // A row that only holds another one opening the very same thing, and has no way back of its own (its middle moved as
           // it grew, and the second press landed on what it had opened), is no row: with the inner one open, a press found the
@@ -404,7 +417,7 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
         // whole from its third level left the count one too high: each level after that opened a panel's width too far to
         // the left, and five rows were never reached; Shopify working set, 2026-12-29. PRESERVE_OFF=levelsBackOut)
         if (q.path.length && !ruleOff('levelsStepBack')) for (const k of [...q.path].reverse()) { if (same(await showing(), shown)) break; const f = found.find((f) => f.i === i && f.row === k), by = f?.u?.again ? k : ruleOff('levelsBackOut') ? null : f?.u?.by?.[0]; if (by == null || !(await press(by))) break; }
-        if (!same(await showing(), shown)) { await shut(); if (!(menu = await open())) break; }
+        if (!same(await showing(), shown)) { await shut(); if (!(menu = await reopen())) break; }
       }
       // A row that leads to a place on this very page: whether the site shuts the menu as it goes there. Contour & Kin's
       // "On-Body" does; in the copy the page went to the section with the menu still open over it (2026-12-28). One such
@@ -486,7 +499,8 @@ export async function recordMenuLevels(page, { budget = BUDGET } = {}) {
 // The check's side: with the phone menu open, one of its rows that hold more is pressed, and what new controls show is
 // counted. `row` is a number (that row, counted from the top) or the name of the row the other side pressed.
 // Read by gate.mjs on the live page first, then on the copy for the rows that open more there.
-export async function pressMenuRow(page, openMenu, row = 0, deeper = null) {
+export async function pressMenuRow(page, openMenu, row = 0, deeper = null, prof = 'mobile') {
+  const tap = (x, y) => (prof === 'mobile' ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   await page.evaluate(LEVELS_INIT);
   const before = await page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
   if (!(await openMenu())) return { state: 'shut' };
@@ -507,19 +521,19 @@ export async function pressMenuRow(page, openMenu, row = 0, deeper = null) {
   const r = await find(before, row);
   if (!r.p) return { state: r.name ? 'covered' : 'no row', rows: r.rows, name: r.name };
   const shows = (was) => page.evaluate((was) => { const s = new Set(was); return window.__pvLv.now().filter((x) => !s.has(x[0]) && x[1] && !window.__pvLv.els.get(x[0]).closest('main,#main,#MainContent,[role=main]')).length; }, was);
-  await page.touchscreen.tap(r.p[0], r.p[1]); await sleep(1200);
+  await tap(r.p[0], r.p[1]); await sleep(1200);
   const out = { state: 'pressed', rows: r.rows, name: r.name, opened: await shows(r.was) };
   // The level it opened can hold rows that hold more: the first of those (or the one the other side pressed) is pressed
   // too. Girlfriend's "Shop, Leggings" opened nothing in the copy while "Shop" did, and the check passed it (Shopify,
   // 2026-12-28). PRESERVE_OFF=menuRowsDeeper
   if (out.opened >= 2 && deeper !== false && !ruleOff('menuRowsDeeper')) {
     const q = await find(r.was, deeper ?? 0).catch(() => null);
-    if (q?.p && q.name !== r.name) { await page.touchscreen.tap(q.p[0], q.p[1]); await sleep(1200); out.inner = { name: q.name, opened: await shows(q.was) }; }
+    if (q?.p && q.name !== r.name) { await tap(q.p[0], q.p[1]); await sleep(1200); out.inner = { name: q.name, opened: await shows(q.was) }; }
   }
   // Tapped once more, a row that folds out folds in again, with the menu still open. Guests on Earth's "Learn" stayed open in
   // the copy and nothing said so (Shopify, 2026-12-30). PRESERVE_OFF=menuRowsFold
   if (out.opened >= 2 && !ruleOff('menuRowsFold')) {
-    await page.touchscreen.tap(r.p[0], r.p[1]); await sleep(1200);
+    await tap(r.p[0], r.p[1]); await sleep(1200);
     out.folds = await page.evaluate((was) => { const s = new Set(was), l = window.__pvLv.now().map((x) => x[0]); return was.filter((k) => l.includes(k)).length >= was.length * 0.9; }, r.was).then(async (there) => there && (await shows(r.was)) === 0).catch(() => null);
   }
   return out;
@@ -572,3 +586,17 @@ export async function pressMenuShut(page, openMenu) {
 }
 // Shuts on the live page and stays here.
 export const menuStays = (live, copy) => !!(live?.shut && copy && copy.open >= 3 && copy.shut === false);
+
+// A style a press sets can be written with a variable of the theme's stylesheet, which the copy does not carry: Aglaiaco's
+// second menu panel goes to "translateX(calc(var(--transform-logical-flip) * 100%)" and lay hidden under the first one
+// in the copy (Shopify held-back stores, 2027-01-01). Such a variable is written out as it stands on that element, unless an
+// element around it holds it in its own style: those come along. Run in the page over its list of states.
+export function actsVars() {
+  const el = document.getElementById('preserve-acts-data'); if (!el) return 0; let D; try { D = JSON.parse(el.textContent); } catch { return 0; } let n = 0;
+  const own = (e, name) => { for (let x = e; x; x = x.parentElement) if (x.style && x.style.getPropertyValue(name)) return true; return false; };
+  const lit = (e, v) => { if (typeof v !== 'string' || !/var\(/.test(v)) return v; let t = v, done = true; const cs = getComputedStyle(e);
+    for (let k = 0; k < 12; k++) { const m = /var\(\s*(--[\w-]+)\s*(?:,([^()]*))?\)/.exec(t); if (!m) break; const val = own(e, m[1]) ? '' : cs.getPropertyValue(m[1]).trim() || (m[2] || '').trim(); if (!val || val.length > 200 || /url\(/.test(val)) { done = false; break; } t = t.slice(0, m.index) + val + t.slice(m.index + m[0].length); }
+    if (!done || /var\(/.test(t)) return v; const open = (t.match(/\(/g) || []).length - (t.match(/\)/g) || []).length; n++; return open > 0 ? t + ')'.repeat(open) : t; };
+  for (const d of D) for (const id in d.ch || {}) { const s = d.ch[id].s, e = s && document.querySelector(`[data-pv-at="${id}"]`); if (e) for (const k in s) if (!k.startsWith('--')) s[k] = s[k].map((v) => lit(e, v)); }
+  if (n) el.textContent = JSON.stringify(D); return n;
+}

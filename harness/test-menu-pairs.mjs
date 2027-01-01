@@ -5,7 +5,7 @@
 // Usage: node test-menu-pairs.mjs
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
-import { recordMenuLevels, pressMenuShut, menuStays } from './menu-levels.mjs';
+import { recordMenuLevels, actsVars, pressMenuShut, menuStays } from './menu-levels.mjs';
 import { ACT_SCRIPT, FAINT_TAP_SCRIPT } from './build.mjs';
 import { launch, PROFILES } from './lib.mjs';
 
@@ -70,5 +70,22 @@ try {
 <div id="drawer"><ul style="margin:0;padding:0">${['Search', 'Women', 'Men', 'Shoes', 'Sale'].map((w) => `<li><a href="/go/${w}">${w}</a></li>`).join('')}</ul><x-shut aria-label="close" onclick="drawer.className=''"><svg width="20" height="20"></svg></x-shut></div></body></html>`;
   assert.equal((await shuts(plain)).shut, true, 'the plain X is found and pressed');
   process.env.PRESERVE_OFF = 'menuSignPlain'; assert.notEqual((await shuts(plain)).shut, true, 'without the rule it is not'); delete process.env.PRESERVE_OFF;
+  // A drawer with a second panel beside it, on desktop: each row puts its panel in the last one's place, none folds in, the
+  // panel's place is written with a variable of the stylesheet, and a menu shut with a panel open needs a second press to come
+  // again (Aglaiaco, 2027-01-01).
+  const names = ['Trending', 'Gifts', 'Rings', 'Earrings'];
+  const beside = `<!doctype html><html><head><meta charset="utf-8"><style>:root{--flip:1}body{margin:0;font:16px sans-serif}#burger{width:60px;height:60px}#drawer{position:fixed;inset:0 auto 0 0;width:400px;display:none}#drawer.open{display:block}#rows{position:absolute;inset:0;background:#fff;z-index:1;padding-top:70px}button.r{display:block;width:380px;height:44px}#side{position:absolute;inset:0;background:#fde}.p a{display:block;height:40px}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="drawer" data-pv-at="2"><div id="rows">${names.map((n, i) => `<button class="r" aria-expanded="false" aria-controls="p${i}">${n}</button>`).join('')}</div><div id="side">${names.map((n, i) => `<div class="p" id="p${i}" hidden>${[1, 2, 3].map((j) => `<a href="/p${i}-${j}">${n} ${j}</a>`).join('')}</div>`).join('')}</div></div><main style="height:2000px"></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(acts)}</script><script>const $=(q)=>document.querySelector(q),R=[...document.querySelectorAll('.r')];let stuck=false;const off=()=>{R.forEach((r)=>r.setAttribute('aria-expanded','false'));document.querySelectorAll('.p').forEach((p)=>p.hidden=true);$('#side').style.transform=''};
+$('#burger').onclick=()=>{if(stuck){stuck=false;return}$('#drawer').classList.add('open')};addEventListener('keydown',(e)=>{if(e.key==='Escape'){stuck=!!$('.r[aria-expanded=true]');off();$('#drawer').classList.remove('open')}});
+R.forEach((r,i)=>r.onclick=()=>{off();r.setAttribute('aria-expanded','true');$('#p'+i).hidden=false;$('#side').style.transform='translateX(calc(var(--flip) * 100%)'})</script></body></html>`;
+  const drawer = async (off) => { process.env.PRESERVE_OFF = off; const c = await browser.newContext({ ...PROFILES.desktop.context }), p = await c.newPage(); await c.route('http://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: beside })); await p.goto('http://shop.test/');
+    const out = await recordMenuLevels(p); if (!off) await p.evaluate(actsVars); await p.evaluate(() => document.querySelectorAll('script:not([type])').forEach((s) => s.remove())); const html = (await p.content()).replace(':root{--flip:1}', '').replace('</body>', `${ACT_SCRIPT}</body>`); await c.close(); process.env.PRESERVE_OFF = ''; return { out, html }; };
+  const press = async (html, before) => { const c = await browser.newContext({ ...PROFILES.desktop.context }), p = await c.newPage(); if (before) await p.addInitScript(before); await p.route('http://copy.test/', (r) => r.fulfill({ contentType: 'text/html', body: html })); await p.goto('http://copy.test/'); const seen = []; await p.click('#burger');
+    for (const i of [0, 1, 3]) { await p.locator('.r').nth(i).click(); await p.waitForTimeout(150); seen.push(await p.evaluate(() => [...document.querySelectorAll('.p')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().x === 400).map((e) => e.id).join())); } await c.close(); return seen; };
+  const yes = await drawer(''), no = await drawer('levelsReopen,levelsInTurn');
+  assert.deepEqual([yes.out.kept, yes.out.inTurn], [4, 4], 'all four rows, each in the last one\'s place: ' + JSON.stringify(yes.out)); assert.ok(no.out.kept < 4, 'the rules off: fewer rows: ' + JSON.stringify(no.out));
+  assert.deepEqual(await press(yes.html), ['p0', 'p1', 'p3'], 'each row shows its own panel beside the drawer, alone');
+  assert.notDeepEqual(await press(yes.html, () => { window.__pvNoLvTurn = 1; }), ['p0', 'p1', 'p3'], 'without the turn they pile up');
 } finally { await browser.close(); }
 console.log('menu pairs: ok');
