@@ -4,7 +4,7 @@
 // Usage: node test-shown-picture.mjs
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
-import { sizesWithFiles, useShownPictures, srcsetParts, dropSidewaysSizes, lyingOnItsSide } from './shown-picture.mjs';
+import { sizesAhead, sizesWithFiles, useShownPictures, srcsetParts, dropSidewaysSizes, lyingOnItsSide } from './shown-picture.mjs';
 
 const have = new Set(['/x/p-640.webp', '/x/q-320.webp', '/x/q-640.webp', '/x/r.jpg']);
 const saved = async (u) => have.has(u);
@@ -53,5 +53,13 @@ assert.equal(await sizesWithFiles('/x/q-320.webp 320w,/x/q-640.webp 640w,/x/none
   assert.equal($s('#e').attr('srcset'), 'a/sq2.jpg 500w, a/sq.jpg 1000w', 'a square picture cannot be told');
   assert.equal($s('#f').attr('srcset'), 'a/s1080.jpg 1080w', 'a plain file we cannot read: left alone');
   assert.equal(lyingOnItsSide({ w: 3000, h: 4000, noted: true }, { w: 1080, h: 1440, noted: false }), false);
+}
+// Every listed size is asked for ahead of time, each once, never more than six at the same moment, and one that fails
+// doesn't stop the rest (Dorina, 2027-01-01).
+{
+  const asked = []; let now = 0, most = 0;
+  const lists = [Array.from({ length: 20 }, (_, i) => `/a.jpg?width=${i} ${i + 1}w`).join(', '), '/a.jpg?width=3 4w, /b.jpg 2x', ''];
+  const n = await sizesAhead(lists, async (u) => { asked.push(u); most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 5)); now--; if (u === '/a.jpg?width=2') throw new Error('gone'); });
+  assert.equal(n, 21); assert.equal(asked.length, 21); assert.equal(new Set(asked).size, 21); assert.equal(most, 6);
 }
 console.log('shown picture: ok');

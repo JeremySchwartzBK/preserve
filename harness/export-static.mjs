@@ -6,7 +6,7 @@
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
 import { firstScreenImages, ownSizedPictures } from './first-screen.mjs';
 import { BOX_FILM_FIT } from './box-films.mjs';
-import { sizesWithFiles, useShownPictures, srcsetParts, pageLinksIn, dropSidewaysSizes } from './shown-picture.mjs';
+import { sizesAhead, sizesWithFiles, useShownPictures, srcsetParts, pageLinksIn, dropSidewaysSizes } from './shown-picture.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -631,6 +631,8 @@ for (const layout of ['desktop', 'mobile']) {
   $('meta[property^="og:"], meta[name^="twitter:"], meta[itemprop]').remove();
   // A picture whose own address we have no file for is shown from the file that was on screen (shown-picture.mjs).
   const saved = async (u) => !noFile(await ref(u, pageUrl), u);
+  // Other platforms only for now. PRESERVE_OFF=sizesAhead
+  if (otherPlatform() && !ruleOff('sizesAhead')) await sizesAhead($('[srcset], [imagesrcset]').toArray().flatMap((e) => [$(e).attr('srcset'), $(e).attr('imagesrcset')].filter(Boolean)), (u) => ref(u, pageUrl));
   await useShownPictures($, saved);
   for (const el of $('*').toArray()) {
     for (const [a, v] of Object.entries(el.attribs || {})) {

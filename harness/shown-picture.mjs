@@ -31,6 +31,17 @@ export async function sizesWithFiles(srcset, saved) {
   return keep.join(', ');
 }
 
+// Every size the page lists, asked for a few at a time before the page is gone through one address after the other.
+// Dorina's page lists 3,700 sizes of 370 photos on the store's own address; one by one they took longer than the export
+// has (Shopify working set, 2027-01-01). get(address) keeps its answer, so the walk that follows finds each one ready.
+// Six at once, as a browser asks one host. Returns how many there were.
+export async function sizesAhead(srcsets, get, atOnce = 6) {
+  const list = [...new Set(srcsets.flatMap((v) => srcsetParts(v).map((c) => c.trim().split(/\s+/)[0])).filter(Boolean))];
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(atOnce, list.length) }, async () => { while (i < list.length) { const u = list[i++]; try { await get(u); } catch { /* the walk meets it again and says so */ } } }));
+  return list.length;
+}
+
 // Each picture marked with what was on screen at capture (data-preserve-current) is shown from that file when its
 // own address has none. Returns how many were changed.
 export async function useShownPictures($, saved) {
