@@ -1606,8 +1606,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     const filmsSeen0 = films0 && !ruleOff('filmOpensWithPress') ? await page.evaluate(() => [...document.querySelectorAll('video')].map((v) => { const r = v.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; for (let e = v; e && e.nodeType === 1; e = e.parentElement) { const cs = getComputedStyle(e); if (cs.visibility === 'hidden' || +cs.opacity < 0.05) return false; } return true; })).catch(() => null) : null;
     const nav0 = navs + (await page.evaluate(() => window.__pvNavs));
     // What of the hovered part is not showing yet (see "over a moving picture" below).
-    const overMoving = SHOP && c.k === 'h' && !ruleOff('openedOverMoving');
-    if (overMoving) await page.evaluate((i) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); window.__pvHid0 = !t ? [] : [...t.querySelectorAll('*')].slice(0, 600).filter((e) => !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })); }, c.i).catch(() => {});
+    const overMoving = SHOP && !ruleOff('openedOverMoving') && (c.k === 'h' || !ruleOff('openedByStyle'));
+    // (A press too, in the fold it belongs to: the press marks the fold, and the theme's rules then show the list, which
+    // nothing was written on. PRESERVE_OFF=openedByStyle)
+    if (overMoving) await page.evaluate(([i, press]) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); const root = t && press ? t.closest('details') || t.parentElement : t; window.__pvHid0 = !root ? [] : [...root.querySelectorAll('*')].slice(0, 600).filter((e) => !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })); }, [c.i, c.k === 'c']).catch(() => {});
     // What a tap would land on at a grid of spots, before the press and once it has opened (see "undone" below).
     await page.evaluate(() => { window.__pvHits = () => { const o = []; for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const fy of [0.15, 0.4, 0.65, 0.9]) o.push(document.elementFromPoint(innerWidth * fx, innerHeight * fy)); return o; }; window.__pvHit0 = window.__pvHits(); window.__pvHit1 = null; }).catch(() => {});
     const sy0 = c.k === 'c' ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
@@ -1708,7 +1710,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // Parts the capture already found moving on their own timer (a set stepping between places, a ticker) are left out
     // of what changed on screen too, on every platform: ramp.com's hero fan stepped while a header menu was hovered,
     // and the menu was judged "does not close" (2026-12-12).
-    selfMoved.push(...await page.evaluate(() => [...document.querySelectorAll('[data-pv-cycle],[data-pv-tick]')].map((g) => { const r = (g.closest('[data-pv-cycle]') ? g : g.parentElement || g).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })).catch(() => []));
+    // (Not a turning part that cannot be seen: a theme's loading bar is a hidden box as large as the window with a spinner
+    // in it, so nothing at all counted as changed on screen and Puntaloca's header menus were left out as "nothing
+    // visible changed"; Shopify, 2027-01-01. Other platforms. PRESERVE_OFF=tickShown)
+    selfMoved.push(...await page.evaluate((shown) => [...document.querySelectorAll('[data-pv-cycle],[data-pv-tick]')].filter((g) => !shown || g.closest('[data-pv-cycle]') || g.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((g) => { const r = (g.closest('[data-pv-cycle]') ? g : g.parentElement || g).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }), otherPlatform() && !ruleOff('tickShown')).catch(() => []));
     // So are the parts of a round the capture recorded (timed-parts.mjs): what the site's own timer does to them is not
     // the press's doing. AEO Conf's hero took its next photo while a control was being tried, and the press was kept
     // as "gives this picture that alt text and hides it", which then held in the copy for good.
