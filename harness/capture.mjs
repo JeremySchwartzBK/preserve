@@ -4195,7 +4195,7 @@ export async function scrollShown(page) {
   // as it shows, and the copy's came on 100 px below the window (Shopify working set, 2027-01-01). Other platforms.
   // PRESERVE_OFF=scrollShowPlace
   const placeOn = otherPlatform() && !ruleOff('scrollShowPlace');
-  const place = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-preserve-ss]')].map((e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return [e.getAttribute('data-preserve-ss'), { p: { transform: s.transform, translate: s.translate, height: s.height, width: s.width }, out: r.bottom < 1 || r.top > innerHeight - 1 || r.right < 1 || r.left > innerWidth - 1 }]; }))).catch(() => ({}));
+  const place = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-preserve-ss]')].map((e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return [e.getAttribute('data-preserve-ss'), { p: { transform: s.transform, translate: s.translate, height: s.height, width: s.width }, sides: { top: s.top, bottom: s.bottom, left: s.left, right: s.right }, near: [r.top + r.height / 2 > innerHeight / 2 ? 'bottom' : 'top', r.left + r.width / 2 > innerWidth / 2 ? 'right' : 'left'], out: r.bottom < 1 || r.top > innerHeight - 1 || r.right < 1 || r.left > innerWidth - 1 }]; }))).catch(() => ({}));
   const away = placeOn ? await place() : {};
   for (const y of [150, 400, 800, 1500, 2500, 3500, Math.round(h / 2)].filter((y, i, a) => y < h && (i === a.length - 1 || y < a[a.length - 1]))) {
     await page.evaluate((y) => scrollTo(0, y), y); await sleep(700);
@@ -4205,14 +4205,30 @@ export async function scrollShown(page) {
   // Does clicking it take the page back to the top? (Only ones that don't lead to another page.)
   for (const k of Object.keys(found)) {
     await page.evaluate((y) => scrollTo(0, y), Math.round(h / 2)); await sleep(500);
-    if (away[k]?.out) { // (only one that waits outside the window)
+    const edgeOn = !ruleOff('scrollShowEdge');
+    if (away[k] && (away[k].out || edgeOn)) {
       let out = (await place())[k]; for (let i = 0; i < 4 && out; i++) { await sleep(250); const o = (await place())[k]; const still = JSON.stringify(o) === JSON.stringify(out); out = o; if (still) break; }
-      if (out && !out.out) { const s = {}; for (const [n, v] of Object.entries(out.p)) if (v !== away[k].p[n] && v !== 'auto' && away[k].p[n] !== 'auto') s[n] = [away[k].p[n], v]; if (Object.keys(s).length) found[k].s = s; }
+      const s = {}, px = (v) => /^-?[\d.]+px$/.test(v || '');
+      if (away[k].out && out && !out.out) for (const [n, v] of Object.entries(out.p)) if (v !== away[k].p[n] && v !== 'auto' && away[k].p[n] !== 'auto') s[n] = [away[k].p[n], v]; // (only one that waits outside the window)
+      // One that moves along its edge as it shows: B2B Lifelikes' rises from 10 px to 90 px above the bottom by a rule of the
+      // mark that shows it, and the copy's stayed at 10 (Shopify working set, 2027-01-01). Kept as its distance from the
+      // nearest edges, which holds in a window of any height. PRESERVE_OFF=scrollShowEdge
+      if (edgeOn && out && !out.out) for (const n of out.near) { const v = out.sides[n], was = away[k].sides[n]; if (px(v) && px(was) && Math.abs(parseFloat(v) - parseFloat(was)) >= 2) s[n] = [was, v]; }
+      if (Object.keys(s).length) found[k].s = s;
     }
     const box = await page.evaluate((k) => { const e = document.querySelector(`[data-preserve-ss="${k}"]`); const a = e.closest('a[href]'); if (a && !/^#|^javascript:/i.test(a.getAttribute('href'))) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, k);
     if (!box) continue;
     await page.mouse.click(box.x, box.y); await sleep(1500);
-    if (await page.evaluate(() => scrollY) < 40) found[k].top = 1;
+    let at = await page.evaluate(() => scrollY);
+    // A long page is still on its way up after that (B2B Lifelikes' phone page), and another layer over the button takes the
+    // press (Guests on Earth's did nothing in the copy, 2027-01-01): wait while it moves, and press the button itself
+    // where nothing moved. Other platforms. PRESERVE_OFF=scrollShowWait
+    if (at >= 40 && otherPlatform() && !ruleOff('scrollShowWait')) {
+      const from = Math.round(h / 2), rise = async () => { for (let i = 0; i < 12 && at >= 40; i++) { await sleep(400); const y = await page.evaluate(() => scrollY); if (y >= at) break; at = y; } };
+      if (at < from - 40) await rise();
+      else { await page.evaluate((k) => document.querySelector(`[data-preserve-ss="${k}"]`).click(), k).catch(() => {}); await sleep(600); at = await page.evaluate(() => scrollY); if (at < from - 40) await rise(); }
+    }
+    if (at < 40) found[k].top = 1;
   }
   await page.evaluate((found) => {
     for (const [k, f] of Object.entries(found)) { const e = document.querySelector(`[data-preserve-ss="${k}"]`); if (e) e.setAttribute('data-pv-scrollshow', JSON.stringify(f)); }
