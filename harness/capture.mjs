@@ -1264,13 +1264,16 @@ async function pressTests(page, out) {
       };
       const press = async (f) => {
         const was = await quiet(), q = was === null ? null : await page.evaluate((v) => window.__pvPr.at(v), f);
-        if (!q) return null;
+        if (!q) { if (process.env.PV_DEBUG_PRESS) console.error('press', r.id, f, 'not pressed', was, await page.evaluate((v) => { const g = window.__pvPr.g, b = g.getBoundingClientRect(), e = document.elementFromPoint(b.left + b.width * v, b.top + b.height / 2); return [Math.round(b.top), Math.round(b.height), e && e.outerHTML.slice(0, 160)]; }, f)); return null; }
         if (touch) await page.touchscreen.tap(q.x, q.y); else await page.mouse.click(q.x, q.y);
         await sleep(Math.min(1100, at.auto ? at.auto - 1700 : 1100));
         if (page.url() !== url) return { gone: true };
         const now = await on(); if (process.env.PV_DEBUG_PRESS) console.error('press', r.id, f, was, '->', now); return { was, now, went: now !== was };
       };
-      const one = await press(0.75), two = one?.went ? await press(0.75) : null, left = two?.went ? await press(0.2) : null;
+      // (The recording put the first slide back by hand, and the site's own count may stand on the last one: its next step
+      // then brings up the first, and nothing seems to have happened. Pressed once more before it is believed.)
+      let one = await press(0.75); if (one && !one.went && !one.gone) one = await press(0.75);
+      const two = one?.went ? await press(0.75) : null, left = two?.went ? await press(0.2) : null;
       if (one?.gone || two?.gone || left?.gone) { r.pressError = 'a press changed the address'; return; }
       // One that answered by opening something over the page instead: shut again.
       if (one && !one.went) await page.keyboard.press('Escape').catch(() => {});
