@@ -26,7 +26,7 @@ try {
   };
   const ws = await run();
   assert.ok(!ws || !/opacity/.test(ws), 'no per-width table for a value that is the same at every width: ' + ws);
-  process.env.PRESERVE_OFF = 'wsAllSame';
+  process.env.PRESERVE_OFF = 'wsAllSame,resizeNotWidth';  // (resizeNotWidth, 2026-12-30, also leaves such a value out)
   const wsOff = await run();
   delete process.env.PRESERVE_OFF;
   assert.ok(/opacity/.test(wsOff || ''), 'switch off: the table of "hidden at every width" is made, as before: ' + wsOff);
