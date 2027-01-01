@@ -1466,6 +1466,11 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // the other menus were recorded over that leftover, one laid over another in the copy (2026-12-14).
   // (The hovers a sweep of the pointer found come last: effects, where the others are the menus a visitor needs.)
   let order = [...cands.filter((c) => c.k === 'h' && c.why !== 'sweep'), ...cands.filter((c) => c.k !== 'h'), ...cands.filter((c) => c.k === 'h' && c.why === 'sweep')]; const hoverKept = new Set();
+  // The builder's own "scroll down" arrows go before the other presses: they move the page and are put back, and leave
+  // nothing behind. After them they could find the site's phone menu standing open, which nothing had closed, and the
+  // template's arrow does nothing while its menu is open: the copy's arrow was dead on phones only (first-copy cause
+  // list, 2026-12-30). PRESERVE_OFF=scrollArrowFirst
+  if (!ruleOff('scrollArrowFirst')) { const go = order.filter((c) => c.why === 'own-scroll'), at = order.findIndex((c) => c.k !== 'h'); if (go.length) { const G = new Set(go); order = [...order.slice(0, at), ...go, ...order.slice(at).filter((c) => !G.has(c))]; } }
   // The presses given a place because they say what they open (pressOpenersFirst, above) are tried right after the
   // hovers at the top of the page, each behind its own hover if it has one: with its place alone SoccerMaxx's button
   // was the 28th try, 236 s into a pass of 120 s. Other platforms.

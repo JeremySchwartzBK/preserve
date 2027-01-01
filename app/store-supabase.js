@@ -172,7 +172,7 @@ function shape(r) {
     // Request Manual Review (schema-refined-review.sql): our team has it; Accept and Refine wait.
     manualReviewAt: r.status === 'review' ? r.manual_review_at || null : null,
     // How it was paid for (schema-payments.sql): card or balance can be unaccepted for a day after Accept.
-    paidWith: r.paid_with || null, acceptedAt: r.accepted_at || null, acceptBy: r.accept_by || null,
+    paidWith: r.paid_with || null, acceptedAt: r.accepted_at || null, acceptBy: r.accept_by || null, pagesLateAt: r.pages_late_at || null,
     refineFailed: r.status === 'review' && job?.state === 'failed' && job.attempt > 1,
     fonts: r.status === 'review' || last?.fonts?.length ? fontsOf(r, last) : null,
   };

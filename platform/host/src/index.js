@@ -23,7 +23,7 @@ import { runnersMax, runnersNeeded } from './scale.js';
 import { adobeCheck } from './adobe-sniff.js';
 import { pageCheck, supabaseSignedIn } from './page-check.js';
 import { sitePages } from './site-pages.js';
-import { startByEmail, readyLink, readyOn, sendReadyEmails, sendRefineEmails } from './email-start.js';
+import { startByEmail, readyLink, readyOn, sendReadyEmails, sendRefineEmails, sendPagesEmails } from './email-start.js';
 import { requestAudit, sendAuditEmails, sendAuditReviews, auditReview } from './portfolio-audit.js';
 import { resendWebhook, unsubscribe } from './email-track.js';
 import { payOn, checkout, stripeNotice, unaccept, sweepPayments } from './payments.js';
@@ -163,6 +163,8 @@ export default {
     if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendReadyEmails(env, sql)).catch((e) => console.error('ready emails failed:', e.message)));
     // And one each time a refinement finishes (schema-refine-email.sql: off until refine_emails_from is set).
     if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendRefineEmails(env, sql)).catch((e) => console.error('refine emails failed:', e.message)));
+    // And one each time pages finish being made for a Preserve in review (schema-pages-later.sql: off until pages_emails_from is set).
+    if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendPagesEmails(env, sql)).catch((e) => console.error('pages emails failed:', e.message)));
     if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendAuditEmails(env, sql)).catch((e) => console.error('audit emails failed:', e.message)));
     if (readyOn(env)) ctx.waitUntil(withDb(env, (sql) => sendAuditReviews(env, sql)).catch((e) => console.error('audit review emails failed:', e.message)));
     // Payments past their Unaccept window are settled, and a studio's first makes it Acquired (payments.js).

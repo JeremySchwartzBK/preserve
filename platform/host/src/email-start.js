@@ -165,13 +165,18 @@ export function readyBatchEmail(rows, links, until) {
   const hi = first && !first.includes('@') ? `Hi ${first},` : 'Hi,';
   const due = until ? `You have until ${dayName(until)} to accept ${ready.length > 1 ? 'them' : 'it'}.` : null;
   const later = making.length ? `${making.map(siteName).join(', ')} ${making.length > 1 ? 'are' : 'is'} still being made. We’ll email you when ${making.length > 1 ? 'they’re' : 'it’s'} ready.` : null;
+  // A homepage-first Preserve (its other pages being made after it, schema-add-pages.sql): review can start now.
+  const partly = ready.filter((r) => r.waiting > 0);
+  const pagesLater = !partly.length ? null : ready.length === 1
+    ? `Your other ${partly[0].waiting === 1 ? 'page is' : `${NUM[partly[0].waiting] || partly[0].waiting} pages are`} still being made. You can start reviewing the homepage now, and we’ll email you when ${partly[0].waiting === 1 ? 'it’s' : 'they’re'} ready.`
+    : `Some pages of ${partly.map(siteName).join(', ')} are still being made. You can start reviewing now, and we’ll email you when they’re ready.`;
   const fails = failed.length ? [failed.length > 1 || ready.length ? 'These didn’t work out:' : null, failed.map((r) => ({ text: siteName(r), after: `: ${failReason(r)}` }))] : [];
   if (ready.length === 1 && !failed.length && !making.length) {
     const m = readyEmail(ready[0], links[ready[0].copy_id]);
-    if (!due) return m;
+    if (!due && !pagesLater) return m;
     return { subject: m.subject, ...emailPage({ preview: 'Take a look on desktop and phone, then accept it.', hi, button: 'Review your Preserve', link: links[ready[0].copy_id], signoff: ['Thanks,', 'Jeremy'],
       blocks: [`Your Preserve of ${siteName(ready[0])} is ready. Take a look at the desktop and phone versions, check anything we flagged, and answer any font questions. Nobody else can see it yet.`,
-        'If something isn’t right, pin it and ask for a refinement. When you’re happy, press Accept Preserve and it goes Live.', due] }) };
+        'If something isn’t right, pin it and ask for a refinement. When you’re happy, press Accept Preserve and it goes Live.', pagesLater, due].filter(Boolean) }) };
   }
   if (!ready.length) {   // only failures (and maybe ones still being made)
     const one = failed.length === 1 ? failed[0] : null, ours = one && !PAGE_CAUSED.test(one.error || '');
@@ -191,6 +196,7 @@ export function readyBatchEmail(rows, links, until) {
   blocks.push(`Take a look at ${several ? 'each one' : 'it'} on desktop and phone, check anything we flagged, and answer any font questions. Nobody else can see ${several ? 'them' : 'it'} yet.`);
   blocks.push(...fails.filter(Boolean));
   if (later) blocks.push(later);
+  if (pagesLater) blocks.push(pagesLater);
   if (due) blocks.push(due);
   const names = ready.map(siteName);
   const preview = several ? `${names.slice(0, 2).join(', ')}${names.length > 2 ? ' and more' : ''}, on desktop and phone.` : 'Take a look on desktop and phone, then accept it.';
@@ -207,6 +213,8 @@ export async function sendReadyEmails(env, sql, f = fetch) {
       if (group[0].needs_account) await ensureAccount(env, group[0].email, f);
       const links = {};
       for (const r of group) links[r.copy_id] = `${APP}/?ready=${await linkToken(env.EMAIL_LINK_SECRET, r.copy_id)}`;
+      // Pages of a homepage-first Preserve still being made (schema-pages-later.sql; none before it's applied).
+      for (const r of group) if (r.kind === 'ready' && (r.pages || 1) > 1) { try { const [w] = await sql`select copy_pages_waiting(${r.copy_id}) as n`; r.waiting = w?.n || 0; } catch { r.waiting = 0; } }
       // The send's own time: every Preserve in this email is marked with it, and the accept-by date counts from it.
       const at = new Date();
       let until = null;
@@ -277,6 +285,55 @@ export function refineEmail(row, link) {
     : 'Take another look. If it’s right, press Accept Preserve.');
   const preview = fixed.length || open.length ? `${fixed.length} appear fixed, ${open.length} still open. Take a look.` : 'Take a look on desktop and phone.';
   return { subject: `Your refinement of ${site} is ready`, ...emailPage({ preview, hi, blocks, button: 'Review your Preserve', link, signoff: ['Thanks,', 'Jeremy'] }) };
+}
+
+// "Your new pages are ready" (schema-pages-later.sql), each time pages finish being made for a Preserve in review:
+// pages picked at the start of a homepage-first Preserve, or added during review. Wording from the Preserve emails doc,
+// "Your new pages are ready"; Jeremy approves changes there.
+export function pagesEmail(row, link) {
+  const site = siteName(row), first = String(row.person_name || '').trim().split(/\s+/)[0];
+  const hi = first && !first.includes('@') ? `Hi ${first},` : 'Hi,';
+  const made = row.made || [], dropped = (row.dropped || []).map((p) => '/' + p);
+  const due = row.accept_by ? `You have until ${dayName(row.accept_by)} to accept it.` : null;
+  const more = row.still_waiting > 0 ? `${row.still_waiting === 1 ? 'One more page is' : `${cap(NUM[row.still_waiting] || String(row.still_waiting))} more pages are`} still being made. We’ll email you when ${row.still_waiting === 1 ? 'it’s' : 'they’re'} ready.` : null;
+  if (row.kind === 'failed' || !made.length) {
+    const blocks = [`We couldn’t preserve the ${dropped.length === 1 ? 'page' : 'pages'} you picked for your Preserve of ${site}:`, dropped.length ? dropped : ['(no pages)'],
+      `Your Preserve is unchanged, and you won’t pay for ${dropped.length === 1 ? 'that page' : 'those pages'}. You can still review it and accept it.`];
+    if (more) blocks.push(more);
+    if (due) blocks.push(due);
+    return { subject: `We couldn’t add those pages to your Preserve of ${site}`, ...emailPage({ preview: 'Your Preserve is unchanged.', hi, blocks, button: 'Review your Preserve', link, signoff: ['Sorry about this,', 'Jeremy'] }) };
+  }
+  const blocks = [`${made.length === 1 ? 'A new page is' : 'New pages are'} ready in your Preserve of ${site}:`, made];
+  if (dropped.length) blocks.push(`We couldn’t preserve ${dropped.length === 1 ? 'this one, so it isn’t' : 'these, so they aren’t'} in your Preserve and you won’t pay for ${dropped.length === 1 ? 'it' : 'them'}:`, dropped);
+  blocks.push(`Take a look at ${made.length === 1 ? 'it' : 'them'} on desktop and phone, and check anything we flagged. When you’re happy, press Accept Preserve.`);
+  if (more) blocks.push(more);
+  if (due) blocks.push(due);
+  const preview = `${made.slice(0, 3).join(', ')}${made.length > 3 ? ' and more' : ''}, on desktop and phone.`;
+  return { subject: `Your new ${made.length === 1 ? 'page' : 'pages'} of ${site} ${made.length === 1 ? 'is' : 'are'} ready`, ...emailPage({ preview, hi, blocks, button: 'Review your Preserve', link, signoff: ['Thanks,', 'Jeremy'] }) };
+}
+const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+const NUM = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+
+export async function sendPagesEmails(env, sql, f = fetch) {
+  let rows;
+  try { rows = await sql`select * from pages_email_outbox()`; } catch { return 0; }   // not built yet
+  for (const row of rows) {
+    try {
+      const link = `${APP}/?ready=${await linkToken(env.EMAIL_LINK_SECRET, row.copy_id)}`;
+      const m = pagesEmail(row, link);
+      const r = await f('https://api.resend.com/emails', {
+        method: 'POST', signal: AbortSignal.timeout(10000),
+        // One email per pages job even if this runs twice before it's marked sent.
+        headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': `pages-${row.job_id}` },
+        body: JSON.stringify({ from: env.EMAIL_FROM || FROM, reply_to: REPLY_TO, to: [row.email], subject: m.subject, text: m.text, html: m.html }),
+      });
+      if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+      await sql`select mark_pages_emailed(${row.job_id})`;
+      await logSend(sql, { rid: (await r.json().catch(() => ({}))).id, kind: 'pages', to: row.email, copy: row.copy_id });
+      console.log('pages email sent:', row.copy_id, row.kind, (row.made || []).length);
+    } catch (e) { console.error('pages email not sent:', row.copy_id, e.message); }
+  }
+  return rows.length;
 }
 
 export async function sendRefineEmails(env, sql, f = fetch) {

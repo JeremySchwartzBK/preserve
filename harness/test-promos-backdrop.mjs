@@ -41,5 +41,16 @@ try {
   assert.ok(!(await marks(shade('0', 9000, sheet))).includes('div.body-overlay'), 'and with a prompt over the lower half of the menu');
   assert.ok((await marks(shade('0', 500))).includes('div.body-overlay'), 'one over the menu goes');
   assert.ok((await marks(shade('-320px', 9000))).includes('div.body-overlay'), 'and one with the menu shut');
+  // An owner's own offer on Squarespace: an empty dimmed layer and, beside it, a dialog smaller than half the window that
+  // names no offer we know the words of. Both go; a dialog with no way to close it, or one holding a menu, stays.
+  // window.__pvNoDimDialog
+  const offer = (inside, off = '') => `<!doctype html><html><body style="margin:0"><script>window.Static={SQUARESPACE_CONTEXT:{}};${off}</script><div id="siteWrapper"><h1>Studio</h1><p style="height:2000px">Page</p></div>
+<div id="own-overlay" style="position:fixed;inset:0;z-index:99992;background:rgba(0,0,0,.6)"></div>
+<div id="own-modal" role="dialog" aria-modal="true" style="position:fixed;z-index:99993;left:50%;top:50%;transform:translate(-50%,-50%);width:300px;height:260px;background:#fff">${inside}</div></body></html>`;
+  const shut = '<button aria-label="Close">&times;</button><h2>Founding members</h2><a href="/book">Book Now</a>';
+  assert.equal((await marks(offer(shut))).length, 2, 'the dimmed layer and the dialog beside it both go');
+  assert.equal((await marks(offer(shut, 'window.__pvNoDimDialog=1'))).length, 1, 'with the rule off the dialog is left behind');
+  assert.equal((await marks(offer('<h2>Founding members</h2>'))).length, 1, 'a box with no way to close it stays');
+  assert.equal((await marks(offer(shut + '<nav><a href="/">Home</a></nav>'))).length, 1, 'a box holding the site\'s menu stays');
   console.log('promos backdrop: ok');
 } finally { await b.close(); }

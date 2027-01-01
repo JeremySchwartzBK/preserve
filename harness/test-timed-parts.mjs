@@ -14,6 +14,10 @@ import { launch } from './lib.mjs';
 import { timedPartsArm, timedParts, TP_SKIP, tpSkip, TPARTS_SCRIPT } from './timed-parts.mjs';
 import { settleTimedParts, drivesTimedParts } from './build.mjs';
 
+// Every part is put on one agreed stop, the saved one here. That a row in order opens on its first slide instead is
+// tested in test-width-one-driver.mjs.
+process.env.PRESERVE_OFF = 'roundFromFirst';
+
 const DRIVER = `var i=0,W=['One','Two','Three'],P=document.querySelectorAll('.pic'),w=document.querySelector('.word');
 setInterval(function(){P[i].classList.remove('is-on');i=(i+1)%3;P[i].classList.add('is-on');w.className='word is-'+W[i].toLowerCase();w.textContent=W[i]},1000);`;
 const live = `<!doctype html><html><head><style>.pic{position:absolute;left:0;top:60px;width:200px;height:100px;opacity:0}.pic.is-on{opacity:1}</style></head><body>

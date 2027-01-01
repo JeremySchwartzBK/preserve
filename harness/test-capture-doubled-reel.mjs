@@ -56,6 +56,38 @@ await page.click('[data-pv-gal-next]'); await page.waitForTimeout(120);
 const coming = await page.evaluate(() => [...document.querySelectorAll('.pic')].findIndex((e) => { const x = e.getBoundingClientRect().left; return x >= 397 && x < 600; }));
 assert.equal(coming, 0, 'mid-move the slide coming to the middle is the first copy, not its twin: ' + coming);
 await page.waitForTimeout(900); assert.equal(await mid(), 0, 'press 4 rests on slide 0');
+
+// A row of thirty that plays by itself, watched for five turns only: it does not end where the watch did.
+// PRESERVE_OFF=timerGoesOn
+const long = `<!doctype html><body style="margin:0"><div class="gallery-reel" style="position:relative;width:1000px;height:300px;overflow:hidden"><div class="line" style="position:relative;width:1000px;height:300px">
+${Array.from({ length: 30 }, (_, j) => `<figure class="pic" style="position:absolute;left:0;top:0;margin:0;width:200px;height:300px"><img src="${pic(cols[j % 4])}" style="display:block;width:100%;height:100%"></figure>`).join('')}
+</div></div><script>
+var figs = [].slice.call(document.querySelectorAll('.pic')), N = 30, cur = 0;
+function place(p) { figs.forEach(function (f, j) { var d = ((j - p) % N + N) % N, x = d <= 6 ? d * 200 : -9999; f.style.transform = 'matrix(1, 0, 0, 1, ' + x + ', 0)'; }); }
+place(0); setInterval(function () { var t0 = performance.now(), from = cur; cur = (cur + 1) % N;
+  (function step(t) { var k = Math.max(0, Math.min(1, (t - t0) / 250)); place(from + k); if (k < 1) requestAnimationFrame(step); else place(cur); })(t0); }, 1500);
+</script></body>`;
+const row = async (off) => {
+  if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+  const p = await browser.newPage({ viewport: { width: 1200, height: 700 } }); await p.setContent(long);
+  const o = await recordGalleries(p, { watchMs: 4000, maxSteps: 6, maxMs: 30000 }), r = o.find((x) => x.kind === 'gallery-reel');
+  delete process.env.PRESERVE_OFF; await p.close(); return r;
+};
+const on = await row(); assert.ok(on?.strip && on.how === 'timer' && on.steps < 30, 'a self-playing strip, part of it watched: ' + JSON.stringify(on));
+assert.equal(on.strip.endless, true, 'it goes on');
+assert.equal((await row('timerGoesOn')).strip.endless, false, 'with the rule off it ends where the watch did');
+
+// A row turned every seven seconds by a timer, met right after a turn with a watch of only two: the page's own timer
+// says how long to wait. PACE_INIT; PRESERVE_OFF=timerPace leaves it out of the capture.
+const { PACE_INIT } = await import('./capture.mjs');
+const slow = async (noted) => {
+  const c = await browser.newContext({ viewport: { width: 1200, height: 700 } }); if (noted) await c.addInitScript(PACE_INIT);
+  const p = await c.newPage(); await p.route('https://slow.test/**', (r) => r.fulfill({ contentType: 'text/html', body: long.replace('}, 1500);', '; window.__turns = (window.__turns || 0) + 1; }, 7000);') }));
+  await p.goto('https://slow.test/'); await p.waitForFunction(() => window.__turns, null, { timeout: 12000 }); await p.waitForTimeout(400);
+  const r = (await recordGalleries(p, { watchMs: 2000, maxSteps: 2, maxMs: 20000 })).find((x) => x.kind === 'gallery-reel'); await c.close(); return r;
+};
+const seen = await slow(true); assert.equal(seen?.how, 'timer', 'the row is seen to turn: ' + JSON.stringify(seen)); assert.equal(seen.auto, 7000, 'at the pace of its timer');
+assert.notEqual((await slow(false))?.how, 'timer', 'without the note the watch ends before it turns');
 await browser.close();
 console.log('capture doubled reel: ok');
 process.exit(0);

@@ -69,14 +69,14 @@ try {
   const LOW = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><style>body{margin:0;font:16px sans-serif}#hero{height:700px;background:#246}header{position:relative;height:60px;background:#fff}#burger{position:absolute;left:150px;top:10px;width:60px;height:40px;background:#fc0}
 #drawer{display:none;position:absolute;left:0;top:0;width:100%;height:800px;background:#fed;z-index:5}#drawer.active{display:block}#x{position:absolute;right:10px;top:10px;width:60px;height:40px}section{height:900px;border-top:1px solid #999}</style></head><body>
 <div id="hero"></div><header><div id="burger" class="burger" role="button" aria-label="Menu"></div><div id="drawer"><button id="x" aria-label="Close">Close</button><p>${'<i>row</i> '.repeat(40)}</p></div></header><main>${'<section><p>words</p><p>more</p></section>'.repeat(4)}</main><script src="https://theme.test/site.js"></script></body></html>`;
-  const OPENS = `document.getElementById('burger').addEventListener('click', function () { document.getElementById('drawer').classList.add('active'); scrollTo({ top: document.querySelector('header').offsetTop, behavior: 'smooth' }); });
+  const OPENS_LOW = `document.getElementById('burger').addEventListener('click', function () { document.getElementById('drawer').classList.add('active'); scrollTo({ top: document.querySelector('header').offsetTop, behavior: 'smooth' }); });
 document.getElementById('x').addEventListener('click', function () { document.getElementById('drawer').classList.remove('active'); });`;
   process.env.PRESERVE_PLATFORM = 'shopify';
   for (const off of ['', 'opensAndGoes']) {
     process.env.PRESERVE_OFF = off;
     const c4 = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     await c4.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: LOW }));
-    await c4.route('https://theme.test/site.js', (r) => r.fulfill({ contentType: 'text/javascript', body: OPENS }));
+    await c4.route('https://theme.test/site.js', (r) => r.fulfill({ contentType: 'text/javascript', body: OPENS_LOW }));
     await c4.addInitScript(LISTEN_INIT);
     const p4 = await c4.newPage(); await p4.goto('https://site.test/'); await sleep(500);
     const r4 = await recordInteractions(p4, 'mobile'); await p4.evaluate(PUT_BACK_TAPS);
@@ -90,6 +90,25 @@ document.getElementById('x').addEventListener('click', function () { document.ge
     await v4.context().close();
   }
   delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;
+  // The same arrow on a page whose phone menu, pressed before it, is left standing open: the arrow does nothing while
+  // the menu is open, so it is pressed before the menu (2026-12-30).
+  const MENU = SITE.replace('</body>', '<div id="panel" hidden style="position:fixed;inset:0;background:#345;z-index:9">All pages</div></body>')
+    .replace('>Site</div>', '><button id="menu" style="width:60px;height:40px">Pages</button></div>').replace('</body>', '<script src="https://static1.squarespace.com/site.js"></script></body>').replace('class="arrow"', 'class="arrow scroll-indicator"');
+  const OPENS = `document.getElementById('menu').addEventListener('click', function () { document.getElementById('panel').hidden = false; window.open1 = 1; });`;
+  const GOES = `document.addEventListener('DOMContentLoaded', function () { document.getElementById('down').addEventListener('click', function () { if (!window.open1) window.scrollTo({ top: 600, behavior: 'smooth' }); }); });`;
+  for (const off of ['', 'scrollArrowFirst']) {
+    process.env.PRESERVE_OFF = off;
+    const c3 = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c3.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: MENU }));
+    await c3.route('https://theme.test/site.js', (r) => r.fulfill({ contentType: 'text/javascript', body: OPENS }));
+    await c3.route('https://static1.squarespace.com/site.js', (r) => r.fulfill({ contentType: 'text/javascript', body: GOES }));
+    await c3.addInitScript(LISTEN_INIT);
+    const p3 = await c3.newPage(); await p3.goto('https://site.test/'); await sleep(600);
+    const r3 = await recordInteractions(p3, 'desktop'), m = await p3.evaluate(() => [document.getElementById('down').getAttribute('data-pv-goto'), window.open1]);
+    assert.equal(m[1], 1, 'the menu was pressed in this run'); assert.equal(!!m[0], !off, `${off || 'the arrow beside a menu left open'}: ${m} ${JSON.stringify(r3.skipped)}`);
+    await c3.close();
+  }
+  delete process.env.PRESERVE_OFF;
   // A header that hides while the page goes down was hiding as a tab far down the page was tried: its "bar-hidden" is
   // the scroll's doing, not the tab's (SoccerMaxx, Shopify, 2026-12-28; interact.mjs barNamesAside).
   const BAR = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5;transition:transform .2s}#h.bar-hidden{transform:translateY(-100%)}

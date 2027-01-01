@@ -71,7 +71,7 @@ function acceptLabel(c) {
 const offerEnded = (c) => !!c.acceptBy && new Date(c.acceptBy) <= new Date();
 const acceptByLine = (c) => !c.acceptBy ? '' : offerEnded(c)
   ? '<p class="fine" id="accby">The 14 days to accept this Preserve have ended.</p>'
-  : `<p class="fine" id="accby">Accept by ${esc(day(c.acceptBy))}.</p>`;
+  : `<p class="fine" id="accby">Accept by ${esc(day(c.acceptBy))}.${c.pagesLateAt ? ' That includes three more days for the pages you added.' : ''}</p>`;
 function unacceptUntil(c) {
   if (!pay().on || !c.acceptedAt || !['card', 'balance'].includes(c.paidWith)) return null;
   const until = new Date(new Date(c.acceptedAt).getTime() + pay().hours * 3600e3);
@@ -586,7 +586,7 @@ async function addPagesCard(c) {
   const dlg = $('#cdlg'), left = pagesLeft(c), p = pay();
   const price = p.on && !p.gifts && p.page ? ` Each is ${usd(p.page)}, paid when you accept.` : '';
   dlg.innerHTML = `<form method="dialog" class="addpages"><h2>Add pages</h2>
-    <p class="sub">Pick up to ${num(left)} more ${left === 1 ? 'page' : 'pages'} from this site.${price} Each new page takes 30 to 90 minutes, and you can keep reviewing meanwhile.</p>
+    <p class="sub">Pick up to ${num(left)} more ${left === 1 ? 'page' : 'pages'} from this site.${price} Each new page takes 30 to 90 minutes, and you can keep reviewing meanwhile.${c.acceptBy && !c.pagesLateAt && new Date(c.acceptBy) - Date.now() < 3 * 864e5 ? ' Adding pages now gives you three more days to accept.' : ''}</p>
     <div id="pick"><p class="fine">Looking for the site’s other pages…</p></div>
     <p class="fine bad" id="pgerr" aria-live="polite"></p>
     <div class="row end"><button class="btn secondary" value="cancel">Cancel</button><button class="btn" type="button" id="pgo" disabled>Add pages</button></div></form>`;
@@ -696,10 +696,18 @@ function copyPage(id) {
   const key = `${id}|${pg?.id || ''}|${view.layout}|${asVisitor ? 'v' : ''}`;
   // A Preserve in review opens only with a signed link from the database, good for 12 hours; ask again after six.
   if (review && store.reviewToken && !(view.reviewToken?.id === id && Date.now() - view.reviewToken.at < 6 * 3600e3)) {
-    const rt = view.reviewToken = { id, at: Date.now(), t: view.reviewToken?.id === id ? view.reviewToken.t : null };
-    store.reviewToken(id).catch(() => null).then((t) => { rt.t = t || rt.t; if (view.id === id) copyPage(id); });
+    const rt = view.reviewToken = { id, at: Date.now(), t: view.reviewToken?.id === id ? view.reviewToken.t : null, waiting: true };
+    store.reviewToken(id).catch(() => null).then((t) => {
+      rt.waiting = false; rt.t = t || rt.t;
+      if (!t) rt.at = 0;  // no link this time (a network blip): the next visit asks again instead of reusing nothing
+      if (view.id === id) copyPage(id);
+    });
     return;  // the frame is drawn once the link is here, so it never opens with a link the viewer would turn down
   }
+  // Any other redraw while that link is on its way waits for it too. The ready email's link redraws this page three
+  // times at once (its own route, the address change, the sign-in finishing), and the second used to draw the frame
+  // with no link, so the viewer said "This review link has expired" (Jeremy, 2026-12-31).
+  if (review && view.reviewToken?.id === id && view.reviewToken.waiting && !view.reviewToken.t) return;
   if (view.frameKey !== key || !$('#fr')) {
     view.frameKey = key;
     const frameSrc = `${store.view}/c/${c.id}/${pg?.path ? pg.path + '/' : ''}${view.layout}?review=${encodeURIComponent(view.reviewToken?.t || 1)}${asVisitor ? '&visitor' : ''}`;
@@ -1223,7 +1231,7 @@ function panel(c, review) {
       <div class="seg tk">${TALENT_KINDS.map(([k, l]) => `<button data-tk="${k}" class="${k === tk ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div id="crl">${cr.map((p) => credRow(p, tk)).join('')}</div>
       <p><button class="btn small secondary" id="addcr">${ic('plus')} ${tk === 'tool' ? 'Tool' : 'Team Member'}</button></p>
-      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}${waitingPages(c).length ? `<p class="fine">You can accept once your new ${waitingPages(c).length === 1 ? 'page is' : 'pages are'} ready.</p>` : ''}${acceptByLine(c)}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt || offerEnded(c) || waitingPages(c).length ? 'disabled' : ''}>${esc(acceptLabel(c))}</button></div>` : ''}`;
+      ${review ? `<div class="stack">${canRefine ? '<button class="btn wide secondary" id="refine">Refine Preserve</button>' : ''}${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>` : unanswered(c).length ? `<p class="fine">Before you can accept this Preserve, you’ll need to finish the <button class="link" data-t2="fonts">Fonts</button> step.</p>` : ''}${waitingPages(c).length ? `<p class="fine">You can accept once your other ${waitingPages(c).length === 1 ? 'page is' : 'pages are'} ready.</p>` : ''}${acceptByLine(c)}<button class="btn wide" id="acc" ${unanswered(c).length || c.manualReviewAt || offerEnded(c) || waitingPages(c).length ? 'disabled' : ''}>${esc(acceptLabel(c))}</button></div>` : ''}`;
   } else if (view.tab === 'share') {
     const base = store.link({ name: '' }).slice(0, -1);
     P.innerHTML = `${flash}<h2>Share</h2><label>Link <span class="fine">(click the name to change it)</span>

@@ -119,5 +119,60 @@ lay();addEventListener('resize',lay);</script></body>`;
   assert.equal(w1.icon, '40px', 'a picture with a width of its own keeps it');
   const w0 = await wall('wsFullMeasured');
   assert.ok(w0.imgs.some((v) => /px$/.test(v)), 'with the rule off some stay in pixels, as before: ' + JSON.stringify(w0.imgs));
+
+  // A photo a loader fits to its box in pixels. At 1440 it matches the box across, which says nothing of where it is
+  // held; at 1024 it is wider than the box and held at its left edge (#left) or its middle (#mid). The saved mark takes
+  // the cut from there. PRESERVE_OFF=fitSeen
+  const FIT = `<!doctype html><body><style>body{margin:0}.b{position:relative;overflow:hidden;height:700px;width:100%}</style>
+<div class="b"><img id="left"></div><div class="b"><img id="mid"></div><script>
+function fit(){var w=document.documentElement.clientWidth,s=Math.max(w/1440,.8);['left','mid'].forEach(function(id){var e=document.getElementById(id),iw=1440*s;
+e.style.cssText='position:relative;left:'+(id==='mid'?(w-iw)/2:0)+'px;top:0px;width:'+iw+'px;height:'+960*s+'px'})}
+fit();addEventListener('resize',fit);</script></body>`;
+  const { snapshotDom } = await import('./capture.mjs');
+  const cut = async (off) => {
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await pg.route('https://fit.test/**', (r) => r.fulfill({ contentType: 'text/html', body: FIT }));
+    await pg.goto('https://fit.test/'); await sleep(200);
+    await widthSizes(pg, 'desktop');
+    if (off) await pg.evaluate(() => { window.__pvNoFitSeen = 1; });
+    await pg.evaluate(snapshotDom);
+    const out = await pg.evaluate(() => ['left', 'mid'].map((id) => document.getElementById(id).getAttribute('data-pv-fit'))); await pg.close(); return out;
+  };
+  assert.deepEqual(await cut(), ['cover 0% 0%', 'cover 50% 0%'], 'cut where the narrower window showed it');
+  assert.deepEqual(await cut(true), ['cover 50% 0%', 'cover 50% 0%'], 'with the rule off both are taken as centred');
+
+  // The room a template leaves above the page for a bar it pins at narrower widths only, written on the body.
+  // PRESERVE_OFF=bodyRoom
+  const ROOM = `<!doctype html><body><style>body{margin:0}#bar{position:fixed;top:0;left:0;right:0;height:76px;background:#234;display:none}@media(max-width:1200px){#bar{display:block}}main{height:2000px}</style><div id="bar"></div><main>Page</main><script>
+function room(){var b=document.getElementById('bar');document.body.style.marginTop=b.offsetHeight?b.offsetHeight+'px':''}room();addEventListener('resize',room);</script></body>`;
+  const room = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await pg.route('https://room.test/**', (r) => r.fulfill({ contentType: 'text/html', body: ROOM }));
+    await pg.goto('https://room.test/'); await sleep(200); await widthSizes(pg, 'desktop'); delete process.env.PRESERVE_OFF;
+    const html = (await pg.content()).replace(/<script>[\s\S]*?<\/script>/, '').replace('</body>', WIDTH_SIZES_SCRIPT + '</body>'); await pg.close();
+    const c = await browser.newPage({ viewport: { width: 1440, height: 900 } }); await c.setContent(html); const out = [];
+    for (const w of [1440, 1024, 1440]) { await c.setViewportSize({ width: w, height: 900 }); await sleep(120); out.push(await c.evaluate(() => document.querySelector('main').getBoundingClientRect().top)); }
+    await c.close(); return out;
+  };
+  assert.deepEqual(await room(), [0, 76, 0], 'the copy leaves the room where the live page does');
+  assert.deepEqual(await room('bodyRoom'), [0, 0, 0], 'with the rule off the bar covers the page');
+
+  // A list that hides its items whenever the window changes and brings them back a second later (.gone, and opacity on
+  // the last), beside one the site hides in windows under 1200 only (.small). PRESERVE_OFF=resizeNotWidth
+  const LIST = `<!doctype html><body><style>.gone,.small{visibility:hidden}</style><p id="a">A</p><p id="b">B</p><p id="c">C</p><script>
+var a=document.getElementById('a'),b=document.getElementById('b'),c=document.getElementById('c'),t;function small(){c.classList.toggle('small',innerWidth<1200)}small();
+addEventListener('resize',function(){small();a.className='gone';b.style.opacity='0';clearTimeout(t);t=setTimeout(function(){a.className='';b.style.opacity=''},700)});</script></body>`;
+  const list = async (off) => {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const pg = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await pg.route('https://list.test/**', (r) => r.fulfill({ contentType: 'text/html', body: LIST }));
+    await pg.goto('https://list.test/'); await sleep(200); await widthSizes(pg, 'desktop'); delete process.env.PRESERVE_OFF;
+    const out = await pg.evaluate(() => ['a', 'b', 'c'].map((i) => Object.keys(JSON.parse(document.getElementById(i).getAttribute('data-pv-ws') || '{}')).filter((k) => k !== '~').join())); await pg.close(); return out;
+  };
+  assert.deepEqual(await list(), ['', '', '.small'], 'only the mark that follows the window is kept');
+  assert.deepEqual(await list('resizeNotWidth'), ['', '', '.small'], 'looking again a second later is enough by itself here');
+  assert.equal((await list('resizeNotWidth,marksStand'))[0], '.gone', 'with both rules off the resize is taken for the width');
+  assert.equal((await list('marksStand'))[0], '', 'and a mark at every width but ours is left out without a second look');
 } finally { await browser.close(); }
 console.log('width sizes: ok');
