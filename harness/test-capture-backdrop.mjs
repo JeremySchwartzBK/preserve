@@ -29,6 +29,21 @@ const got = await page.evaluate(() => ({
   b1: [document.getElementById('b1').getAttribute('data-pv-scrollshow'), document.getElementById('b1').getAttribute('data-pv-scroll')],
   b2: [document.getElementById('b2').getAttribute('data-pv-scrollshow'), document.getElementById('b2').getAttribute('data-pv-scroll')],
 }));
+// One that waits under the window's edge and rises as it shows, twice as tall (Skinolift, 2027-01-01), does so in the copy.
+const { SCROLL_SHOW_SCRIPT } = await import('./build.mjs');
+process.env.PRESERVE_PLATFORM = 'shopify';
+const rise = [];
+for (const off of ['', 'scrollShowPlace']) {
+  if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await p.setContent(`<!doctype html><style>body{margin:0;height:5000px}#up{position:fixed;right:20px;bottom:20px;width:40px;border:0;background:#000;transition:all .3s}</style><button id="up" style="transform:translateY(200%);opacity:0;height:50px"></button>
+<script>addEventListener('scroll',function(){var u=document.getElementById('up').style,v=scrollY>100;u.transform=v?'translateY(0px)':'translateY(200%)';u.opacity=v?1:0;u.height=v?'100px':'50px'})</script>`);
+  await scrollShown(p); const saved = await p.evaluate(() => { document.querySelectorAll('script').forEach((e) => e.remove()); return '<!doctype html>' + document.documentElement.outerHTML; }); await p.close();
+  const c = await browser.newPage({ viewport: { width: 1280, height: 800 } }); await c.setContent(saved + SCROLL_SHOW_SCRIPT);
+  const at = async (y) => { await c.evaluate((y) => scrollTo(0, y), y); await c.waitForTimeout(600); return c.evaluate(() => { const e = document.getElementById('up'), r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height), getComputedStyle(e).opacity].join(); }); };
+  rise.push([await at(0), await at(1500), await at(0)]); await c.close();
+}
+delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;
 await browser.close();
 assert.ok(got.up, 'the back-to-top button still shows once you scroll down');
 for (const k of ['b1', 'b2']) {
@@ -37,4 +52,6 @@ for (const k of ['b1', 'b2']) {
   const pts = JSON.parse(got[k][1]);
   assert.ok(pts.some((p) => p[2] < 0.05) && pts.some((p) => p[2] > 0.95), `${k}: it goes from hidden to shown (${got[k][1]})`);
 }
+assert.deepEqual(rise[0], ['830,50,0', '680,100,1', '830,50,0'], 'it rises into the window and goes back: ' + rise[0].join(' | '));
+assert.equal(rise[1][1], '830,50,1', 'the rule off: it stays under the edge, as before: ' + rise[1].join(' | '));
 console.log('capture-backdrop: ok');

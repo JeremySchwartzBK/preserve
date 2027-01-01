@@ -2579,6 +2579,7 @@ const SCROLL_SHOW_SCRIPT = `<script id="preserve-scroll-show">(function(){
 var c;try{c=JSON.parse(el.getAttribute('data-pv-scrollshow'))}catch(e){return}
 var y=Math.max(1,c.y||1)*0.75,on=null;
 function set(){var v=scrollY>=y;if(v===on)return;on=v;
+if(c.s)for(var n in c.s)el.style[n]=c.s[n][v?1:0];
 if(v){if(getComputedStyle(el).display==='none')el.style.display=c.d||'block';el.style.visibility='visible';el.style.opacity='1';el.style.pointerEvents='auto'}
 else{el.style.opacity='0';el.style.visibility='hidden';el.style.pointerEvents='none'}}
 set();addEventListener('scroll',set,{passive:true});

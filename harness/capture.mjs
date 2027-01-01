@@ -4153,6 +4153,12 @@ export async function scrollShown(page) {
   if (!n) return [];
   const h = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
   const top = await vis(), found = {};
+  // Where it stands and how tall it is, away and out: Skinolift's rises from under the window's edge and doubles in height
+  // as it shows, and the copy's came on 100 px below the window (Shopify working set, 2027-01-01). Other platforms.
+  // PRESERVE_OFF=scrollShowPlace
+  const placeOn = otherPlatform() && !ruleOff('scrollShowPlace');
+  const place = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-preserve-ss]')].map((e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return [e.getAttribute('data-preserve-ss'), { p: { transform: s.transform, translate: s.translate, height: s.height, width: s.width }, out: r.bottom < 1 || r.top > innerHeight - 1 || r.right < 1 || r.left > innerWidth - 1 }]; }))).catch(() => ({}));
+  const away = placeOn ? await place() : {};
   for (const y of [150, 400, 800, 1500, 2500, 3500, Math.round(h / 2)].filter((y, i, a) => y < h && (i === a.length - 1 || y < a[a.length - 1]))) {
     await page.evaluate((y) => scrollTo(0, y), y); await sleep(700);
     const v = await vis();
@@ -4161,6 +4167,10 @@ export async function scrollShown(page) {
   // Does clicking it take the page back to the top? (Only ones that don't lead to another page.)
   for (const k of Object.keys(found)) {
     await page.evaluate((y) => scrollTo(0, y), Math.round(h / 2)); await sleep(500);
+    if (away[k]?.out) { // (only one that waits outside the window)
+      let out = (await place())[k]; for (let i = 0; i < 4 && out; i++) { await sleep(250); const o = (await place())[k]; const still = JSON.stringify(o) === JSON.stringify(out); out = o; if (still) break; }
+      if (out && !out.out) { const s = {}; for (const [n, v] of Object.entries(out.p)) if (v !== away[k].p[n] && v !== 'auto' && away[k].p[n] !== 'auto') s[n] = [away[k].p[n], v]; if (Object.keys(s).length) found[k].s = s; }
+    }
     const box = await page.evaluate((k) => { const e = document.querySelector(`[data-preserve-ss="${k}"]`); const a = e.closest('a[href]'); if (a && !/^#|^javascript:/i.test(a.getAttribute('href'))) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, k);
     if (!box) continue;
     await page.mouse.click(box.x, box.y); await sleep(1500);
