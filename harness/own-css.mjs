@@ -205,10 +205,25 @@ export function diffDecls(a = [], z = []) {
   }
   return out;
 }
+// The look of every part now, as diffAll wants it. A large page's looks are ten megabytes, read again for each menu, fold
+// and width (hundreds of times), and handing them over piece by piece took most of this whole step: Sonari ran
+// out of its 29 minutes. The page keeps the looks at rest as text (restLooksKept) and hands over, as one text, only the
+// parts that are not as they were; the others are the very same lists. Other platforms (Shopify, 2027-01-01).
+// PRESERVE_OFF=changedLooksOnly
+const changedOnly = () => otherPlatform() && !ruleOff('changedLooksOnly');
+export const LOOKS_NOW = () => {
+  const now = window.__oc.capture(), was = window.__pvRestLooks; if (!was) return JSON.stringify({ all: now });
+  const ch = {}, gone = []; for (const i in now) if (was[i] !== JSON.stringify(now[i])) ch[i] = now[i];
+  for (const i in was) if (!(i in now)) gone.push(i);
+  return JSON.stringify({ ch, gone });
+};
+export const KEEP_REST_LOOKS = (r) => { const w = {}; for (const i in r) w[i] = JSON.stringify(r[i]); window.__pvRestLooks = w; };
+export function looksFrom(rest, text) { const o = JSON.parse(text); if (o.all) return o.all; const now = { ...rest, ...o.ch }; for (const i of o.gone) delete now[i]; return now; }
+const looksNow = async (page, rest) => (changedOnly() ? looksFrom(rest, await page.evaluate(LOOKS_NOW)) : page.evaluate(() => window.__oc.capture()));
 function diffAll(rest, now, only) {
   const out = {};
   for (const i of only || Object.keys(now)) {
-    const r = rest[i] || {}, n = now[i] || {};
+    const r = rest[i] || {}, n = now[i] || {}; if (r === n) continue;
     for (const ps of new Set([...Object.keys(r), ...Object.keys(n)])) {
       const d = diffDecls(r[ps], n[ps]);
       if (d.length) (out[i] ||= {})[ps] = d;
@@ -543,12 +558,15 @@ async function layoutCss(base, stage, layout, report) {
     // next by itself (a set of quotes that changes every few seconds), so the piece standing in for the one saved as
     // "on" is often not the one that is "on" now. Written under the saved names, the lit look went to the pieces at
     // rest and the look at rest to the lit one: no quote showed, and every photo but the right one (2026-12-22).
-    const [rest, liveCls, restVars] = await page.evaluate((ids) => {
+    if (changedOnly()) await page.evaluate(`window.__pvKeepRest = ${KEEP_REST_LOOKS}`);
+    const atRest = await page.evaluate((ids) => {
       const r = window.__oc.capture(), c = {}, v = {};
       try { for (const b of JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []) v[b.n] = (b.o === 'b' ? document.body : document.documentElement).style.getPropertyValue(b.n); } catch { /* none measured */ }
       for (const i of ids) { const e = document.querySelector(`[data-pz="${i}"]`); if (e) c[i] = [...e.classList]; }
-      return [r, c, v];
+      if (!window.__pvKeepRest) return [r, c, v];
+      window.__pvKeepRest(r); return JSON.stringify([r, c, v]);
     }, ruleOff('adoptedLiveNames') ? [] : adopted.flatMap((g) => [g.i, ...g.sub.map((x) => x.j)]));
+    const [rest, liveCls, restVars] = typeof atRest === 'string' ? JSON.parse(atRest) : atRest;
     for (const g of adopted) { if (liveCls[g.i]) g.cls = liveCls[g.i]; for (const x of g.sub) if (liveCls[x.j]) x.cls = liveCls[x.j]; }
     // Elements the owner's code had already taken out of the page when we measured (the real Swiper throws away the
     // saved copies of its end slides and makes new ones): nothing was measured for them. See "twin" in the rewrite.
@@ -599,7 +617,7 @@ async function layoutCss(base, stage, layout, report) {
       if (W >= a && W <= z) continue;
       const w = Math.min(z, Math.max(a, Math.round((a + Math.min(z, a + 400)) / 2)));
       await page.setViewportSize({ width: w, height: H }); await sleep(250); await swipersBack();
-      const now = await page.evaluate(() => window.__oc.capture());
+      const now = await looksNow(page, rest);
       const d = diffAll(rest, now); await toOwnStyle(d);
       if (Object.keys(d).length) widthRules.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, d });
       const inlW = await page.evaluate(() => window.__oc.inlineVarDecls()), di = {};
@@ -611,7 +629,7 @@ async function layoutCss(base, stage, layout, report) {
 
     // Reduced motion (people who ask their system for less movement).
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    const rm = diffAll(rest, await page.evaluate(() => window.__oc.capture()));
+    const rm = diffAll(rest, await looksNow(page, rest));
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
     // Ancestors and preceding siblings, for placing state rules on the element whose attributes changed.
@@ -688,7 +706,7 @@ async function layoutCss(base, stage, layout, report) {
       report.states[name] = { changed: Object.keys(changed).length, rules: n, orphans: orphan };
     }
     report.states = {};
-    const capture = () => page.evaluate(() => window.__oc.capture());
+    const capture = () => looksNow(page, rest);
 
     // Entrance animations: the "not yet shown" state.
     if (await page.evaluate(() => !!document.querySelector('.preFade,.preSlide,.preScale,.preClip,.preFlex'))) {
@@ -2016,8 +2034,8 @@ export async function shots(base, layout, name) {
   } finally { await browser.close(); }
 }
 // A stylesheet the page loads again further down: a store theme links a section's styles in every section that uses them
-// (Milu's phone page: 231 links to 50 files), and each was read in full for every look of every menu and fold, 25 minutes
-// for the two layouts (Shopify, 2027-01-01; Milu and Sonari had run out of their time on it). What an earlier copy
+// (Milu's phone page: 231 links to 50 files), and each was read in full for every look of every menu and fold (Shopify,
+// 2027-01-01; what took the time was mostly the handing over, see looksNow). What an earlier copy
 // says, the last one says again with the same weight and later, so an earlier one never decides anything: it is switched
 // off while we read. Not a sheet with cascade layers in it, whose order the first copy sets. -> how many.
 // Other platforms. PRESERVE_OFF=repeatSheets

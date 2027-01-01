@@ -2,7 +2,7 @@
 // "border-color" and "border-bottom" overlap and neither holds the other whole: Almada's menu tabs (Shopify, 2027-01-01).
 // Usage: node test-own-css-diff.mjs
 import assert from 'node:assert/strict';
-import { diffDecls } from './own-css.mjs';
+import { diffDecls, LOOKS_NOW, KEEP_REST_LOOKS, looksFrom } from './own-css.mjs';
 
 const REST = [['border-color', 'currentcolor', false], ['border-bottom', '1px solid transparent', false], ['color', 'gray', false]];
 const LIT = [['border-bottom', '1px solid transparent', false], ['border-color', 'black', false], ['color', 'black', false]];
@@ -24,5 +24,16 @@ process.env.PRESERVE_OFF = 'logicalTwins';
 assert.deepEqual(names(AT('64px'), AT('80px')), ['padding-bottom'], 'the rule off: as before');
 delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;
 assert.deepEqual(names(AT('64px'), AT('80px')), ['padding-bottom'], 'Squarespace: as before');
+// Only the looks that changed are handed over, and what comes out is the whole reading again (Sonari's readings are ten
+// megabytes each, 2027-01-01): a part that changed, one that is gone, one that is new, and the rest the very same lists.
+{
+  const rest = { 1: { '': [['color', 'red', false]] }, 2: { '': [['top', '0px', true]], '::before': [['content', '"x"', false]] }, 3: {} };
+  const now = { 1: { '': [['color', 'red', false]] }, 2: { '': [['top', '4px', true]], '::before': [['content', '"x"', false]] }, 4: { '': [['left', '1px', false]] } };
+  const had = globalThis.window; globalThis.window = { __oc: { capture: () => now } };
+  assert.deepEqual(looksFrom(rest, LOOKS_NOW()), now); // (nothing kept yet: all of it)
+  KEEP_REST_LOOKS(rest); const text = LOOKS_NOW(), got = looksFrom(rest, text);
+  globalThis.window = had;
+  assert.deepEqual(got, now); assert.equal(got[1], rest[1]); assert.deepEqual(Object.keys(JSON.parse(text).ch), ['2', '4']);
+}
 console.log('own css diff: ok');
 process.exit(0);
