@@ -845,4 +845,21 @@ update copy set created_at = now() - interval '1 hour' where id = 'add00201';
 select t.is(home_first('add00201'), false, 'homepage first: not for Preserves started before');
 update copy set created_at = now() where id = 'add00201';
 select t.is(home_first('add00201'), true, 'homepage first: on');
+-- Terms of Use agreed at the start (schema-terms.sql): nothing recorded until the terms are live, then every start.
+set role preserve_runner;
+create temp table tm1 as select start_by_email('terms-off@designer.co', 'https://terms-site-1.com/', '{}', 'ipt1') r;
+reset role;
+grant select on tm1 to public;
+select t.is((select coalesce(terms_version, 'none') || ' ' || (terms_agreed_at is null)::text from copy where id = (select r->>'copy' from tm1)), 'none true', 'terms: nothing recorded while off');
+update terms_setting set version = '2027-01';
+set role preserve_runner;
+create temp table tm2 as select start_by_email('terms-on@designer.co', 'https://terms-site-2.com/', '{}', 'ipt2') r;
+reset role;
+grant select on tm2 to public;
+select t.is((select terms_version || ' ' || (terms_agreed_at is not null)::text from copy where id = (select r->>'copy' from tm2)), '2027-01 true', 'terms: recorded at the start');
+select t.is((select terms_version from copy where id = (select r->>'copy' from tm1)), null, 'terms: Preserves started before keep none');
+set role authenticated; select t.as_user('00000000-0000-0000-0000-0000000000a1');
+select t.is((select count(*)::int from terms_setting), 0, 'terms: the setting is not readable by people');
+reset role;
+update terms_setting set version = null;
 \echo database rules: all checks pass
