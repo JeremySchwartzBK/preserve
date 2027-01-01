@@ -1259,7 +1259,8 @@ async function pressTests(page, out) {
           await sleep(150); const n = await on(); if (n !== last) { last = n; since = Date.now(); }
           if (Date.now() - since > 1200 && (!at.auto || since > t0)) return last;
         }
-        return at.auto ? null : last;
+        // (Nothing turned for longer than a whole turn takes: it is held still, and can be pressed.)
+        return at.auto && since > t0 ? null : last;
       };
       const press = async (f) => {
         const was = await quiet(), q = was === null ? null : await page.evaluate((v) => window.__pvPr.at(v), f);
@@ -1267,7 +1268,7 @@ async function pressTests(page, out) {
         if (touch) await page.touchscreen.tap(q.x, q.y); else await page.mouse.click(q.x, q.y);
         await sleep(Math.min(1100, at.auto ? at.auto - 1700 : 1100));
         if (page.url() !== url) return { gone: true };
-        const now = await on(); return { was, now, went: now !== was };
+        const now = await on(); if (process.env.PV_DEBUG_PRESS) console.error('press', r.id, f, was, '->', now); return { was, now, went: now !== was };
       };
       const one = await press(0.75), two = one?.went ? await press(0.75) : null, left = two?.went ? await press(0.2) : null;
       if (one?.gone || two?.gone || left?.gone) { r.pressError = 'a press changed the address'; return; }
