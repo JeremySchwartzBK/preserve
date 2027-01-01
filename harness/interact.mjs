@@ -1620,8 +1620,9 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // What of the hovered part is not showing yet (see "over a moving picture" below).
     const overMoving = SHOP && !ruleOff('openedOverMoving') && (c.k === 'h' || !ruleOff('openedByStyle'));
     // (A press too, in the fold it belongs to: the press marks the fold, and the theme's rules then show the list, which
-    // nothing was written on. PRESERVE_OFF=openedByStyle)
-    if (overMoving) await page.evaluate(([i, press]) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); const root = t && press ? t.closest('details') || t.parentElement : t; window.__pvHid0 = !root ? [] : [...root.querySelectorAll('*')].slice(0, 600).filter((e) => !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })); }, [c.i, c.k === 'c']).catch(() => {});
+    // nothing was written on. Never the whole page, nor a slideshow beside it, whose next slide is its own doing.
+    // PRESERVE_OFF=openedByStyle)
+    if (overMoving) await page.evaluate(([i, press]) => { const t = document.querySelector(`[data-preserve-ic~="${i}"]`); let root = t; if (t && press) { root = t.closest('details') || t.parentElement; if (root === document.body) root = null; } const plays = (e) => { const g = press && e.closest('[data-pv-gal], [data-pv-cycle], .swiper-initialized, .slick-initialized, .flickity-enabled, .splide.is-initialized'); return !!g && !g.contains(t); }; window.__pvHid0 = !root ? [] : [...root.querySelectorAll('*')].slice(0, 600).filter((e) => !plays(e) && !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })); }, [c.i, c.k === 'c']).catch(() => {});
     // What a tap would land on at a grid of spots, before the press and once it has opened (see "undone" below).
     await page.evaluate(() => { window.__pvHits = () => { const o = []; for (const fx of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const fy of [0.15, 0.4, 0.65, 0.9]) o.push(document.elementFromPoint(innerWidth * fx, innerHeight * fy)); return o; }; window.__pvHit0 = window.__pvHits(); window.__pvHit1 = null; }).catch(() => {});
     const sy0 = c.k === 'c' ? await page.evaluate(() => scrollY).catch(() => 0) : 0;
