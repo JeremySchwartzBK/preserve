@@ -678,6 +678,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       // 29 of the 36 tries found nothing there; Shopify working set, 2026-12-29. PRESERVE_OFF=pressSealedNot)
       if (shop && !window.__pvPressSealed && e.getRootNode() !== document) return;
       if (k === 'c' && window.__pvLangs?.has(e)) return;   // (see markLanguagePickers)
+      if (k === 'c' && window.__pvRowArrows?.has(e)) return;   // (see lazy-slides.mjs)
       if (seen[k].has(e) || list.length >= (shop ? maxCand * 8 : maxCand + (why === 'own-menu' ? 2 : 0)) || !e.isConnected || e === document.body || e === document.documentElement) return;
       // (A script-only link is pressed wherever it sits and however it is drawn: one stretched, see-through, over a
       // whole card of a row that slides is the card's press, not a control of the row.)
