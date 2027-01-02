@@ -13,6 +13,8 @@ import { intoView, slottedHelper, PROFILES, launch, sleep, nudgeSize, phoneRootC
 import { captureVideos, startVideos, wholeFiles, noteUnreadMedia, WHOLE_MAX_BYTES, markStreamVideos, streamsSeen, streamVideos } from './video.mjs';
 import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } from './pins.mjs';
 import { saveFrames } from './frames.mjs';
+import { lazySlides, fillSlides } from './lazy-slides.mjs';
+import { styleStates } from './style-states.mjs';
 import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED, hoverMarksOff, HOVER_MARKS_OFF, noteCurrent, putCurrent } from './interact.mjs';
 import { recordHoverScrub } from './hover-scrub.mjs';
 import { recordMenuLevels, actsVars } from './menu-levels.mjs';
@@ -1093,6 +1095,11 @@ export function snapshotDom() {
     // (A side that matches the box here is cut where the other window widths showed it cut, if they agree: widthSizes.)
     const seen = (k) => { const L = (!window.__pvNoFitSeen && img.__pvFitAt?.[k]) || []; return L.length && Math.max(...L) - Math.min(...L) <= 3 ? L[0] : 50; };
     const at = (o, box, size, k) => (Math.abs(box - size) < 1.5 ? seen(k) : Math.max(0, Math.min(100, Math.round(o / (box - size) * 1000) / 10)));
+    // Written wider than it may be: the site's styles cap the picture at its box's width ("max-width: 100%") while its
+    // height still fills it, so the browser draws the whole picture squeezed into the box, and its visitors see that (a
+    // winery's first screen on a phone: the copy showed an enlarged middle strip instead; 2027-01-01). The copy
+    // squeezes it too. window.__pvNoFitSqueezed (PRESERVE_OFF=fitSqueezed)
+    if (fit === 'cover' && !window.__pvNoFitSqueezed && w > img.offsetWidth + 1.5 && Math.abs(img.offsetWidth - pw) < 1.5 && Math.abs(img.offsetHeight - ph) < 1.5 && getComputedStyle(img).objectFit === 'fill' && Math.abs(img.getBoundingClientRect().left - p.getBoundingClientRect().left) < 1.5) { img.setAttribute('data-pv-fit', 'fill 50% 50%'); if (ps.position === 'static') p.setAttribute('data-pv-fitbox', ''); continue; }
     img.setAttribute('data-pv-fit', `${fit} ${at(l, pw, w, 'x')}% ${at(t, ph, h, 'y')}%`);
     if (ps.position === 'static') p.setAttribute('data-pv-fitbox', '');
   }
@@ -1304,7 +1311,68 @@ export async function recordGalleries(page, opts = {}) {
   try { await swipeTests(page, out); } finally { await page.evaluate(() => document.getElementById('pv-swipe-pass')?.remove()).catch(() => {}); }
   return out;
 }
+// Does a plain press on the picture turn the slideshow? Squarespace's gallery block goes on to the next one on a press
+// anywhere on it, and the copy did nothing (the cause list, 2027-01-01). Pressed only where the page itself listens for a
+// press on the slideshow or on what lies under the pointer, never on a link, a button or a picture that opens larger.
+// Twice towards the right side and once towards the left: one that goes back from its left side is noted as such. One that
+// plays by itself is pressed soon after it has turned, so its own next turn can't be taken for an answer.
+// cfg.press: 1 = on, wherever it is pressed; 2 = back from the left half. PRESERVE_OFF=galleryPress
+const PRESS_NOT = 'a[href],button,[role="button"],input,select,textarea,label,summary,video,audio,iframe,[contenteditable],[class*="lightbox" i],[data-lightbox],[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick]';
+async function pressTests(page, out) {
+  const touch = (page.viewportSize()?.width || 1440) < 768, url = page.url();
+  for (const r of out) {
+    if (r.strip || r.id === undefined || !(r.steps > 1)) continue;
+    try {
+      const at = await page.evaluate(([id, not]) => {
+        const L = window.__pvL; if (!L) return null;
+        const g = [...document.querySelectorAll('[data-pv-gal]')].find((e) => { try { return JSON.parse(e.getAttribute('data-pv-gal')).id === id; } catch { return false; } });
+        if (!g || g.closest('a[href],button')) return null;
+        const hears = (e) => { for (let a = e; a; a = a.parentElement) { if (L.own.has(a) || L.reg.get(a)?.c) return true; if (a === g) return false; } return false; };
+        if (![g, ...g.querySelectorAll('*')].some((e) => L.own.has(e) || L.reg.get(e)?.c)) return null;
+        g.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const wide = [...g.querySelectorAll('[data-pv-gi]')];
+        window.__pvPr = { g,
+          // Which slides are drawn in the slideshow's box now.
+          on: () => { const q = g.getBoundingClientRect(); return wide.map((e, i) => { let o = 1; for (let a = e; a && a !== g; a = a.parentElement) o *= +getComputedStyle(a).opacity; const b = e.getBoundingClientRect(), w = Math.min(b.right, q.right) - Math.max(b.left, q.left); return o > 0.5 && b.height > 0 && w > b.width / 2 && getComputedStyle(e).visibility !== 'hidden' ? i : -1; }).filter((i) => i >= 0).join(); },
+          at: (f) => { const q = g.getBoundingClientRect(), x = q.left + q.width * f, y = Math.max(10, Math.min(innerHeight - 10, q.top + q.height / 2)), e = document.elementFromPoint(x, y); return e && g.contains(e) && hears(e) && !(e.closest(not) && g.contains(e.closest(not))) ? { x, y } : null; } };
+        return { auto: +JSON.parse(g.getAttribute('data-pv-gal')).auto || 0 };
+      }, [r.id, PRESS_NOT]);
+      if (!at || (at.auto && at.auto < 3000)) continue;
+      await sleep(700);
+      const on = () => page.evaluate(() => window.__pvPr.on());
+      // Settled: for one that plays by itself, 1.2 s after a turn of its own; else when it holds still.
+      const quiet = async () => {
+        const from = await on(); let last = from, since = Date.now(); const t0 = since;
+        while (Date.now() - t0 < (at.auto ? at.auto + 3000 : 4000)) {
+          await sleep(150); const n = await on(); if (n !== last) { last = n; since = Date.now(); }
+          if (Date.now() - since > 1200 && (!at.auto || since > t0)) return last;
+        }
+        // (Nothing turned for longer than a whole turn takes: it is held still, and can be pressed.)
+        return at.auto && since > t0 ? null : last;
+      };
+      const press = async (f) => {
+        const was = await quiet(), q = was === null ? null : await page.evaluate((v) => window.__pvPr.at(v), f);
+        if (!q) { if (process.env.PV_DEBUG_PRESS) console.error('press', r.id, f, 'not pressed', was, await page.evaluate((v) => { const g = window.__pvPr.g, b = g.getBoundingClientRect(), e = document.elementFromPoint(b.left + b.width * v, b.top + b.height / 2); return [Math.round(b.top), Math.round(b.height), e && e.outerHTML.slice(0, 160)]; }, f)); return null; }
+        if (touch) await page.touchscreen.tap(q.x, q.y); else await page.mouse.click(q.x, q.y);
+        await sleep(Math.min(1100, at.auto ? at.auto - 1700 : 1100));
+        if (page.url() !== url) return { gone: true };
+        const now = await on(); if (process.env.PV_DEBUG_PRESS) console.error('press', r.id, f, was, '->', now); return { was, now, went: now !== was };
+      };
+      // (The recording put the first slide back by hand, and the site's own count may stand on the last one: its next step
+      // then brings up the first, and nothing seems to have happened. Pressed once more before it is believed.)
+      let one = await press(0.75); if (one && !one.went && !one.gone) one = await press(0.75);
+      const two = one?.went ? await press(0.75) : null, left = two?.went ? await press(0.2) : null;
+      if (one?.gone || two?.gone || left?.gone) { r.pressError = 'a press changed the address'; return; }
+      // One that answered by opening something over the page instead: shut again.
+      if (one && !one.went) await page.keyboard.press('Escape').catch(() => {});
+      r.press = two?.went ? (left?.went && left.now === two.was && left.now !== two.now && r.steps > 2 ? 2 : 1) : 0;
+      if (r.press) await page.evaluate((v) => { const g = window.__pvPr.g, c = JSON.parse(g.getAttribute('data-pv-gal')); c.press = v; g.setAttribute('data-pv-gal', JSON.stringify(c)); }, r.press);
+      await page.evaluate((id) => window.__pvHome && window.__pvHome[id] && window.__pvHome[id](), r.id);
+    } catch (e) { r.pressError = String(e.message).split('\n')[0]; }
+  }
+}
 async function swipeTests(page, out) {
+  if (Array.isArray(out) && !ruleOff('galleryPress')) await pressTests(page, out);
   // Can a visitor drag the strip? Only a real pointer tells: press on it, move 60 pixels and see whether the slides
   // came along, then move back and let go where the press began, so it rests where it was. (The reel on borrachito
   // does not follow a drag; list carousels do.) The click that would follow is swallowed so no link opens.
@@ -7447,14 +7515,22 @@ export async function shadowStills(page, outDir, prof, info) {
 // (data-pv-ws: property -> [[width, value, step?], ...]); the copy reads the table at the visitor's width
 // (build.mjs WIDTH_SIZES_SCRIPT), in a straight line between two widths, or at once from one to the next where the
 // live page jumps (a grid going from two columns to three).
-// Custom properties are left out: our stylesheet step works their values into its rules at the capture width, so a
+// Custom properties are left out (but for kfVars, below): our stylesheet step works their values into its rules at the capture width, so a
 // table that moved them changed the page before that step and not after it (a stylesheet mismatch at 1920 wide).
 // Each table carries the capture width under "~": the copy only takes a value over while it still reads as saved, so
 // a part one of our own players moves (a carousel's slides) is the player's from its first move on.
 // Left out: what changes by itself with no resize (something playing), what does not come back when the window does
 // (a slideshow that moved on meanwhile), and what scripts of ours already keep right at any width (the header's
 // padding, text fitted to its line, masked pictures).
-const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns, autoFade]) => {
+const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns, autoFade, kfVars]) => {
+  // A length the site's script writes as a custom property for an animation to read: an add-on slides a timeline
+  // sideways as the page scrolls, by "--wm-timeline-max-translate: 8825.6px", worked out anew for each window. Keyframes
+  // that use var() are kept as written, so this one value is not worked into our rules, and the copy moved by the capture
+  // width's distance everywhere: the cards stood up to 160 px behind the live page's at 1024 (2027-01-01). Lengths in
+  // pixels are read on any part that plays a stylesheet's animation or holds one that does; the stylesheet step keeps
+  // the ones a kept animation reads (data-pv-wsv). PRESERVE_OFF=keyframeVars
+  const plays = new Set();
+  if (kfVars) for (const a of document.getAnimations()) { if (!a.animationName) continue; for (let x = a.effect && a.effect.target; x && !plays.has(x); x = x.parentElement) plays.add(x); }
   // (A part a self-playing slideshow of ours moves: where it stands is the slideshow's doing, a different slide at
   // each width we happen to visit, not the width's. See widthSizes, autoGalleryOwn.)
   const galMoves = (e) => { if (!autoGal || !e.hasAttribute('data-pv-gi')) return false; const g = e.closest('[data-pv-gal]'); return !!g && /"auto":[1-9]/.test(g.getAttribute('data-pv-gal') || ''); };
@@ -7530,6 +7606,7 @@ const WS_SNAP = ([ownsPad, redrawn, autoGal, textVars, ownTurns, autoFade]) => {
     const o = {};
     const gm = e.style && e.style.length ? galMoves(e) : false, sm = e.style && e.style.length ? swMoves(e) : null;
     if (e.style) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if ((ownsPad && (p === 'padding-top' || p === '--sqs-first-section-header-offset')) || p.startsWith('--') || (gm && (autoFade ? /^(transform|translate|left|margin-left|opacity|visibility|z-index)$/ : /^(transform|translate|left|margin-left)$/).test(p)) || (sm && sm.test(p))) continue; const v = e.style.getPropertyValue(p); if (v.length < 4000) o[p] = v; }
+    if (e.style && plays.has(e)) for (let k = 0; k < e.style.length; k++) { const p = e.style[k]; if (!/^--(?!pv-|sqs-first-section)/.test(p)) continue; const v = e.style.getPropertyValue(p).trim(); if (/^-?[\d.]+px$/.test(v)) o[p] = v; }
     // A text whose size the site writes on it as its own custom property, a new value at each width (Framer writes
     // "--framer-font-size: 92px" on a heading at 1440 and 80px at 1024): custom properties are left out above, so
     // the copy kept the capture width's size everywhere (Billow's headline at 1024, 11.6% of the first screen). Where
@@ -7889,7 +7966,7 @@ export async function widthSizes(page, prof) {
   // Nor is which slide of a fading one shows: Girlfriend's press quotes were written down half faded at 1320 and
   // another quote as shown at 1632, over the one whose turn it is (Shopify working set, 2026-12-29).
   // PRESERVE_OFF=autoGalleryFade
-  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn'), otherPlatform() && !ruleOff('widthTextVars'), otherPlatform() && !ruleOff('swiperTurnsNotWidths'), otherPlatform() && !ruleOff('autoGalleryFade')]);
+  const snap = () => page.evaluate(WS_SNAP, [ownsPad, otherPlatform() && !ruleOff('widthsRedrawn'), otherPlatform() && !ruleOff('autoGalleryOwn'), otherPlatform() && !ruleOff('widthTextVars'), otherPlatform() && !ruleOff('swiperTurnsNotWidths'), otherPlatform() && !ruleOff('autoGalleryFade'), !ruleOff('keyframeVars')]);
   // A layout script can glide its parts to their new places (Masonry waits a tenth of a second after the window
   // changes, then moves each photo over 0.4 s): read at 450 ms they were still on the way, twice looked at was twice
   // different, and no place was kept, so Outpace's collage stood at the 1440 places in every window and ran off a
@@ -7941,7 +8018,7 @@ export async function widthSizes(page, prof) {
       const ws = [W, ...Object.keys(S).map(Number)].sort((a, b) => a - b), more = new Set();
       C0 = await bases();
       for (const id of new Set([...Object.keys(s0), ...Object.keys(C0)])) for (const p of new Set([...Object.keys(s0[id] || {}), ...Object.keys(C0[id] || {}), ...Object.values(S).flatMap((x) => Object.keys(x[id] || {}))])) {
-        if (at0(s0b, id, p) !== at0(s0, id, p)) continue;
+        if (p.startsWith('--') || at0(s0b, id, p) !== at0(s0, id, p)) continue;
         const rows = ws.map((w) => [w, at0(w === W ? s0 : S[w], id, p)]).filter((r) => r[1] != null);
         for (let i = 0; i < rows.length - 1; i++) if (rows[i + 1][0] - rows[i][0] > 24 && wsJump(rows, i)) more.add(Math.round((rows[i][0] + rows[i + 1][0]) / 2));
       }
@@ -9027,6 +9104,7 @@ export async function capture(url, outDir, opts = {}) {
     if (ruleOff('selectShown')) await page.evaluate(() => { window.__pvNoSelects = 1; }).catch(() => {}); else await page.evaluate(noteSelects).catch(() => {});
     // …and every half second from here on: one that loops is running only until our own steps hold the page still.
     if (!ruleOff('scriptRunAnims')) await page.evaluate(`(${noteScriptRun})(); if (!window.__pvRunIv) window.__pvRunIv = setInterval(${noteScriptRun}, 500);`).catch(() => {});
+    if (ruleOff('fitSqueezed')) await page.evaluate(() => { window.__pvNoFitSqueezed = 1; }).catch(() => {});
     if (ruleOff('fitSeen')) await page.evaluate(() => { window.__pvNoFitSeen = 1; }).catch(() => {});   // PRESERVE_OFF=fitSeen: a photo's cut on a side that matches its box is taken as centred
     if (ruleOff('promoHides')) await page.evaluate(() => { window.__pvNoPromoHides = 1; }).catch(() => {});
     if (ruleOff('promoInert')) await page.evaluate(() => { window.__pvNoPromoInert = 1; }).catch(() => {});
@@ -9117,6 +9195,10 @@ export async function capture(url, outDir, opts = {}) {
     // close; at the old limit of thirty SoccerMaxx's hero came one short on desktop, the round was never found, and its
     // fourteen dots did nothing in the copy while the phone copy's worked (Shopify working set, 2026-12-23).
     // PRESERVE_OFF=galleryRoundRoom)
+    // Looks a site's own style knows by a slide's exact style attribute, as attributes of their own (style-states.mjs).
+    if (!ruleOff('styleStates')) { const ss = await styleStates(page, outDir, manifest).catch((e) => ({ error: String(e.message).split('\n')[0] })); if (ss) (info.styleStates ||= {})[prof] = ss; }
+    // A row that only draws the cards near the one in front: every card's content, for the saved page (lazy-slides.mjs).
+    { const ls = await lazySlides(page).catch((e) => ({ error: String(e.message).split('\n')[0] })); if (ls) (info.lazySlides ||= {})[prof] = ls; }
     if (!ruleOff('galleries')) (info.galleries ||= {})[prof] = await recordGalleries(page, galleryRoom(recordLonger(pins)));
     if (!ruleOff('galleryMarkCopies')) await page.evaluate(stampGalleryParts).catch(() => {});
     // A refinement's targeted fixes for how slideshows move (fix-menu.mjs): drag, or playing by themselves.
@@ -9375,6 +9457,7 @@ export async function capture(url, outDir, opts = {}) {
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     if (info.rowPlaces?.[prof]) info.rowPlaces[prof].kept = await markRowPlaces(page);
     if (otherPlatform() && !ruleOff('hoverMarksOff')) { const hm = await hoverMarksOff(page).catch(() => 0); if (hm) (info.hoverMarksOff ||= {})[prof] = hm; }
+    if (info.lazySlides?.[prof]?.length) (info.lazySlidesFilled ||= {})[prof] = await fillSlides(page);
     if (otherPlatform() && !ruleOff('quietCaptchas')) { const qc = await page.evaluate(quietCaptchas).catch(() => 0); if (qc) (info.quietCaptchas ||= {})[prof] = qc; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('loadMarksAgain') ? `try { (${loadMarksAgain})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('frameLoadMarks') ? `try { (${frameLoadMarks})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('galleryOneMark') ? `try { (${galleryOneMark})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true, !ruleOff('openingsNotTimed')])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${otherPlatform() && !ruleOff('swiperTogether') ? ' window.__pvSwTogether = 1;' : ''}${otherPlatform() && !ruleOff('swiperInsides') ? ' window.__pvSwInsides = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperGapText') ? ' window.__pvSwGapText = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''}${otherPlatform() && !ruleOff('swiperPairs') ? ' window.__pvSwPairs = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.

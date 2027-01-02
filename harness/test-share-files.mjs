@@ -45,6 +45,26 @@ const sub = spawnSync('python3', [new URL('./subset-fonts.py', import.meta.url).
 ok(sub.status === 0, 'subset-fonts runs on two folders' + (sub.status ? ': ' + sub.stderr.slice(-300) : ''));
 const A = fs.readFileSync(path.join(fa.stage, 'a', 'f1.woff2')), B = fs.readFileSync(path.join(fb.stage, 'a', 'f1.woff2'));
 ok(A.equals(B), 'the shared font is the same file on both pages');
+// Letter spacing (an old 'kern' table) that browsers refuse, its pairs out of order, is not mended by the cutting: the
+// live page shows the font without it. In order, it stays.
+const mk = `import sys, struct
+from fontTools.ttLib import TTFont, newTable
+f = TTFont(sys.argv[1]); f.flavor = None; c = f.getBestCmap(); o = f.getGlyphID
+p = sorted([(o(c[65]), o(c[86])), (o(c[84]), o(c[111])), (o(c[86]), o(c[65]))])
+if sys.argv[3] == 'bad': p.reverse()
+t = struct.pack('>HHHHHHHHH', 0, 1, 14 + 18, 1, 3, 12, 1, 6, 0)[:18] + b''.join(struct.pack('>HHh', a, b, -200) for a, b in p)
+from fontTools.ttLib.tables.DefaultTable import DefaultTable
+k = DefaultTable('kern'); k.data = t
+for x in ('GPOS', 'GSUB'):
+    if x in f: del f[x]
+f.tables['kern'] = k; f.save(sys.argv[2])`;
+const kern = (file) => spawnSync('python3', ['-c', "import sys\nfrom fontTools.ttLib import TTFont\nprint('kern' in TTFont(sys.argv[1]))", file], { encoding: 'utf8' }).stdout.trim();
+for (const [kind, off, want] of [['bad', '', 'False'], ['bad', 'badKernOut', 'True'], ['good', '', 'True']]) {
+  const q = page('k' + kind + off, { 'desktop.html': '<p>AVTo</p>' }), file = path.join(q.stage, 'a', 'k.ttf');
+  const m = spawnSync('python3', ['-c', mk, font.pathname, file, kind], { encoding: 'utf8' }); if (m.status) console.log(m.stderr.slice(-400));
+  spawnSync('python3', [new URL('./subset-fonts.py', import.meta.url).pathname, q.stage], { env: { ...process.env, PRESERVE_OFF: off } });
+  ok(kern(file) === want, `letter spacing with its pairs ${kind === 'bad' ? 'out of' : 'in'} order${off ? ', rule off' : ''}: kept is ${kern(file)}`);
+}
 const before = fs.statSync(font).size;
 ok(A.length < before, `and smaller (${before} -> ${A.length} bytes)`);
 const cmap = spawnSync('python3', ['-c', 'import sys; from fontTools.ttLib import TTFont; c=TTFont(sys.argv[1]).getBestCmap(); print(int(ord("Q") in c), int(ord("Z") in c))', path.join(fa.stage, 'a', 'f1.woff2')], { encoding: 'utf8' });
