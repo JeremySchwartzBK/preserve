@@ -702,8 +702,11 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // is the holder's, a see-through label over it takes the press) were never tried, and the copy's did nothing
     // (Shopify working set, 2027-01-02). PRESERVE_OFF=pressGlass
     const glass = (e, k, why) => { if (!shop || k !== 'c' || why !== 'listener' || window.__pvNoPressGlass || vis(e) || !vis(e, true)) return false;
-      const r = e.getBoundingClientRect(), p = e.parentElement; if (getComputedStyle(e).cursor !== 'pointer' || r.width * r.height > innerWidth * innerHeight * 0.05 || e.matches('input,select,textarea')) return false;
-      return !!p && p.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !p.closest('[aria-hidden="true"]'); };
+      const r = e.getBoundingClientRect(), p = e.parentElement; if (getComputedStyle(e).cursor !== 'pointer' || r.width * r.height > innerWidth * innerHeight * 0.05 || e.matches('input,select,textarea,button,[role="button"],a[href]')) return false;
+      // (No real button, and on a holder of about its own size: a "quick add" on a product card is see-through too, until
+      // the card is pointed at, and hoverShown looks after those.)
+      const q = p && p.getBoundingClientRect(); if (!q || q.width > r.width + 24 || q.height > r.height + 24) return false;
+      return p.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !p.closest('[aria-hidden="true"]'); };
     const add = (e, k, why) => {
       // Every platform but Squarespace: the limit is applied after the list is sorted (below), not while collecting. A
       // page with dozens of wish-list buttons filled the list before the header's own menu button was looked at, and
