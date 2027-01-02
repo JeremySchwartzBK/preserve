@@ -2536,8 +2536,9 @@ D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener
 function veil(d,n){if(!n||n.nodeType!==1||!cover(n)||parts(d).indexOf(n)<0)return false;var s=getComputedStyle(n),m=/rgba?\\(([^)]+)\\)/.exec(s.backgroundColor),a=m?m[1].split(',')[3]:1;return s.backgroundImage==='none'&&(s.backgroundColor==='transparent'||(a!==undefined&&parseFloat(a)<0.95))}
 // (The dark layer behind a menu can be an empty link, "#", which the site's own code keeps from leading anywhere: in the copy
 // it shut the menu and took the visitor to the top of the page, Yellowbox's phone menu, 2027-01-02.
-// window.__pvNoShadeStays before the script leaves the link be.)
-document.addEventListener('click',function(e){var did=0,a=e.target.closest&&e.target.closest('a[href]'),sh=a&&!window.__pvNoShadeStays&&/^#!?$/.test(a.getAttribute('href').trim())&&cover(a);D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&(!inside(d,e.target)||(u.esc&&veil(d,e.target)))){set(i,0,1);did=1}});if(did&&sh)e.preventDefault()},true);
+// window.__pvNoShadeStays before the script leaves the link be. Yellowbox's X is such a link too, a small one: one
+// that names itself a close or a toggle counts as well, 2027-01-02.)
+document.addEventListener('click',function(e){var did=0,a=e.target.closest&&e.target.closest('a[href]'),sh=a&&!window.__pvNoShadeStays&&/^#!?$/.test(a.getAttribute('href').trim())&&(cover(a)||/close|dismiss|toggle/i.test((a.getAttribute('aria-label')||'')+' '+(a.getAttribute('class')||'')));D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&(!inside(d,e.target)||(u.esc&&veil(d,e.target)))){set(i,0,1);did=1}});if(did&&sh)e.preventDefault()},true);
 // A button inside what a press added that says it closes ("Close", an x) closes it, whichever way capture found to
 // close it: ramp.com's video window was found to close on Escape, so its own X was never looked for and did nothing.
 // The same for one that was in the page all along, in a part the press changed (a plugin's window frame, filled on

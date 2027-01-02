@@ -195,9 +195,9 @@ section{height:900px;border-top:1px solid #999}button{width:160px;height:44px}.p
   }
   // The dark layer behind a menu is an empty link that the site's code keeps from leading anywhere (Yellowbox, 2027-01-02).
   {
-    const SH = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5}#m{display:none;position:fixed;top:60px;left:0;width:300px;height:400px;background:#dde;z-index:9}#s{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:8}.on #m,.on #s{display:block}#b{width:60px;height:60px}section{height:900px;border-top:1px solid #999}</style></head><body>
-<header id="h"><button id="b" aria-label="Menu">=</button></header><div id="m"><a href="#a">Shop</a></div><a id="s" href="#"></a><section>One</section><section>Two</section><section>Three</section><script src="https://theme.test/sh.js"></script></body></html>`;
-    const SHJS = `document.addEventListener('DOMContentLoaded', function () { var B = document.body; document.getElementById('b').addEventListener('click', function () { B.classList.add('on'); }); document.getElementById('s').addEventListener('click', function (e) { e.preventDefault(); B.classList.remove('on'); }); });`;
+    const SH = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5}#m{display:none;position:fixed;top:60px;left:0;width:300px;height:400px;background:#dde;z-index:9}#s{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:8}.on #m,.on #s,.on #x{display:block}#x{display:none;position:fixed;top:0;left:400px;width:60px;height:60px;z-index:9}#b{width:60px;height:60px}section{height:900px;border-top:1px solid #999}</style></head><body>
+<header id="h"><button id="b" aria-label="Menu">=</button></header><div id="m"><a href="#a">Shop</a></div><a id="s" href="#"></a><a id="x" class="mobile-nav-toggle" aria-label="Close" href="#">x</a><section>One</section><section>Two</section><section>Three</section><script src="https://theme.test/sh.js"></script></body></html>`;
+    const SHJS = `document.addEventListener('DOMContentLoaded', function () { var B = document.body; document.getElementById('b').addEventListener('click', function () { B.classList.add('on'); }); ['s', 'x'].forEach(function (i) { document.getElementById(i).addEventListener('click', function (e) { e.preventDefault(); B.classList.remove('on'); }); }); });`;
     const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
     await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: SH }));
     await c.route('https://theme.test/sh.js', (r) => r.fulfill({ contentType: 'text/javascript', body: SHJS }));
@@ -205,12 +205,13 @@ section{height:900px;border-top:1px solid #999}button{width:160px;height:44px}.p
     const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(400);
     const rec = await recordInteractions(p, 'desktop'); await p.evaluate(PUT_BACK_TAPS);
     const html = (await p.content()).replace(/<script src="https:\/\/theme\.test\/sh\.js"><\/script>/, ''); await c.close();
-    for (const off of ['', '<script>window.__pvNoShadeStays=1</script>']) {
+    // (And the menu's own X, a small link of the same kind, standing beside the menu.)
+    for (const off of ['', '<script>window.__pvNoShadeStays=1</script>']) for (const at of [[800, 600], [430, 30]]) {
       const q = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage(); await q.setContent(html.replace('</body>', off + ACT_SCRIPT + '</body>')); await sleep(200);
       await q.evaluate(() => scrollTo(0, 700)); await q.click('#b'); await sleep(250);
-      const open = await q.evaluate(() => [scrollY, getComputedStyle(document.getElementById('m')).display]); await q.mouse.click(800, 600); await sleep(300);
+      const open = await q.evaluate(() => [scrollY, getComputedStyle(document.getElementById('m')).display]); await q.mouse.click(...at); await sleep(300);
       const shut = await q.evaluate(() => [scrollY, getComputedStyle(document.getElementById('m')).display]);
-      assert.deepEqual([open, shut], [[700, 'block'], [off ? 0 : 700, 'none']], 'a press on the layer shuts the menu and leaves the visitor in place: ' + JSON.stringify([open, shut, off, rec]));
+      assert.deepEqual([open, shut], [[700, 'block'], [off ? 0 : 700, 'none']], 'a press on the layer shuts the menu and leaves the visitor in place: ' + JSON.stringify([at, open, shut, off, rec]));
       await q.context().close();
     }
   }
