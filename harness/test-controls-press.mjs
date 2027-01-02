@@ -43,8 +43,11 @@ const awayPage = '<!doctype html><body style="margin:0;height:900px"><section da
 const labelPage = (off) => `<!doctype html><body style="margin:0;height:900px"><section data-section-id="s1"><div style="position:relative;height:500px"><div id="pic" style="height:400px;background:hsl(0,60%,50%)"></div>
 <div>${['Winter offers', 'New battery', 'Disk series'].map((t, k) => `<button class="lab" aria-current="${k === 2}" style="width:200px;height:60px;cursor:pointer;background:${off === 'look' && k === 2 ? '#111' : '#eee'}">${t}</button>`).join('')}</div></div></section>
 <script>var L=[].slice.call(document.querySelectorAll('.lab'));L.forEach(function(b,k){b.onclick=function(){var n=(k+${off === true ? 1 : 0})%3;pic.style.background='hsl('+(n*110)+',60%,50%)';L.forEach(function(x,j){${off === 'look' ? "x.style.background=j===n?'#111':'#eee'" : "x.setAttribute('aria-current',String(j===n))"}})}})</script></body></html>`;
+// Spots on a photo: a see-through label over each holder's dot takes the press and shows that spot's own card (Robags, 2027-01-02).
+const spotPage = (dead) => `<!doctype html><style>body{margin:0;height:1600px}.ph{position:relative;height:400px;background:#dcb}.sp{position:absolute;width:14px;height:14px;border-radius:9px;background:#fff}.sp span{position:absolute;inset:0;opacity:0;cursor:pointer}.cd{display:none;width:300px;height:220px}.cd.on{display:block}</style><body><section data-section-id="s5"><div class="ph">${[0, 1, 2].map((i) => `<div class="sp" style="left:${200 + i * 200}px;top:${80 + i * 90}px"><span>${i + 1}</span></div>`).join('')}</div>${['#25a', '#aaa', '#222'].map((c, i) => `<div class="cd${i ? '' : ' on'}" style="background:${c}">Bag</div>`).join('')}</section>
+${dead ? '' : "<script>const C=[...document.querySelectorAll('.cd')];document.querySelectorAll('.sp span').forEach((s,i)=>s.onclick=()=>C.forEach((c,j)=>c.classList.toggle('on',i===j)))</script>"}</body>`;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'press-'));
-for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage, away: awayPage, labels: labelPage(), labelsOff: labelPage(true), labelsLook: labelPage('look'), fold: foldPage(), foldDead: foldPage(true), strip: stripPage(), stripDead: stripPage(true) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
+for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage, away: awayPage, labels: labelPage(), labelsOff: labelPage(true), labelsLook: labelPage('look'), fold: foldPage(), foldDead: foldPage(true), strip: stripPage(), stripDead: stripPage(true), spot: spotPage(), spotDead: spotPage(true) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
 try {
@@ -100,6 +103,13 @@ try {
   ok('one that opens there too is not', said(fs2) === 0);
   process.env.PRESERVE_OFF = 'foldedCheck';
   ok('the switch leaves it out', !Object.values((await fold('fold')).controls).some((c) => /Help pages/.test(c.label)));
+  delete process.env.PRESERVE_OFF;
+  const spl = await fold('spot'), spd = await fold('spotDead', true), spk = await fold('spot', true);
+  const spots = (r) => compareControls(spl, r, 'desktop')['control-does-nothing'].length;
+  ok('a dead spot on a photo is caught', spots(spd) >= 1);
+  ok('spots that work in the copy are not', spots(spk) === 0);
+  process.env.PRESERVE_OFF = 'pressGlassCheck';
+  ok('the switch leaves spots out', !Object.values((await fold('spot')).controls).some((c) => c.spot));
   delete process.env.PRESERVE_OFF;
   // A part that never holds still (a ticket shop's cards, 2026-12-29) is brought into the window in seconds, not after
   // Playwright's own long wait. The long wait is set to 8 s here, so the switched-off side need not take thirty.

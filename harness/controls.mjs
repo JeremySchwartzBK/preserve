@@ -23,6 +23,7 @@ const MAX_CLICKS = 12;          // controls pressed per page and layout, top to 
 const PX = 48;                  // a pixel counts as changed past this sum of channel differences (behavior.mjs's)
 export const CONTROL_REACT = 0.04;   // share of the part that must change after a press, beyond what it does by itself
 export const PRESS_REACT = 0.05;     // share of the window that must change after pressing a plain part
+export const SPOT_REACT = 0.01;      // the same for a spot on a photo, which changes one card beside it
 export const GAP_MORE = 0.12;        // extra share of the part left as bare background mid-move that reads as "strips"
 const MAX_PRESSES = 4;          // plain pressable parts tried per page and layout (after the named controls), two per part of the page
 const TIMES = [150, 400, 800, 1600]; // ms after the press the part is pictured
@@ -231,9 +232,14 @@ const FIND = (start) => {
       if (!named && !fold && s.cursor !== 'pointer') continue;
       if (!named && !fold && e.parentElement && getComputedStyle(e.parentElement).cursor === 'pointer') continue;   // the whole pressable part, once
       if (!named && e.closest('button, [role="button"], [role="tab"], summary, a[href^="#"]')) continue;
-      const r = e.getBoundingClientRect();
-      if (r.width < 20 || r.height < 16 || r.width * r.height > 0.35 * vw * vh) continue;
-      if (s.visibility === 'hidden' || s.display === 'none' || +s.opacity < 0.05) continue;
+      const r = e.getBoundingClientRect(), q = e.parentElement.getBoundingClientRect();
+      // A spot on a photo may take its press on a see-through label over a dot its holder draws. Robags' three, each
+      // showing its own bag, were dead in the copy and this check passed it (Shopify, 2027-01-02). Such a label lies on a
+      // holder of about its own size; real buttons that are see-through at rest wait for the pointer and are not meant.
+      // Other platforms. PRESERVE_OFF=pressGlassCheck
+      const spot = !!window.__pvSpots && !named && !fold && +s.opacity < 0.05 && s.visibility !== 'hidden' && r.width >= 8 && r.height >= 8 && r.width <= 80 && r.height <= 80 && q.width <= r.width + 24 && q.height <= r.height + 24 && e.parentElement.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+      if (!spot && (r.width < 20 || r.height < 16 || r.width * r.height > 0.35 * vw * vh)) continue;
+      if (s.visibility === 'hidden' || s.display === 'none' || (!spot && +s.opacity < 0.05)) continue;
       // A link to another page is not pressed. One to a place on this page is: it may open a panel (side tabs) or
       // jump there, and a press that moves the page is left out of the comparison when it is made.
       const leaves = (a) => { const h = a.getAttribute('href') || ''; return !(/^javascript/i.test(h) || h === '' || h[0] === '#'); };
@@ -251,7 +257,7 @@ const FIND = (start) => {
       e.dataset.pvCtl = n; e.dataset.pvCpart = e.dataset.pvCpart || n;
       const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
       const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;
-      out.push({ n, kind: 'press', group, label: (text || w).slice(0, 60), at, part: +e.dataset.pvCpart, y: r.top + scrollY, style: null, ...(fold ? { fold: 1 } : {}) });
+      out.push({ n, kind: 'press', group, label: (text || w).slice(0, 60), at, part: +e.dataset.pvCpart, y: r.top + scrollY, style: null, ...(fold ? { fold: 1 } : {}), ...(spot ? { spot: 1 } : {}) });
       n++; if (fold) folds++;
     }
   }
@@ -332,6 +338,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       if (ruleOff('arrowBothSidesCheck')) await f.evaluate(() => { window.__pvNoArrowBoth = 1; }).catch(() => {});   // PRESERVE_OFF=arrowBothSidesCheck
       if (ruleOff('arrowLinkWords')) await f.evaluate(() => { window.__pvArrowLinkOk = 1; }).catch(() => {});   // PRESERVE_OFF=arrowLinkWords
       if (ruleOff('a11yToolControls')) await f.evaluate(() => { window.__pvA11yCtl = 1; }).catch(() => {});   // PRESERVE_OFF=a11yToolControls
+      if (otherPlatform() && !ruleOff('pressGlassCheck')) await f.evaluate(() => { window.__pvSpots = 1; }).catch(() => {});   // PRESERVE_OFF=pressGlassCheck
       if (otherPlatform() && !ruleOff('foldedCheck')) await f.evaluate(() => { window.__pvFold = 1; }).catch(() => {});   // PRESERVE_OFF=foldedCheck
       if (otherPlatform() && !ruleOff('arrowResting')) await f.evaluate(() => { window.__pvRestToo = 1; window.__pvResting = []; }).catch(() => {});
       const list = await f.evaluate(FIND, found.length).catch(() => []);
@@ -436,7 +443,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         if (left && page.url().split('#')[0] !== before.split('#')[0]) { await page.goBack().catch(() => {}); await sleep(1500); }
         const opened = c.fold && !left && await h.evaluate((e) => { const x = e.nextElementSibling; return !!x && getComputedStyle(x).visibility !== 'hidden' && x.getBoundingClientRect().height > 8; }).catch(() => false);
         const after = left ? 0 : c.fold ? +opened : changed(b, await shot(page), box);
-        Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: !made && !isCopy && !left && !ruleOff('pressMade') ? null : r3(after), left, ...(took != null && made && !left ? took : {}) });
+        Object.assign(out.controls[c.key], { box, idle: r3(idle), reacted: !made && !isCopy && !left && !ruleOff('pressMade') ? null : r3(after), left, ...(c.spot ? { spot: 1 } : {}), ...(took != null && made && !left ? took : {}) });
         // The pointer then leaves the page, not for the window's corner, which is still the site's top bar: a menu the
         // press opened stays open in a copy while the pointer is anywhere in its bar, lay over the hero, and the
         // hero's arrow was read as doing nothing (Yellowbox, whose arrow works, 2026-12-26).
@@ -627,7 +634,7 @@ export function compareControls(live, copy, prof) {
     const at = c.at || l.at || { blockId: k.split('|')[1] };
     if (l.kind === 'press') {
       // The same plain part on both pages, by its words.
-      if (l.label === c.label && !l.left && !c.left && l.reacted != null && c.reacted != null && l.idle < 0.02 && c.idle < 0.02 && l.reacted >= PRESS_REACT && c.reacted < l.reacted / 3)
+      if (l.label === c.label && !l.left && !c.left && l.reacted != null && c.reacted != null && l.idle < 0.02 && c.idle < 0.02 && l.reacted >= (l.spot ? SPOT_REACT : PRESS_REACT) && (!l.spot || l.idle < SPOT_REACT / 2) && c.reacted < l.reacted / 3)
         lost['control-does-nothing'].push({ at, detail: `${prof}: pressing "${l.label}" changes the page on the live site (${Math.round(l.reacted * 100)}% of the window), not in the copy (${Math.round(c.reacted * 100)}%)` });
       continue;
     }
