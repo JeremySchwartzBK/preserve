@@ -66,7 +66,7 @@ export async function probeHeaderMenus(page, places = {}, lists = {}, behind = {
     for (const [x, y] of at) {
       const e = document.elementFromPoint(x, y);
       if (e && !ids.has(e)) ids.set(e, (window.__pvHmN = (window.__pvHmN || 0) + 1));
-      out.push([e ? ids.get(e) : 0, !!e && ofHeader(e)]);
+      out.push([e ? ids.get(e) : 0, !!e && ofHeader(e), e ? e.tagName + '.' + (e.className?.baseVal ?? e.className ?? '') : '']);
     }
     return out;
   }, it);
@@ -99,8 +99,9 @@ export async function probeHeaderMenus(page, places = {}, lists = {}, behind = {
       // (Or it goes only as the pointer moves off its link over the rest of the header, as Fiesta Factory's menus do; 2027-01-01.
       // Then out at the window's top: with no bar above the copy's header, 16 px down is still inside SoccerMaxx's open menu.)
       if (left.length) { await page.mouse.move(x, y, { steps: 3 }); await sleep(250); await page.mouse.move(x, 16, { steps: 8 }); await sleep(600); await page.mouse.move(x, -4, { steps: 2 }); await sleep(600); await page.mouse.move(700, 885); await sleep(300); g = await grid(it);
-        // (Pointed at again, such a window can come a second time, on top of the first: any part of a header's or a window's still there counts.)
-        left = places[t].filter((k) => g[k][0] !== rest[k][0] && g[k][1]); }
+        // Pointed at once more, the link can bring a second window up over the first: another part, of the same make, so
+        // the first has not gone (its own test, 2027-01-02).
+        left = places[t].filter((k) => g[k][0] !== rest[k][0] && (g[k][0] === then[k][0] || g[k][2] === then[k][2])); }
       if (left.length) { places[t] = places[t].filter((k) => !left.includes(k)); rest = g; }
     }
     out[t] = places[t].length;

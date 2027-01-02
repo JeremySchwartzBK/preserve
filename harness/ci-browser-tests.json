@@ -34,7 +34,7 @@
   {"name": "A row an animation slides by a distance worked out from the window stands where the live one does at any width", "file": "test-keyframe-vars.mjs", "secs": 60},
   {"name": "A glow that follows the pointer keeps the live pace and goes back to its place", "file": "test-glow-pace.mjs", "secs": 13},
   {"name": "A reviews row that draws only the cards near the one in front is saved with every card, once", "file": "test-lazy-slides.mjs", "secs": 15},
-  {"name": "A finger swipe that starts on a slideshow's own arrow moves the slideshow, a swipe we try never sends a phone page back, and a press on the picture turns the slideshow where it does live", "file": "test-gallery-swipe-from-arrow.mjs", "secs": 200},
+  {"name": "A finger swipe that starts on a slideshow's own arrow moves the slideshow, a swipe we try never sends a phone page back, and a press on the picture turns the slideshow where it does live and never follows a link", "file": "test-gallery-swipe-from-arrow.mjs", "secs": 240},
   {"name": "A slideshow arrow hidden during capture is shown again as it was when the slideshow was recorded", "file": "test-gallery-arrows-rest.mjs", "secs": 20},
   {"name": "A row arrow our presses switched off is put back as it looked when the page opened", "file": "test-gallery-arrows-at-open.mjs", "secs": 8},
   {"name": "Arrows two carousels share move both, as on the live page", "file": "test-swiper-shared-arrows.mjs", "secs": 30},
