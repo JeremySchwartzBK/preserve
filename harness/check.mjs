@@ -512,7 +512,7 @@ export async function opensInView(browser, url, profileName, keys, { ms = 7000 }
     await ctx.addInitScript(() => {
       const M = window.__pvOpens = new Map();
       const frame = () => {
-        if (document.body) { let n = 0; for (const e of document.body.getElementsByTagName('*')) {
+        if (document.body) { let n = 0; for (const e of [document.documentElement, document.body, ...document.body.getElementsByTagName('*')]) {
           if (++n > 6000) break; const s = getComputedStyle(e), o = +s.opacity, t = s.transform, m = M.get(e);
           if (!m) { if (o < 0.95 || t !== 'none') M.set(e, { o0: o, t0: t, part: false, ts: new Set([t]) }); continue; }
           if (o > m.o0 + 0.05 && o < 0.95) m.part = true; if (m.ts.size < 12) m.ts.add(t); } }
@@ -527,13 +527,17 @@ export async function opensInView(browser, url, profileName, keys, { ms = 7000 }
       for (const [e, m] of window.__pvOpens || []) {
         if (!e.isConnected) continue; const b = e.getBoundingClientRect(), s = getComputedStyle(e); if (b.width * b.height < 150 || s.visibility === 'hidden' || +s.opacity < 0.95) continue;
         if (!((m.o0 < 0.6 && m.part) || (m.ts.size >= 4 && s.transform !== m.t0))) continue;
-        out.push([Math.floor((b.top + scrollY + b.height / 2) / ch), Math.min(cols - 1, Math.max(0, Math.floor((b.left + b.width / 2) / cw))), b.top + scrollY < innerHeight * 1.35 && b.top + scrollY > innerHeight * 0.8 ? 1 : 0, Math.floor((b.top + scrollY) / ch), Math.floor((b.bottom + scrollY) / ch)]);
+        out.push([Math.floor((b.top + scrollY + b.height / 2) / ch), Math.min(cols - 1, Math.max(0, Math.floor((b.left + b.width / 2) / cw))), b.top + scrollY < innerHeight * 1.35 && b.top + scrollY > innerHeight * 0.8 ? 1 : 0, Math.floor((b.top + scrollY) / ch), Math.floor((b.bottom + scrollY) / ch), m.o0 < 0.6 && m.part && b.left <= 1 && b.right >= innerWidth - 1 ? 1 : 0]);
       }
       return out;
     }, [MOTION_ROWS, MOTION_COLS]).catch(() => []);
     const cells = await read();
     if (top.some((k) => +k.split(':')[1] >= MOTION_ROWS)) { for (let n = 0; n < 4; n++) { if (page.viewportSize().width > 700) { await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2); await page.mouse.wheel(0, 120); } else await page.evaluate(() => scrollBy({ top: 120, behavior: 'instant' })); await sleep(300); } await sleep(1500); cells.push(...(await read()).filter((x) => x[2])); }
-    for (const k of top) { const [, r, c] = k.split(':').map(Number); if (r < MOTION_ROWS ? cells.some(([y, x]) => Math.abs(y - r) <= 1 && Math.abs(x - c) <= 1) : cells.some(([, x, atEdge, y0, y1]) => atEdge && y0 <= r && y1 >= r && Math.abs(x - c) <= 1)) out.add(k); }
+    // (Or a part as wide as the window that fades in and reaches over the place: Kerimé Ataker's theme fades the whole page
+    // in as it opens, the middle of that part is half way down the page, and the words of its first screen were held as an
+    // entrance lost, 2027-01-02. PRESERVE_OFF=entranceWholePage)
+    const wide = ruleOff('entranceWholePage') ? () => false : (r) => cells.some(([, , , y0, y1, w]) => w && y0 <= r && y1 >= r);
+    for (const k of top) { const [, r, c] = k.split(':').map(Number); if (r < MOTION_ROWS ? wide(r) || cells.some(([y, x]) => Math.abs(y - r) <= 1 && Math.abs(x - c) <= 1) : cells.some(([, x, atEdge, y0, y1]) => atEdge && y0 <= r && y1 >= r && Math.abs(x - c) <= 1)) out.add(k); }
   } finally { await ctx.close().catch(() => {}); }
   return out;
 }

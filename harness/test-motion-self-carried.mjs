@@ -37,6 +37,13 @@ try {
 <script>setTimeout(function(){document.body.className='go'},150)</script>`);
   const seen = await opensInView(browser, `http://127.0.0.1:${srv.address().port}/mobile`, 'desktop', ['in:0:0', 'in:0:3', 'in:2:0', 'in:5:0'], { ms: 1500 });
   assert.deepEqual([...seen], ['in:0:0'], 'only the part that fades in');
+  // A page that fades in as a whole (Kerimé Ataker, 2027-01-02) brings every part of its first screen in, below it nothing.
+  fs.writeFileSync(path.join(root, 'whole.html'), `<!doctype html><style>body{margin:0;height:4000px;opacity:0;transition:opacity .6s}.go{opacity:1}</style>${box('a', 20, 20)}${box('b', 1200, 700)}<script>setTimeout(function(){document.body.className='go'},150)</script>`);
+  const at3 = `http://127.0.0.1:${srv.address().port}/whole`, W = ['in:0:0', 'in:2:3', 'in:9:0'];
+  assert.deepEqual([...await opensInView(browser, at3, 'desktop', W, { ms: 1500 })], ['in:0:0', 'in:2:3'], 'the whole page fades in');
+  process.env.PRESERVE_OFF = 'entranceWholePage';
+  assert.deepEqual([...await opensInView(browser, at3, 'desktop', W, { ms: 1500 })], [], 'rule off');
+  process.env.PRESERVE_OFF = '';
   // A row at the foot of the first screen that slides in on the first turn of the wheel counts; one that is simply there
   // beside it does not, nor one further down (Ecostrong's product row, 2026-12-28).
   fs.writeFileSync(path.join(root, 'edge.html'), `<!doctype html><style>body{margin:0;height:4000px}#e{opacity:0;transform:translateY(20px);transition:all .5s}.go #e{opacity:1;transform:none}</style>
