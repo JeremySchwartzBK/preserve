@@ -46,10 +46,10 @@ for (const off of ['', 'scrollShowPlace']) {
 // One that stays in the window but moves up from its edge by a rule of the mark that shows it (B2B Lifelikes, 2027-01-01),
 // faded out at the top or not drawn there at all, stands where the site's does, in a window of another height too.
 const lift = {};
-for (const [hid, off] of [['opacity:0', ''], ['display:none', ''], ['opacity:0', 'scrollShowEdge']]) {
+for (const [hid, off] of [['opacity:0', ''], ['display:none', ''], ['opacity:0;transform:translateY(40px)', ''], ['opacity:0', 'scrollShowEdge']]) {
   if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
   const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  await p.setContent(`<!doctype html><style>body{margin:0;height:1500px}#up{position:fixed;right:30px;bottom:10px;width:44px;height:44px;border:0;background:#000;${hid};transition:bottom .3s}[data-on] #up{display:block;opacity:1;bottom:90px}</style><div id="w"><button id="up"></button></div>
+  await p.setContent(`<!doctype html><style>body{margin:0;height:1500px}#up{position:fixed;right:30px;bottom:10px;width:44px;height:44px;border:0;background:#000;${hid};transition:bottom .3s}[data-on] #up{display:block;opacity:1;bottom:90px;transform:none}</style><div id="w"><button id="up"></button></div>
 <script>addEventListener('scroll',function(){document.getElementById('w').toggleAttribute('data-on',scrollY>100)})</script>`);
   await scrollShown(p); const saved = await p.evaluate(() => { document.querySelectorAll('script').forEach((e) => e.remove()); return '<!doctype html>' + document.documentElement.outerHTML; }); await p.close();
   const c = await browser.newPage({ viewport: { width: 1280, height: 700 } }); await c.setContent(saved + SCROLL_SHOW_SCRIPT);
@@ -86,6 +86,7 @@ assert.deepEqual(rise[0], ['830,50,0', '680,100,1', '830,50,0'], 'it rises into 
 assert.equal(rise[1][1], '830,50,1', 'the rule off: it stays under the edge, as before: ' + rise[1].join(' | '));
 assert.equal(lift['opacity:0'], '90,30', 'it stands where the site lifts it to');
 assert.equal(lift['display:none'], '90,30', 'so does one not drawn at the top');
+assert.equal(lift['opacity:0;transform:translateY(40px)'], '90,30', 'and one shifted down while it waits (Guests on Earth)');
 assert.equal(lift['opacity:0scrollShowEdge'], '10,30', 'the rule off: it stays low, as before');
 assert.deepEqual(ups, { slow: 1, covered: 1, slowscrollShowWait: 0, dead: 0 }, 'which presses go back to the top: ' + JSON.stringify(ups));
 assert.deepEqual([live, dead, low, away].map((c) => topButtonFault(live, c)), [null, 'dead', 'misplaced', 'gone'], JSON.stringify([live, dead, low, away]));

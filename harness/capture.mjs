@@ -4245,7 +4245,7 @@ export async function scrollShown(page) {
     if (away[k] && (away[k].out || edgeOn)) {
       let out = (await place())[k]; for (let i = 0; i < 4 && out; i++) { await sleep(250); const o = (await place())[k]; const still = JSON.stringify(o) === JSON.stringify(out); out = o; if (still) break; }
       const s = {}, px = (v) => /^-?[\d.]+px$/.test(v || '');
-      if (away[k].out && out && !out.out) for (const [n, v] of Object.entries(out.p)) if (v !== away[k].p[n] && v !== 'auto' && away[k].p[n] !== 'auto') s[n] = [away[k].p[n], v]; // (only one that waits outside the window)
+      if (out && !out.out) for (const [n, v] of Object.entries(out.p)) if ((away[k].out || (edgeOn && /^trans/.test(n))) && v !== away[k].p[n] && v !== 'auto' && away[k].p[n] !== 'auto') s[n] = [away[k].p[n], v]; // (one that waits outside the window; of one that waits inside it only its shift: Guests on Earth's comes up 40 px)
       // One that moves along its edge as it shows: B2B Lifelikes' rises from 10 px to 90 px above the bottom by a rule of the
       // mark that shows it, and the copy's stayed at 10 (Shopify working set, 2027-01-01). Kept as its distance from the
       // nearest edges, which holds in a window of any height. PRESERVE_OFF=scrollShowEdge
