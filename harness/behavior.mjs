@@ -572,13 +572,16 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
       // differs between the two sides (with the video left out, Xanadu's live hero shows a sky picture under it and the
       // copy shows dark), so the live header read as turning solid and the copy's, which does too, as not changing.
       // A header that turns solid, changes colour or shrinks still shows against the backdrop.
-      if (isHead) await page.evaluate(() => {
+      // (The parts inside too: a slideshow's slide that says "visible" for itself stayed in sight behind Premiata's header,
+      // turned see-through for this picture, and the header read as changing 98% with the scroll, on the live page only, as
+      // the slides fell; 2027-01-02. Other platforms only. PRESERVE_OFF=headBackDeep)
+      if (isHead) await page.evaluate((deep) => {
         const head = document.querySelector('[data-pv-unit="el:header"]');
         for (let a = head; a && a !== document.documentElement; a = a.parentElement) for (const sib of a.parentElement?.children || []) {
           if (sib === a || sib.tagName === 'HEAD') continue;
           sib.dataset.pvBack = sib.style.visibility || '-'; sib.style.setProperty('visibility', 'hidden', 'important');
         }
-        const st = document.createElement('style'); st.id = 'pv-head-back'; st.textContent = 'html,body{background:#f0f!important;background-image:none!important}'; document.head.appendChild(st);
+        const st = document.createElement('style'); st.id = 'pv-head-back'; st.textContent = 'html,body{background:#f0f!important;background-image:none!important}' + (deep ? '[data-pv-back],[data-pv-back] *{visibility:hidden!important;transition:none!important}' : ''); document.head.appendChild(st);
         // Written on the elements themselves as well: a copy's own stylesheet can state the page's background with
         // more weight than that rule (a class name on the body, marked important), and the backdrop then stayed white
         // on the copy only; a see-through header that turns white on scroll read as changing on the live page and not
@@ -586,7 +589,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
         const paint = (e, v) => { e.dataset.pvBg = e.style.getPropertyValue('background') + '|' + e.style.getPropertyPriority('background'); e.style.setProperty('background', v, 'important'); };
         paint(document.documentElement, '#f0f'); paint(document.body, '#f0f');
         for (let a = head.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) paint(a, 'transparent');
-      });
+      }, otherPlatform() && !ruleOff('headBackDeep'));
       // Fixed and sticky things (the header over every section) hidden while a section is pictured.
       // By how they are placed as well as by name: Goondiwindi Cotton's header is a "page-header" in a pinned box, so it
       // stayed, slid over the top of each section between the two pictures, and a 257 px strip of Instagram pictures
