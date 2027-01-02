@@ -82,5 +82,21 @@ try {
   assert.equal(await shown(), 'More about Alpha', 'the repeated card opens the same window');
   await copy.mouse.click(600, 300); await sleep(100);
   assert.equal(await open(), true, 'a press inside the window leaves it open');
+  // Links that put the page into another language are never pressed: one sent a chalet's whole page through a translation
+  // service, and its words were saved empty (markLanguagePickers, PRESERVE_OFF=langNotPressed; 2026-12-31). A button that
+  // only happens to be called after a cuisine still is.
+  const LANG = `<!doctype html><html lang="en"><body style="margin:0;font:16px sans-serif"><div id="l"><a href="#" data-x="1">\u{1F1EC}\u{1F1E7} English</a> | <a href="#" data-x="2">\u{1F1EB}\u{1F1F7} French</a></div><div id="c"><button>EN</button><button>DE</button></div>
+<div id="t"><button>Italian</button><button>Thai</button></div><p id="w">Words of the page</p><div id="m" style="display:none;height:200px">A menu</div><script src="https://plugin.test/l.js"></script></body></html>`;
+  const LJS = "for (const q of ['#l a', '#c button']) for (const a of document.querySelectorAll(q)) a.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('w').textContent = ''; }); for (const a of document.querySelectorAll('#t button')) a.addEventListener('click', () => { const m = document.getElementById('m'); m.style.display = m.style.display === 'none' ? 'block' : 'none'; });";
+  for (const off of [false, true]) {
+    if (off) process.env.PRESERVE_OFF = 'langNotPressed';
+    const c3 = await browser.newContext({ viewport: { width: 1200, height: 800 } }); await c3.addInitScript(LISTEN_INIT);
+    await c3.route('https://site.test/', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: LANG })); await c3.route('https://plugin.test/l.js', (r) => r.fulfill({ contentType: 'text/javascript', body: LJS }));
+    const q = await c3.newPage(); await q.goto('https://site.test/'); const got = await recordInteractions(q, 'desktop');
+    const text = await q.evaluate(() => document.getElementById('w').textContent); if (process.env.DBG) console.log(off, text, JSON.stringify(got).slice(0, 300));
+    if (off) assert.ok(got.candidates > 2, 'with the rule off they are pressed: ' + JSON.stringify(got));
+    else { assert.equal(got.candidates, 2, 'only the two cuisines are pressed: ' + JSON.stringify(got)); assert.equal(text, 'Words of the page', 'the page keeps its words'); }
+    await c3.close(); delete process.env.PRESERVE_OFF;
+  }
   console.log('acts script link: ok', JSON.stringify(rec.skipped));
 } finally { await browser.close(); }

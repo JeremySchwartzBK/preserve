@@ -84,6 +84,7 @@ export const LISTEN_INIT = `(() => {
 
 import { slottedHelper, OVERLAY_SELECTORS, markPromos, keepOwnLayers, otherPlatform, parkPointer } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
+import { recordTabSlides } from './tab-slides.mjs';
 
 // In the page, right after a press: did the press send the page somewhere else? If so, where it came to rest is written
 // on the control (data-pv-goto) as a place the copy can find again at any window size: the top or the end of the page,
@@ -395,6 +396,26 @@ async function shutOwnWindows(page) {
   return n;
 }
 
+// In the page: the links and buttons that change the page's language, in window.__pvLangs (a WeakSet).
+export function markLanguagePickers() {
+  // (A cuisine is called Italian or Thai too, and a nail bar sells polish: an English name counts beside "English" only.)
+  const ENGL = new Set('french german spanish italian portuguese dutch danish swedish norwegian finnish polish czech greek turkish russian ukrainian arabic hebrew hindi chinese japanese korean thai vietnamese indonesian catalan romanian hungarian welsh'.split(' '));
+  const NAMES = new Set(('english fran\u00e7ais francais deutsch espa\u00f1ol espanol italiano portugu\u00eas portugues nederlands dansk svenska norsk suomi polski \u010de\u0161tina \u03b5\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac t\u00fcrk\u00e7e \u0440\u0443\u0441\u0441\u043a\u0438\u0439 \u0443\u043a\u0440\u0430\u0457\u043d\u0441\u044c\u043a\u0430 \u0627\u0644\u0639\u0631\u0628\u064a\u0629 \u05e2\u05d1\u05e8\u05d9\u05ea \u4e2d\u6587 \u65e5\u672c\u8a9e \ud55c\uad6d\uc5b4 catal\u00e0 cymraeg').split(' '));
+  const CODES = new Set('en fr de es it pt nl da sv no nb fi pl cs el tr ru uk ar he hi zh ja ko th vi id ca ro hu cy eng fra deu esp ita'.split(' '));
+  const CODE = /^[a-z]{2,3}([-_][a-z]{2,4})?$/i, set = window.__pvLangs = new WeakSet();
+  const words = (e) => (e.textContent.trim() || e.getAttribute('aria-label') || e.getAttribute('title') || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const all = [...document.querySelectorAll('a,button,[role="button"],[role="menuitem"],[role="option"],[onclick],[data-lang],[data-gt-lang],[data-google-lang]')].filter((e) => e !== document.body && e !== document.documentElement);
+  const code = all.filter((e) => CODES.has(words(e))), named = all.filter((e) => NAMES.has(words(e)) || ENGL.has(words(e)));
+  const by = (e, o) => { let a = e; for (let k = 0; k < 3 && a; k++, a = a.parentElement) if (a !== document.body && a.textContent.length < 400 && a.contains(o)) return true; return false; };
+  let n = 0;
+  for (const e of all) {
+    const at = ['data-lang', 'data-gt-lang', 'data-google-lang', 'data-language', 'hreflang'].some((a) => CODE.test(e.getAttribute(a) || '')) && e.textContent.trim().length < 40;
+    const w = words(e);
+    if (at || /doGTranslate|googtrans/i.test(e.getAttribute('onclick') || '') || (NAMES.has(w) && (w !== 'english' || named.length > 1)) || (ENGL.has(w) && named.some((o) => words(o) === 'english' && by(e, o))) || (CODES.has(w) && code.some((o) => o !== e && words(o) !== w && by(e, o)))) { set.add(e); n++; for (const c of e.querySelectorAll('*')) set.add(c); }
+  }
+  return n;
+}
+
 // Marketing pop-ups (the copy drops them, insides and all) out of the way while presses are recorded: State of Sage's
 // newsletter pop-up had opened over the whole page by then, every press was "covered", and its popout menu button was
 // never pressed (gap row 156). A part inside one that sets its own visibility would show through, so its insides too.
@@ -455,6 +476,8 @@ export async function recordInteractions(page, prof, opts = {}) {
     if (restRule() && !ruleOff('numbersBack')) { const n = await within(numbersBack(page), 5000, 0); if (n) out.numbersBack = n; }
     if (restRule() && !ruleOff('ticksBack')) { const n = await within(ticksBack(page), 5000, 0); if (n) out.ticksBack = n; }
     if (restRule()) { if (prof !== 'mobile') await parkPointer(page); await sleep(700); const n = await within(backToRest(page), 5000, 0); if (n) out.atRest = n; }
+    // (Tabs whose panels stand side by side: see tab-slides.mjs. PRESERVE_OFF=tabSlides)
+    if (!ruleOff('tabSlides')) { const t = await within(recordTabSlides(page, prof), 40000, null); if (t?.strips) out.tabSlides = t; }
     if (ownShut) out.ownShut = ownShut;
     if (leftShut) out.dialogsShut = (out.dialogsShut || 0) + leftShut;
     if (lateRule()) { const n = await within(holdLateStyles(page), 5000, 0); if (n) out.lateStyles = n; }
@@ -625,6 +648,12 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
   if (ruleOff('pickersOpen')) await page.evaluate(() => { window.__pvNoPickers = 1; }).catch(() => {});
   if (ruleOff('pressSealedNot')) await page.evaluate(() => { window.__pvPressSealed = 1; }).catch(() => {});
+  // A control that puts the page into another language is left alone. What it does can't work in the copy, and pressing it
+  // changes the words of the whole page for good: a chalet's three flags ("English | French | German") drive a translation
+  // service; after our press the page's first words were saved in French and all the rest as empty boxes, its guest quotes
+  // and its footer among them (the 31-site test, 2026-12-31). Known by a language it names in an attribute, or by words
+  // that are nothing but a language's name (or its code, beside another). Any platform. PRESERVE_OFF=langNotPressed
+  if (!ruleOff('langNotPressed')) await page.evaluate(markLanguagePickers).catch(() => {});
   if (SHOP && !ruleOff('popovers')) await page.evaluate(() => { window.__pvPopPress = 1; }).catch(() => {});
   const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds, noAddr, thin, menuLinks, menusAll, rows, ownMenu, noFoldSet]) => {
     const L = window.__pvL; if (!L) return [];
@@ -667,6 +696,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       // with its own buttons filled the list on Guests on Earth's page, the header's menu button was never looked at, and
       // 29 of the 36 tries found nothing there; Shopify working set, 2026-12-29. PRESERVE_OFF=pressSealedNot)
       if (shop && !window.__pvPressSealed && e.getRootNode() !== document) return;
+      if (k === 'c' && window.__pvLangs?.has(e)) return;   // (see markLanguagePickers)
+      if (k === 'c' && window.__pvRowArrows?.has(e)) return;   // (see lazy-slides.mjs)
       if (seen[k].has(e) || list.length >= (shop ? maxCand * 8 : maxCand + (why === 'own-menu' ? 2 : 0)) || !e.isConnected || e === document.body || e === document.documentElement) return;
       // (A script-only link is pressed wherever it sits and however it is drawn: one stretched, see-through, over a
       // whole card of a row that slides is the card's press, not a control of the row.)

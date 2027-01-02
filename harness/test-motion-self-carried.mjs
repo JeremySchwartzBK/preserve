@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 process.env.PRESERVE_PLATFORM = 'any';
 const { launch } = await import('./lib.mjs');
-const { movesByItself, opensInView } = await import('./check.mjs');
+const { movesByItself, opensInView, textFlickers } = await import('./check.mjs');
 const { serve } = await import('./gate.mjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-self-carried-'));
@@ -24,6 +24,11 @@ try {
   process.env.PRESERVE_OFF = 'selfCarried';
   const off = await movesByItself(browser, at, 'desktop', ['in:0:1'], { ms: 4000, settle: 500 });
   assert.ok(!off.has('in:0:1'), 'with the switch off it is not found');
+  // Words a fitting script never stops resizing by under a pixel are no movement; words that grow, or drift, are
+  // (check.mjs textFlickers, 2027-01-01).
+  { const word = (id, js) => `<div id="${id}" style="height:90px"><span style="font-size:44px">Our Mission</span></div><script>(function(){var s=document.querySelector('#${id} span'),n=0;setInterval(function(){n++;${js}},20)})()</script>`;
+    fs.writeFileSync(path.join(root, 'desktop.html'), `<!doctype html><body style="margin:0">${word('fit', "s.style.fontSize=[44.6,44.9,45.3][n%3]+'px'")}${word('grow', "s.style.fontSize=(44+n%30)+'px'")}${word('drift', "s.style.fontSize=[44.6,44.9][n%2]+'px';s.style.marginLeft=(n%60)+'px'")}${word('still', '')}</body>`);
+    assert.deepEqual([...await textFlickers(browser, at, 'desktop', ['fit', 'grow', 'drift', 'still'], { ms: 1200, settle: 300 })], ['fit'], 'only the words that flicker in place'); }
   // The opening of a copy seen from inside the page (check.mjs opensInView; Kidznbaby's opening words, 2026-12-27): a part
   // that fades in counts, one that is there in one instant and one that never changes do not.
   process.env.PRESERVE_OFF = '';

@@ -20,6 +20,7 @@ import { srcsetParts } from './shown-picture.mjs';
 import { LOTTIE_SCRIPT } from './lottie.mjs';
 import { TPARTS_SCRIPT } from './timed-parts.mjs';
 import { MORE_SCRIPT } from './load-more.mjs';
+import { TAB_SLIDE_SCRIPT } from './tab-slides.mjs';
 
 export const VARIANTS = { 'frozen-opt': {} };
 
@@ -1073,7 +1074,12 @@ g.addEventListener('pointerup',function(e){if(sx===null)return;var dx=e.clientX-
 if(fon){fon=false;var a=ft[0],z=ft[ft.length-1];fv=a&&z[0]>a[0]&&e.timeStamp-z[0]<60?(z[1]-a[1])/(z[0]-a[0]):0;ft=[];fgo(fx);restart();return}
 if(cfg.swipe!==0&&Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){slide(dx<0?1:-1);restart()}},true);
 g.addEventListener('pointercancel',function(){sx=null;if(fon){fon=false;fgo(0)}},true);
-g.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
+// (A press on the picture itself turns one that does so live: cfg.press, capture.mjs pressTests. The click a mouse drag ends
+// with counts too where the live one knows no drag of its own. window.__pvNoGalPress switches it off.)
+var PR=window.__pvNoGalPress?0:cfg.press;
+g.addEventListener('click',function(e){if(moved&&!(PR&&cfg.swipe===0)){e.preventDefault();e.stopImmediatePropagation();moved=false;return}moved=false;
+if(!PR||away())return;var q=e.target.closest('a[href],button,[role="button"],input,select,textarea,label,summary,video,audio,iframe,[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick]');if(q&&g.contains(q))return;
+var r=g.getBoundingClientRect();slide(PR===2&&e.clientX<r.left+r.width/2?-1:1);restart()},true);
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y';
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(cur||trk)draw(cur,false)},60)});
@@ -1155,6 +1161,9 @@ show(-1)});
 // gradient over the still the first time the pointer moves in the section, drawn to match it (the same colours, a
 // radius of the setting's percent of the section's shorter side, a smooth fall-off, the position measured from the
 // bottom left as Squarespace does), then eases the glow to the pointer. Until then the still shows, as it looked.
+// It goes as the template's own does: 1.6% of the way left each frame at full speed (ours went 20%, twelve times as
+// fast), on mouse moves only (a swipe on a phone moved it in the copy alone), and back to where it rests two seconds
+// after the pointer leaves the section, which ours never did (2027-01-01). PRESERVE_OFF=glowPace
 const FOLLOW_SCRIPT = `<script id="preserve-follow">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 document.querySelectorAll('img[data-pv-follow]').forEach(function(im){
@@ -1165,13 +1174,14 @@ function mix(t){t=t*t*(3-2*t);return'rgba('+[0,1,2].map(function(k){return Math.
 var stops=[];for(var i=0;i<=8;i++)stops.push(mix(i/8)+' '+(i*12.5)+'%');stops=stops.join(',');
 var d=document.createElement('div');if(im.className)d.className=im.className;d.setAttribute('style',im.getAttribute('style')||'');d.setAttribute('aria-hidden','true');
 d.style.opacity='0';d.style.pointerEvents='none';im.parentNode.insertBefore(d,im.nextSibling);
-var host=im.closest('section')||im.parentNode,px=(c.x||0)/100,py=1-(c.y||0)/100,tx=px,ty=py,on=false,raf=0,k=reduce?1:Math.min(1,0.04+0.16*(c.s==null?100:c.s)/100);
+var host=im.closest('section')||im.parentNode,px=(c.x||0)/100,py=1-(c.y||0)/100,tx=px,ty=py,on=false,raf=0,at=0,bye=0,old=window.__pvGlowOld,k=reduce?1:old?Math.min(1,0.04+0.16*(c.s==null?100:c.s)/100):0.016*(c.s==null?100:c.s)/100;
 function paint(){var r=d.getBoundingClientRect(),R=Math.max(1,Math.min(r.width,r.height)*(c.r||30)/100);
 d.style.background='radial-gradient(circle '+R.toFixed(1)+'px at '+(px*r.width).toFixed(1)+'px '+(py*r.height).toFixed(1)+'px,'+stops+')'}
-function step(){raf=0;px+=(tx-px)*k;py+=(ty-py)*k;if(Math.abs(tx-px)<0.0005&&Math.abs(ty-py)<0.0005){px=tx;py=ty}paint();if(px!==tx||py!==ty)raf=requestAnimationFrame(step)}
-host.addEventListener('pointermove',function(e){var r=d.getBoundingClientRect();if(!r.width||!r.height)return;
+function step(t){raf=0;var q=old||reduce?k:1-Math.pow(1-k,Math.min(60,at?t-at:16)/16.667);at=t;px+=(tx-px)*q;py+=(ty-py)*q;if(Math.abs(tx-px)<0.0005&&Math.abs(ty-py)<0.0005){px=tx;py=ty}paint();if(px!==tx||py!==ty)raf=requestAnimationFrame(step);else at=0}
+host.addEventListener(old?'pointermove':'mousemove',function(e){clearTimeout(bye);var r=d.getBoundingClientRect();if(!r.width||!r.height)return;
 tx=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));ty=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
 if(!on){on=true;paint();d.style.opacity='1';im.style.visibility='hidden'}if(!raf)raf=requestAnimationFrame(step)});
+if(!old)host.addEventListener('mouseleave',function(){clearTimeout(bye);if(on)bye=setTimeout(function(){tx=(c.x||0)/100;ty=1-(c.y||0)/100;if(!raf)raf=requestAnimationFrame(step)},2000)});
 addEventListener('resize',function(){if(on)paint()})});
 })();</script>`;
 
@@ -1792,6 +1802,40 @@ if(it.p){if(!it.on)return;var room=it.b.offsetHeight-it.s.offsetHeight;x=room>0?
 it.e.style.setProperty('transform','translateX('+x.toFixed(1)+'px)','important')})}
 var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame(paint)},{passive:true});addEventListener('resize',size);addEventListener('load',size);size();
 })();</script>`;
+
+// A full-screen photo pinned behind its section (an older site-builder template's stacked index photos): while the
+// section is off the screen the site parks the photo a screen above, and where the section comes in it jumps under it
+// and goes with the page. Recorded every 211 px, the jump lay somewhere between two places, and the player slid the
+// photo across the whole screen from one to the other: for that stretch a photo of another section lay over the one in
+// view (a winery's home page on a phone, 2027-01-01). On a part the window holds, such a jump is now made at the far
+// end: the run that goes with the page is carried on through the gap, where it is off the screen as well. What lies
+// inside it jumps at the same place. And a part parked exactly one screen up is parked by its own height, so none of it
+// shows at the top of a taller phone. PRESERVE_OFF=pinnedJumps. -> places set.
+export function pinnedJumps($, vh) {
+  let n = 0;
+  const y = (p) => { const m = /^matrix\(1, 0, 0, 1, (-?[\d.]+), (-?[\d.]+)\)$/.exec(p[1]); return m ? [+m[1], +m[2]] : null; };
+  const read = (el) => { try { const P = JSON.parse($(el).attr('data-pv-scroll')); return Array.isArray(P) && P.length > 3 && P.every(y) ? P : null; } catch { return null; } };
+  const slope = (P, i) => (P[i] && P[i + 1] ? (y(P[i + 1])[1] - y(P[i])[1]) / ((P[i + 1][0] - P[i][0]) || 1) : null);
+  const same = (a, b) => a != null && b != null && Math.abs(a - b) < 0.03;
+  const settle = (P) => {
+    const out = [P[0]];
+    for (let i = 0; i < P.length - 1; i++) {
+      const k = slope(P, i), after = slope(P, i + 1), before = slope(P, i - 1), A = P[i], B = P[i + 1], at = (q, to, sl) => [+(to).toFixed(2), `matrix(1, 0, 0, 1, ${y(q)[0]}, ${+(y(q)[1] + sl * (to - q[0])).toFixed(2)})`, ...q.slice(2)];
+      const steep = (sl) => Math.abs(sl) > 0.05 && Math.abs(k) > 3 * Math.abs(sl) && Math.abs(y(B)[1] - y(A)[1]) > 300;
+      if (after != null && same(after, slope(P, i + 2)) && steep(after)) { out.push(at(B, A[0] + 0.01, after)); n++; }
+      else if (before != null && same(before, slope(P, i - 2)) && steep(before)) { out.push(at(A, B[0] - 0.01, before)); n++; }
+      out.push(B);
+    }
+    return out;
+  };
+  $('[data-pv-fixed][data-pv-scroll]').each((_, el) => {
+    const P = read(el); if (!P || !P.some((_, i) => Math.abs((slope(P, i) ?? 0) + 1) < 0.02 && Math.abs((slope(P, i + 1) ?? 0) + 1) < 0.02)) return;
+    const Q = settle(P); if (Q.length === P.length) return;
+    $(el).attr('data-pv-scroll', JSON.stringify(Q.map((p, i) => { const v = y(p); return v && v[0] === 0 && Math.abs(v[1] + vh) < 1 && ((Q[i + 1] && y(Q[i + 1])[1] === v[1]) || (Q[i - 1] && y(Q[i - 1])[1] === v[1])) ? [p[0], 'translate(0px, -100%)', ...p.slice(2)] : p; })));
+    $(el).find('[data-pv-scroll]').each((_, c) => { const C = read(c); if (C) $(c).attr('data-pv-scroll', JSON.stringify(settle(C))); });
+  });
+  return n;
+}
 
 // Effects tied to the scroll position (capture.mjs scrollLinked, data-pv-scroll: the element's transform, opacity and, where it has one, blur at
 // scroll positions measured from the top of its box, or of the box around a section that sticks). Ours sets the in-between look as the page scrolls: a 2D transform
@@ -3877,8 +3921,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // waiting (Strong Sites' "Get a quote in 1 day." card, built late by the owner's code, waits for the visitor's first
       // scroll; gap row 124). That code is gone, so the copy shows the heading as it rests once revealed.
       $('.animation-segment-parent-hidden').removeClass('animation-segment-parent-hidden');
-      $('[data-pv-ws]').each((_, el) => { try { const T = JSON.parse($(el).attr('data-pv-ws')); let cut = 0; for (const k of Object.keys(T)) if (k.startsWith('--')) { delete T[k]; cut++; } if (cut) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); } } catch { $(el).removeAttr('data-pv-ws'); } });
-      if ($('[data-pv-ws]').length) $('body').append(WIDTH_SIZES_SCRIPT);
+      // (Custom properties wait under a name of their own: the stylesheet step takes the ones an animation it keeps
+      // as written reads, and drops the rest. Rule keyframeVars.)
+      $('[data-pv-ws]').each((_, el) => { try { const T = JSON.parse($(el).attr('data-pv-ws')); let cut = 0; const V = {}; for (const k of Object.keys(T)) if (k.startsWith('--')) { V[k] = T[k]; delete T[k]; cut++; } if (cut && !ruleOff('keyframeVars')) $(el).attr('data-pv-wsv', JSON.stringify({ '~': T['~'], ...V })); if (cut) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); } } catch { $(el).removeAttr('data-pv-ws'); } });
+      if ($('[data-pv-ws],[data-pv-wsv]').length) $('body').append(WIDTH_SIZES_SCRIPT);
       if ($('[data-pv-selfh]').length) $('body').append(SELF_HEIGHT_SCRIPT);
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
@@ -3941,7 +3987,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       $('[data-pv-iv]').each((_, el) => { try { const d = $(el).parent().closest('[data-pv-gal],[data-pv-swiper]').length ? {} : JSON.parse($(el).attr('data-pv-iv')); for (const k in d.a || {}) $(el).attr(k, d.a[k]); for (const c of d.c || []) $(el).addClass(c); for (const c of d.x || []) $(el).removeClass(c); for (const k of d.ax || []) $(el).removeAttr(k); } catch {} $(el).removeAttr('data-pv-iv'); });
       if (otherPlatform() && !ruleOff('filmStates')) filmStates($);
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
-      if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
+      if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append((ruleOff('glowPace') ? '<script>window.__pvGlowOld=1</script>' : '') + FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
       if ($('#preserve-pf-data').length && $('[data-pv-pf]').length) $('body').append(POINTER_FIELD_SCRIPT);
       countedNumbers($);
@@ -3973,6 +4019,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
       if ($('[data-pv-sfx]').length) { $('[data-pv-sfx]').removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w data-pv-scroll-h data-pv-scroll-hu'); $('body').append(SETTINGS_FX_SCRIPT); }
       { const n = revealOverStep($); if (n) (report.revealOverStep ||= {})[outName] = n; }
+      if (!ruleOff('pinnedJumps')) pinnedJumps($, PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.height);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('.sqs-block .newsletter-form').length) $('body').append(NEWSLETTER_FIT_SCRIPT);
       if ($('[data-pv-htrack]').length) $('body').append(HTRACK_SCRIPT);
@@ -4023,6 +4070,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         fixSharedAdds($);
         $('body').append((ruleOff('hoverTheirs') ? '<script>window.__pvNoHovTheirs=1</script>' : '') + ACT_SCRIPT);
         if (otherPlatform() && !ruleOff('faintTapPass')) $('body').append(FAINT_TAP_SCRIPT);
+        if ($('[data-pv-slide]').length && !ruleOff('tabSlides')) $('body').append(TAB_SLIDE_SCRIPT);
       }
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);
