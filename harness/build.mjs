@@ -2405,10 +2405,12 @@ function fplay(i,v){var L=[];parts(D[i]).forEach(function(e){var l=e.matches&&e.
 clearTimeout(D[i].__pvFt);if(!v){L.forEach(function(m){if(m.__pvFp){m.__pvFp=0;try{m.pause()}catch(x){}}});return}
 if(calm||window.__pvStill)return;D[i].__pvFt=setTimeout(function(){if(!on[i])return;L.forEach(function(m){if(!fseen(m))return;m.__pvFp=1;try{m.currentTime=0}catch(x){}var p=m.play();if(p&&p.catch)p.catch(function(){})})},600)}
 // A state that pins the page (d.pin, interact.mjs): held where the visitor stands, and back there as it closes.
+// (The scroll place is read only for such a state: reading it settles the styles half way through a change, and a menu's
+// dimmer started its fade over on the way from one header link to the next.)
 var pinned=null;function pin0(){return getComputedStyle(document.body).position==='fixed'}
 function pin(v,was,y){var b=document.body,now=pin0();if(v&&now&&!was){pinned={y:y,t:b.style.getPropertyValue('top')};b.style.setProperty('top',-y+'px')}
 else if(!v&&was&&!now&&pinned){var p=pinned;pinned=null;if(b.style.getPropertyValue('top')===-p.y+'px')b.style.removeProperty('top');window.scrollTo({left:0,top:p.y,behavior:'instant'})}}
-function put(i,v,fade,first){var d=D[i],pw=d.pin&&pin0(),py=window.scrollY;
+function put(i,v,fade,first){var d=D[i],pw=d.pin&&pin0(),py=d.pin?window.scrollY:0;
 if(d.re)d.re.forEach(function(m){var e=at(m[0]),p=m[1]===-1?document.body:at(m[1]);if(!e||!p)return;
 if(v){if(e.parentNode!==p&&!e.contains(p)){e.__pvHome=[e.parentNode,e.nextSibling];var x=m[2]!=null?at(m[2]):null;p.insertBefore(e,x&&x.parentNode===p?x:null)}}
 else if(e.__pvHome){var h=e.__pvHome;e.__pvHome=null;if(h[0]&&h[0].isConnected)h[0].insertBefore(e,h[1]&&h[1].parentNode===h[0]?h[1]:null)}});
