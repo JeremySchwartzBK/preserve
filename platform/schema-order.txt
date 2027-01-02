@@ -36,3 +36,4 @@ schema-waitlist.sql
 schema-portfolio-audit.sql
 schema-add-pages.sql
 schema-pages-later.sql
+schema-handback-email.sql
