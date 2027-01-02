@@ -5,6 +5,7 @@
 // panel, faded out by animations the saved page does not hold: those must not show with the next menu in the copy.
 // Usage: node test-acts-shared-panel-hidden.mjs   (needs Playwright's Chromium)
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { launch } from './lib.mjs';
 import { LISTEN_INIT, recordInteractions } from './interact.mjs';
 import { ACT_SCRIPT } from './build.mjs';
@@ -25,6 +26,36 @@ function closeMenu(b){ b.setAttribute('aria-expanded', 'false'); hd.removeAttrib
   b.addEventListener('mouseenter', function(){ openMenu(b, x[1]); }); b.addEventListener('mouseleave', function(){ closeMenu(b); }); });
 `;
 const browser = await launch();
+// Two header menus sharing one panel, each putting its own list in place of the last, where one list is in the panel
+// before anything is pressed (Primitive Skate, Shopify, 2027-01-02): each menu shows its own list and only that one,
+// whether the panel is shut by display or by its height, and whether the page keeps its lists or draws them anew.
+// Rules for other platforms: run in a process of its own (the platform is read once, on import).
+if (process.env.PV_TEST_LISTS) {
+  try {
+    for (const [tall, cached] of [[0, 1], [1, 0]]) {
+      const shut = tall ? '#p{height:0;overflow:hidden;position:absolute;top:50px;left:0;width:700px;background:#dde}#p.open{height:auto}' : '#p{display:none;position:absolute;top:50px;left:0;width:700px;background:#dde}#p.open{display:block}';
+      const site = `<!doctype html><html><head><style>body{margin:0;height:3000px}li{display:inline-block;width:120px;height:50px}${shut}</style></head><body><header><ul style="margin:0;padding:0"><li class="has-sub-menu" id="shop"><a href="/all">Shop</a></li><li class="has-sub-menu" id="coll"><a href="/c">Collections</a></li></ul><div id="p"></div></header><p style="margin-top:300px">Page</p><script src="https://theme.test/m.js"></script></body></html>`;
+      const js = `var p=document.getElementById('p'),C={};function make(k){if(${cached}&&C[k])return C[k];var d=document.createElement('div');d.className='content';d.dataset.k=k;d.innerHTML=[1,2,3,4,5,6].map(function(i){return '<a href="/'+k+i+'">A link of '+k+' '+i+'</a><br>'}).join('');return C[k]=d}
+['shop','coll'].forEach(function(k){var m=document.getElementById(k);m.addEventListener('mouseenter',function(){p.replaceChildren(make(k));p.className='open'});m.addEventListener('mouseleave',function(){p.className=''})});p.replaceChildren(make('shop'));`;
+      const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+      await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: site }));
+      await ctx.route('https://theme.test/m.js', (r) => r.fulfill({ contentType: 'text/javascript', body: js }));
+      await ctx.addInitScript(LISTEN_INIT);
+      const page = await ctx.newPage(); await page.goto('https://site.test/'); await page.waitForTimeout(400);
+      await recordInteractions(page, 'desktop');
+      const html = await page.evaluate(() => { document.querySelectorAll('script[src]').forEach((s) => s.remove()); return document.documentElement.outerHTML; });
+      await ctx.close();
+      const copy = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+      await copy.setContent(html.replace('</body>', ACT_SCRIPT + '</body>'));
+      for (const [x, want] of [[60, 'shop'], [180, 'coll'], [60, 'shop']]) {
+        await copy.mouse.move(600, 600); await copy.waitForTimeout(300); await copy.mouse.move(x, 25, { steps: 4 }); await copy.waitForTimeout(400);
+        assert.deepEqual(await copy.evaluate(() => [...document.querySelectorAll('.content')].filter((e) => e.getBoundingClientRect().height > 1 && e.parentElement.getBoundingClientRect().height > 1).map((e) => e.dataset.k)), [want], `the ${want} menu shows its own list alone (shut by ${tall ? 'height' : 'display'})`);
+      }
+      await copy.close();
+    }
+  } finally { await browser.close(); }
+  process.exit(0);
+}
 try {
   const ctx = await browser.newContext({ viewport: { width: 900, height: 700 } });
   await ctx.addInitScript(LISTEN_INIT);
@@ -48,5 +79,7 @@ try {
     await copy.hover(sel); await copy.waitForTimeout(400);
     assert.deepEqual(await shown(), [want], `hovering ${sel} shows the ${want} panel`);
   }
+  const lists = spawnSync(process.execPath, [new URL(import.meta.url).pathname], { env: { ...process.env, PV_TEST_LISTS: '1', PRESERVE_PLATFORM: 'shopify' }, encoding: 'utf8' });
+  assert.equal(lists.status, 0, 'menus whose list was in the panel before: ' + lists.stderr.slice(-600));
   console.log('acts shared panel hidden: ok');
 } finally { await browser.close(); }

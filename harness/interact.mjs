@@ -1081,7 +1081,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     window.__pvMo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
   }, [SHOP && !ruleOff('hoverScrolls'), SHOP && !ruleOff('pressOwnPartsTrimmed'), SHOP && !ruleOff('textsBack')]);
   // What changed (and is still changed), as { el, attr: [old, new] } on live elements; held in window.__pvLast.
-  const stop = (noise) => page.evaluate(([noise, other, icons, shared]) => {
+  const stop = (noise) => page.evaluate(([noise, other, icons, shared, lists]) => {
     window.__pvShared = shared;
     window.__pvMo.takeRecords(); window.__pvMo.disconnect();
     const ch = [];
@@ -1123,7 +1123,11 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // open, like the traded icon above. The new list also counts where the panel around it was only moved (above).
     // Primitive Skate's "Collections" was left out as "replaces part of the page" (Shopify, 2026-12-27). Other
     // platforms. PRESERVE_OFF=sharedMenuPanel
-    if (shared) for (const x of removed) { const [n, t] = x; if (!swapped.includes(x) && !n.isConnected && t && t.isConnected && n.matches('[data-pv-at]') && fresh.some((f) => f.isConnected && f.parentElement === t && f.tagName === n.tagName)) swapped.push(x); }
+    // (Also where the list it replaces was in the panel before any press of ours, drawn by the page as it opened or left
+    // by an earlier look, in a header's panel that this press opened. PRESERVE_OFF=listsBesideEachOther)
+    const opensHolder = (t) => !!t.closest('header,nav,[role=navigation],[class*=header i]') && ch.some(([e]) => e !== document.body && e !== document.documentElement && e.contains(t));
+    const sameKind = (n, t) => lists && opensHolder(t) && fresh.some((f) => f.isConnected && f.parentElement === t && f.tagName === n.tagName && f.getAttribute('class') === n.getAttribute('class'));
+    if (shared) for (const x of removed) { const [n, t] = x; if (!swapped.includes(x) && !n.isConnected && t && t.isConnected && (n.matches('[data-pv-at]') || sameKind(n, t)) && fresh.some((f) => f.isConnected && f.parentElement === t && f.tagName === n.tagName)) swapped.push(x); }
     // Boxes the press left scrolled somewhere else inside themselves: [box, [left, top] before, [left, top] now].
     // A theme's product card slides its row of pictures along to the second one while it is pointed at, by scrolling
     // the row, and back when the pointer leaves; the copy's card stayed on its first picture (Vino Disco, Shopify
@@ -1135,7 +1139,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // kept with where they went; a part that was only shuffled inside the same parent is not one.
     // (A theme's drawer often has no box of its own, only the pieces in its sealed part: Element Matcha's.)
     const moved = removed.filter(([n, t]) => n.isConnected && window.__pvM.first.get(n) === 'r' && n.parentElement && n.parentElement !== t && t.isConnected && !fresh.some((f) => f.contains(n)) && (() => { const has = (e) => { const r = e.getBoundingClientRect(); return r.width * r.height > 0; }; return has(n) || (shared && !!n.shadowRoot && [...n.shadowRoot.querySelectorAll('*')].some(has)); })()).slice(0, 3).map(([n]) => [n, n.parentElement, n.nextElementSibling]);
-    window.__pvLast = { ch, added, fresh, removed, sc, swap: swapped.map(([n, t]) => [n.tagName, t]), moved };
+    // What stands in the header parts this press changed, while they are open (see the leftovers at the end).
+    const on = new Set();
+    if (lists) for (const [e] of ch) { if (e === document.body || e === document.documentElement || !e.closest('header,nav,[role=navigation],[class*=header i]')) continue; const all = e.querySelectorAll('*'); if (all.length > 4000) continue; for (const x of all) if (!on.has(x) && x.childElementCount && x.getBoundingClientRect().height > 1 && x.checkVisibility({ visibilityProperty: true, opacityProperty: true })) on.add(x); }
+    window.__pvLast = { on, ch, added, fresh, removed, sc, swap: swapped.map(([n, t]) => [n.tagName, t]), moved };
     // A lone icon (a drawing or picture with no words) taken out of a small icon holder that is still on the page is
     // the site redrawing an icon, not replacing part of the page: opening Oscar Health's phone menu redraws the arrow
     // icons on its three brand cards, and the menu was skipped as replacing part of the page, so the copy's menu
@@ -1168,7 +1175,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     });
     window.__pvUo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
     return { n: ch.length, added: fresh.length, removed: lost };
-  }, [noise, SHOP, otherPlatform() && !ruleOff('iconSlotRedrawn'), SHOP && !ruleOff('sharedMenuPanel')]);
+  }, [noise, SHOP, otherPlatform() && !ruleOff('iconSlotRedrawn'), SHOP && !ruleOff('sharedMenuPanel'), SHOP && !ruleOff('listsBesideEachOther')]);
   const markNoise = () => page.evaluate(() => { for (const [e] of window.__pvLast.ch) e.setAttribute('data-preserve-noise', ''); });
   // Back to how the page was: attributes as they were, added elements taken out (kept aside for a kept state).
   // Every change our presses made is remembered too, with how the page was before the first of them: a carousel's own
@@ -2260,6 +2267,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         const S = window.__pvActs ||= { n: 0, states: [], hold: [] };
         const id = (e) => { if (!e.hasAttribute('data-pv-at')) e.setAttribute('data-pv-at', String(S.n++)); return e.getAttribute('data-pv-at'); };
         const t = document.querySelector(`[data-preserve-ic~="${trig}"]`); if (!t) return null;
+        if (kind === 'h') t.__pvOn = window.__pvLast.on;
         const ch = window.__pvLast.ch.map(([e, d]) => [id(e), d]);
         for (const [e, d] of window.__pvLast.ch) if (e.tagName === 'DIALOG' && e.__pvModal && d.open && d.open[1] != null) e.setAttribute('data-pv-modal', JSON.stringify(e.__pvModal));
         for (const [e, d] of window.__pvLast.ch) if (d['preserve-pop'] && d['preserve-pop'][1] != null) e.setAttribute('data-pv-pop', JSON.stringify(e.__pvPop || {}));
@@ -2495,7 +2503,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (same) { same.t.push(s.t); continue; }
     data.push({ sig, k: s.k, t: [s.t, ...(s.also || [])], ch, add: s.added, u: s.u, what: s.what, seen: s.seen, ...(s.pin ? { pin: s.pin } : {}), ...(s.re && s.re.length ? { re: s.re } : {}) });
   }
-  const kept = await page.evaluate(([data, permanent, home, leftNew]) => {
+  const kept = await page.evaluate(([data, permanent, home, leftNew, lists]) => {
     const S = window.__pvActs; if (!S) return [];
     // A part a kept press moves that the site has since thrown away goes back where it stood. Tenn Travel's drawer is
     // shared: its menu button moves the menu in, its cart button the cart, and closing the cart after our presses wrote
@@ -2555,7 +2563,9 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     const mine = new Set(), holders = new Set(), kind = (e) => e.tagName + '|' + e.getAttribute('class');
     for (const d of data) for (const h of d.add) { const n = S.hold[h]; if (n) { mine.add(n); if (n.parentElement) holders.add(n.parentElement); } }
     for (const p of holders) {
-      if (p === document.body || p.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      // (A panel can also be shut by its height alone, its lists still drawn inside: Primitive Skate's.)
+      let shut = false; if (lists) for (let a = p; a && a !== document.body; a = a.parentElement) if (a.getBoundingClientRect().height <= 1 && getComputedStyle(a).overflowY !== 'visible') { shut = true; break; }
+      if (p === document.body || (!shut && p.checkVisibility({ visibilityProperty: true, opacityProperty: true }))) continue;
       const kinds = new Set([...p.children].filter((c) => mine.has(c)).map(kind));
       // (Also a part of a kind the page did not hold anywhere before our presses, that no kept state brought: Outpace's
       // menu shares the strip at its foot with its search, which draws "View all products" there once it has results.
@@ -2564,14 +2574,20 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       const stray = (c) => leftNew && window.__pvBase && window.__pvBaseSig && !window.__pvBase.has(c) && !c.hasAttribute('data-pv-at') && !c.querySelector('[data-pv-at]') && !window.__pvBaseSig.has(c.tagName + '.' + (c.getAttribute('class') || ''));
       for (const c of p.children) {
         if (mine.has(c) || c.hasAttribute('data-pv-hide') || !(kinds.has(kind(c)) || stray(c))) continue;
-        c.setAttribute('data-pv-hide', c.style.getPropertyValue('display')); c.setAttribute('data-pv-left', ''); c.style.setProperty('display', 'none', 'important');
+        // A list of this kind that stood open in a kept menu is that menu's own, in the page already when the menu was
+        // tried: it goes with that menu, and out of sight in the others. Primitive Skate's Collections menu came up
+        // with the Shop list above its own, and in a panel hidden when shut the Shop menu would come up empty
+        // (Shopify, 2027-01-02). Other platforms only. PRESERVE_OFF=listsBesideEachOther
+        const own = lists && kinds.has(kind(c)) ? res.filter((r) => { const on = r.k === 'h' && !r.add.some((a) => c.parentElement.querySelector(`:scope > [data-pv-at="${a}"]`)) && document.querySelector(`[data-pv-at="${r.t[0]}"]`)?.__pvOn; return on && (on.has(c) || [...on].some((x) => kind(x) === kind(c) && x.textContent === c.textContent)); }) : [];
+        if (own.length) { if (!c.hasAttribute('data-pv-at')) c.setAttribute('data-pv-at', String(S.n++)); const a = c.getAttribute('data-pv-at'); for (const r of own) { delete r.ch[a]; r.add.push(a); } for (const r of res) if (!own.includes(r) && r.ch[a] && Object.keys(r.ch[a]).length === 1 && r.ch[a].s) delete r.ch[a]; }
+        c.setAttribute('data-pv-hide', c.style.getPropertyValue('display')); if (!own.length) c.setAttribute('data-pv-left', ''); c.style.setProperty('display', 'none', 'important');
       }
     }
     let el = document.getElementById('preserve-acts-data');
     if (!el) { el = document.createElement('script'); el.type = 'application/x-preserve-acts'; el.id = 'preserve-acts-data'; document.body.appendChild(el); }
     el.textContent = JSON.stringify(res);
     return res.map((r) => ({ k: r.k, triggers: r.t.length, changes: Object.keys(r.ch).length, added: r.add.length, u: r.u }));
-  }, [data, permanent, SHOP && !ruleOff('movedBackHome'), otherPlatform() && !ruleOff('leftNewPart')]);
+  }, [data, permanent, SHOP && !ruleOff('movedBackHome'), otherPlatform() && !ruleOff('leftNewPart'), SHOP && !ruleOff('listsBesideEachOther')]);
   out.kept = kept.length;
   out.states = kept.map((k, i) => ({ ...k, what: data[i].what, seen: data[i].seen }));
   { const n = await page.evaluate(() => (window.__pvTimerClicksOff ? window.__pvTimerClicksOff() : 0)).catch(() => 0); if (n) out.timerClicks = n; }
