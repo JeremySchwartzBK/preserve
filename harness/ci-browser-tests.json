@@ -650,7 +650,7 @@
   {"name": "A headline that rolls every few seconds on the first screen is found as a scene", "file": "test-scenes-first-long.mjs", "secs": 60},
   {"name": "Going from one hover menu to the next closes the first", "file": "test-acts-hover-swap.mjs", "secs": 8},
   {"name": "Hover and press tests leave out parts that change by themselves (flora.ai header menus)", "file": "test-acts-app-page.mjs", "secs": 25},
-  {"name": "Hover menus sharing one panel that the page hides after closing each open in the copy", "file": "test-acts-shared-panel-hidden.mjs", "secs": 62},
+  {"name": "Hover menus sharing one panel that the page hides after closing each open in the copy", "file": "test-acts-shared-panel-hidden.mjs", "secs": 78},
   {"name": "Menus sharing one panel each open it to their own height", "file": "test-own-css-act-var.mjs", "secs": 215},
   {"name": "A canvas that keeps drawing by itself is kept as a short film of one round", "file": "test-canvas-film.mjs", "secs": 40},
   {"name": "A still the site swaps for a live drawing in view is filmed from the live one", "file": "test-canvas-film-swapped.mjs", "secs": 40},

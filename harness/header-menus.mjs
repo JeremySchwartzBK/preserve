@@ -36,7 +36,7 @@ export const bareBehind = (live, copy) => {
 
 // { words of the item: points of the window that a part of the header newly covers while it is hovered }, and in
 // "places" which of the points those are.
-export async function probeHeaderMenus(page, places = {}, lists = {}, behind = {}) {
+export async function probeHeaderMenus(page, places = {}, lists = {}, behind = {}, spots = {}) {
   await page.evaluate(() => scrollTo(0, 0)); await page.mouse.move(700, 885); await sleep(900);
   const items = await page.evaluate(([max, most, saidFirst]) => {
     const out = [], said = new Set();
@@ -71,10 +71,11 @@ export async function probeHeaderMenus(page, places = {}, lists = {}, behind = {
     return out;
   }, it);
   // The links in sight (see mixedHeaderMenus): their words, those on top of whatever else stands there.
-  const links = () => page.evaluate(() => [...new Set([...document.querySelectorAll('a[href]')].slice(0, 3000).filter((e) => {
+  const links = (at) => page.evaluate((at) => { const was = new Map(); for (const [w, x, y] of [...document.querySelectorAll('a[href]')].slice(0, 3000).filter((e) => {
     const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 6 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth || e.closest('main,#MainContent,footer') || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     const h = document.elementFromPoint(r.left + Math.min(r.width / 2, 30), r.top + r.height / 2); return !!h && (e.contains(h) || h.contains(e));
-  }).map((e) => (e.innerText || '').trim().replace(/\s+/g, ' ').toLowerCase().slice(0, 40)).filter(Boolean))].slice(0, 200)).catch(() => []);
+  }).map((e) => { const r = e.getBoundingClientRect(); return [(e.innerText || '').trim().replace(/\s+/g, ' ').toLowerCase().slice(0, 40), Math.round(r.left), Math.round(r.top)]; })) if (w) was.set(w, was.has(w) ? null : [x, y]);
+    const all = [...was].slice(0, 200); return at ? all : all.map(([w]) => w); }, !!at).catch(() => []);
   const bare = ruleOff('menuBackdrop') ? null : await page.evaluate(layersNow).catch(() => null);
   const seen0 = ruleOff('menuOwnList') ? null : new Set(await links());
   let rest = await grid(); const out = {};
@@ -84,7 +85,7 @@ export async function probeHeaderMenus(page, places = {}, lists = {}, behind = {
     await page.mouse.move(x, y, { steps: 5 }); await sleep(800);
     places[t] = (await grid(it)).flatMap((v, k) => (v[0] !== rest[k][0] && v[1] && !rest[k][1] ? [k] : []));
     if (bare && places[t].length) behind[t] = { rest: bare, open: await page.evaluate(layersNow).catch(() => null) };
-    if (seen0 && places[t].length) lists[t] = (await links()).filter((w) => !seen0.has(w));
+    if (seen0 && places[t].length) { const all = (await links(true)).filter(([w]) => !seen0.has(w)); lists[t] = all.map(([w]) => w); spots[t] = Object.fromEntries(all.filter(([, q]) => q)); }
     // What still stands there once the pointer has left is no menu of this item's: a window that came by itself while it
     // was pointed at (Fiesta Factory's rewards sign-up counted as the menu of three items; 2026-12-30). A menu may take
     // a moment to go. PRESERVE_OFF=menusLeave
@@ -122,4 +123,19 @@ export function strayHeaderMenus(live, copy) {
 // the check passed it, as both menus opened in the right place (Shopify, 2027-01-02). PRESERVE_OFF=menuOwnList
 export function mixedHeaderMenus(live, copy) {
   return Object.entries(live || {}).filter(([t, own]) => own.length && (copy?.[t] || []).filter((w) => !own.includes(w) && Object.entries(live).some(([u, l]) => u !== t && l.includes(w))).length >= 3).map(([t]) => t);
+}
+
+// The items whose menu opens with the same links standing elsewhere in it: at least four, and four in ten of the links
+// both sides show, more than 60 pixels from where the live page has them (the whole menu a little higher or lower, for
+// a bar above the header that is left out of the copy, doesn't count; nor does a name that stands there twice).
+// Primitive Skate's Shop menu showed its six spaced columns pushed together in the corner, and Collections one long
+// list for three columns: right links, right place on the page, nothing found (Shopify, 2027-01-02).
+// PRESERVE_OFF=menuLaidOut
+export function shiftedHeaderMenus(live, copy) {
+  return Object.entries(live || {}).filter(([t, a]) => {
+    const c = copy?.[t], both = Object.keys(a).filter((w) => c?.[w]); if (both.length < 4) return false;
+    const dy = both.map((w) => c[w][1] - a[w][1]).sort((x, y) => x - y)[both.length >> 1], up = Math.abs(dy) <= 80 ? dy : 0;
+    const off = both.filter((w) => Math.abs(c[w][0] - a[w][0]) > 60 || Math.abs(c[w][1] - a[w][1] - up) > 60).length;
+    return off >= 4 && off >= both.length * 0.4;
+  }).map(([t]) => t);
 }

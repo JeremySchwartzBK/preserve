@@ -122,6 +122,16 @@ try {
   assert.ok(own.shop?.length === 4 && own.collections?.length === 4, JSON.stringify(own));
   assert.deepEqual([mixedHeaderMenus(own, mix), mixedHeaderMenus(own, own), mixedHeaderMenus(mix, own), mixedHeaderMenus(undefined, mix)], [['collections'], [], [], []], JSON.stringify(mix));
   assert.ok(/collections/.test(compareBehavior({ ...live, menuLists: own }, { ...good, menuLists: mix }, 'desktop')['dropdown-broken'][0]?.detail));
+  // The same links standing elsewhere in the menu (Primitive Skate's columns, pushed together): a finding of its own. Not
+  // the whole menu 40 px higher, as where an announcement bar is left out of the copy.
+  const { shiftedHeaderMenus } = await import('./header-menus.mjs');
+  const spread = async (gap, top) => { const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.setContent(`<style>body{margin:0;height:3000px}header{padding:${top}px 40px 0;height:70px}.sub{display:none;position:absolute;left:0;top:${top + 50}px;width:1200px;height:300px;background:#cde}header>div:hover .sub{display:block}.c{float:left;width:100px;margin-right:${gap}px}</style><header><div><a href="/s">Shop</a><div class="sub">${[1, 2, 3, 4, 5, 6].map((i) => `<div class="c"><a href="/${i}">Link ${i}</a></div>`).join('')}</div></div></header><main><a href="/m">Page</a></main>`);
+    const spots = {}; await probeHeaderMenus(p, {}, {}, {}, spots); await p.close(); return spots; };
+  const [wide, tight, higher] = await Promise.all([spread(80, 50), spread(0, 50), spread(80, 10)]);
+  assert.equal(Object.keys(wide.shop || {}).length, 6, JSON.stringify(wide));
+  assert.deepEqual([shiftedHeaderMenus(wide, tight), shiftedHeaderMenus(wide, higher), shiftedHeaderMenus(wide, wide), shiftedHeaderMenus(wide, undefined)], [['shop'], [], [], []], JSON.stringify([tight, higher]));
+  assert.ok(/stand in other places/.test(compareBehavior({ ...live, menuSpots: wide }, { ...good, menuSpots: tight }, 'desktop')['menu-misplaced'].at(-1)?.detail));
   console.log('top bar held: ok');
 } finally { await browser.close(); srv.close(); }
 process.exit(0);

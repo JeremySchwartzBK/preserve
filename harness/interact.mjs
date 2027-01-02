@@ -496,7 +496,7 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
   // An owner's script can work out from every move of the pointer which card it is over, with no listener on the card
   // and none for the pointer arriving: cards whose text shows under the pointer stayed blank in the copy (60-site
   // test, 2026-12-29). PRESERVE_OFF=sweepOnMoves
-  const ok = await page.evaluate(([moves, nearest]) => {
+  const ok = await page.evaluate(([moves, nearest, halfDrawn]) => {
     const L = window.__pvL; if (!L) return false;
     const all = document.body.getElementsByTagName('*').length; let h = L.deleg.h + (moves ? L.deleg.m || 0 : 0);
     for (const [e, r] of L.reg) if (r.h && e !== document.body && e !== document.documentElement && e.getElementsByTagName('*').length > all * 0.5) h++;
@@ -504,13 +504,15 @@ async function hoverSweep(page, SKIP, { maxMs = 30000, maxMarks = 14, maxScreens
     const S = window.__pvHS = { log: [], cur: -1, at: [], marks: 0, was: new Map() };
     // (A write that leaves the attribute as it was changed nothing: a site that takes its "open" name off whatever the
     // pointer leaves, open or not, had every row it left counted as one that answers. PRESERVE_OFF=sweepNearest)
-    S.mo = new MutationObserver((rs) => { for (const r of rs) { if (nearest && r.oldValue === r.target.getAttribute(r.attributeName)) continue; S.log.push([S.cur, r.target]); const o = S.was.get(r.target) || {}; if (!(r.attributeName in o)) { o[r.attributeName] = r.oldValue; S.was.set(r.target, o); } } });
-    S.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style', 'class'], attributeOldValue: true });
+    S.came = new WeakSet();
+    const came = (t) => { for (let a = t; a && a !== document.body; a = a.parentElement) if (S.came.has(a)) return true; return false; };
+    S.mo = new MutationObserver((rs) => { const gone = new Set(); for (const r of rs) { if (r.type === 'childList') { for (const n of r.removedNodes) gone.add(n); for (const n of r.addedNodes) if (n.nodeType === 1 && !gone.has(n)) S.came.add(n); continue; } if (nearest && r.oldValue === r.target.getAttribute(r.attributeName)) continue; S.log.push([S.cur, r.target]); if (halfDrawn && came(r.target)) continue; const o = S.was.get(r.target) || {}; if (!(r.attributeName in o)) { o[r.attributeName] = r.oldValue; S.was.set(r.target, o); } } });
+    S.mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style', 'class'], attributeOldValue: true, childList: halfDrawn });
     // What already answers the pointer by a listener of its own, or says it opens something, is tried anyway: the
     // sweep stays off it (a menu opened in passing and left open would be the page the presses are then measured on).
     S.known = [...L.reg].filter(([e, r]) => r.h && e !== document.body && e !== document.documentElement && e.getElementsByTagName('*').length <= all * 0.5).map(([e]) => e);
     return true;
-  }, [!ruleOff('sweepOnMoves'), !ruleOff('sweepNearest')]).catch(() => false);
+  }, [!ruleOff('sweepOnMoves'), !ruleOff('sweepNearest'), otherPlatform() && !ruleOff('halfDrawn')]).catch(() => false);
   if (!ok) return 0;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const y0 = await page.evaluate(() => scrollY).catch(() => 0);
@@ -615,12 +617,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // clear again as the pointer left, so "solid" was put back just before the save and the copy's header was a cream
   // band over the hero, at every width (Shopify working set, 2026-12-23). Other platforms. PRESERVE_OFF=pressesFromRest)
   if (SHOP && prof !== 'mobile' && !ruleOff('pressesFromRest')) { await parkPointer(page); await sleep(400); }
-  await page.evaluate(() => {
+  await page.evaluate((halfDrawn) => {
     if (window.__pvOrig) return;
-    const M = window.__pvOrig = new Map();
-    new MutationObserver((rs) => { for (const r of rs) { const o = M.get(r.target) || {}; if (!(r.attributeName in o)) { o[r.attributeName] = r.oldValue; M.set(r.target, o); } } })
-      .observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true });
-  }).catch(() => 0);
+    const M = window.__pvOrig = new Map(), into = new WeakSet();
+    const came = (t) => { for (let a = t; a && a !== document.body; a = a.parentElement) if (into.has(a)) return true; return false; };
+    new MutationObserver((rs) => { const gone = new Set(); for (const r of rs) { if (r.type === 'childList') { for (const n of r.removedNodes) gone.add(n); for (const n of r.addedNodes) if (n.nodeType === 1 && !gone.has(n)) into.add(n); continue; } if (halfDrawn && came(r.target)) continue; const o = M.get(r.target) || {}; if (!(r.attributeName in o)) { o[r.attributeName] = r.oldValue; M.set(r.target, o); } } })
+      .observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: halfDrawn });
+  }, SHOP && !ruleOff('halfDrawn')).catch(() => 0);
   let last = null; const skip = (why) => { out.skipped[why] = (out.skipped[why] || 0) + 1; last = why; };
   let dismiss = null;
   // Parts that put elements in and take them out by themselves (a hero that types prompts and swaps pictures on its
@@ -1051,7 +1054,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   const alive = () => page.evaluate(() => window.__pvRec === 1).catch(() => false);
 
   // Attribute changes and added elements under the whole page, from start() to stop().
-  const start = () => page.evaluate(([scr, trimmed, texts]) => {
+  const start = () => page.evaluate(([scr, trimmed, texts, halfDrawn]) => {
     // A line of text written anew whole ("<small>From</small> $12.99" on a press of a colour): what it held before, so
     // that it can be put back whole. Elements alone went back, after the new text: 40 of Glacier's 48 prices read
     // "$12.99 From" in the copy, and a press added a second "From" (Shopify, 2026-12-28). Other platforms only.
@@ -1062,7 +1065,14 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       if ([...m.removedNodes].some((n) => n.nodeType === 3 && n.data.trim())) X.set(m.target, [...m.removedNodes]);
     };
     const bare = (n) => n.outerHTML.replace(/ data-(?:pv|preserve)-[\w-]+="[^"]*"/g, '');
-    window.__pvM = { at: new Map(), added: [], removed: [], first: new Map() };
+    window.__pvM = { at: new Map(), added: [], removed: [], first: new Map(), came: new WeakSet(), late: new Map() };
+    // A part the press brings in is often still being drawn: the theme puts a menu in the page half measured, then lays
+    // it out. What its pieces were a moment after they came in is no "before" to go back to: put back, it stayed on the
+    // theme's own menu, which it keeps and shows again, and every later opening was laid out at no width. Primitive
+    // Skate's Collections, three columns on live, came out as one list three times as tall, and Shop's columns stood
+    // against each other (Shopify, 2027-01-02). "late" holds what was first seen changing after its part came in.
+    // Other platforms. PRESERVE_OFF=halfDrawn
+    const came = (t) => { for (let a = t; a && a !== document.body; a = a.parentElement) if (window.__pvM.came.has(a)) return true; return false; };
     // Where every box that can be scrolled inside itself stands (found once, read at each start): pointing at a part
     // can move such a box along, which no attribute records (see "sc" in stop). Not on Squarespace until a site check.
     if (scr) {
@@ -1093,11 +1103,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       return [tw.size ? added.filter((x) => !tw.has(x)) : added, rem];
     };
     window.__pvMo = new MutationObserver((ms) => {
+      const gone = new Set(); // (taken out and put straight back, as a drawer brought to the front is: it did have a before)
       for (const m of ms) {
+        for (const n of m.removedNodes) gone.add(n);
         if (m.type === 'attributes') {
           const a = m.attributeName;
           if (/^data-(preserve|pv)-/.test(a)) continue;
-          const o = window.__pvM.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; window.__pvM.at.set(m.target, o);
+          const o = window.__pvM.at.get(m.target) || {}; if (!(a in o)) { o[a] = m.oldValue; if (halfDrawn && came(m.target)) { const l = window.__pvM.late; if (!l.has(m.target)) l.set(m.target, new Set()); l.get(m.target).add(a); } } window.__pvM.at.set(m.target, o);
         } else if (m.target.closest && m.target.closest('[data-preserve-busy]')) { continue; } else {
           // Elements the page takes out are remembered with where they sat, so a press that swaps part of the page for
           // something else (a colour swatch that rebuilds a product card's pictures) can be undone in full: Spence's
@@ -1105,14 +1117,14 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
           // (first Shopify round, 2026-12-09). "first" tells an element that was there before from one that came and went.
           const M = window.__pvM; window.__pvTxNote(m);
           for (const n of m.removedNodes) if (n.nodeType === 1 && (!/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName) || (window.__pvFilm && window.__pvFilm(n)))) { if (!M.first.has(n)) M.first.set(n, 'r'); if (M.first.get(n) === 'r') M.removed.push([n, m.target, m.nextSibling, m]); }
-          for (const n of m.addedNodes) if (n.nodeType === 1 && (!/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName) || (window.__pvFilm && window.__pvFilm(n)))) { if (!M.first.has(n)) M.first.set(n, 'a'); M.added.push(n); }
+          for (const n of m.addedNodes) if (n.nodeType === 1 && (!/^(SCRIPT|STYLE|LINK|IFRAME|NOSCRIPT)$/.test(n.tagName) || (window.__pvFilm && window.__pvFilm(n)))) { if (!gone.has(n)) M.came.add(n); if (!M.first.has(n)) M.first.set(n, 'a'); M.added.push(n); }
         }
       }
     });
     window.__pvMo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
-  }, [SHOP && !ruleOff('hoverScrolls'), SHOP && !ruleOff('pressOwnPartsTrimmed'), SHOP && !ruleOff('textsBack')]);
+  }, [SHOP && !ruleOff('hoverScrolls'), SHOP && !ruleOff('pressOwnPartsTrimmed'), SHOP && !ruleOff('textsBack'), SHOP && !ruleOff('halfDrawn')]);
   // What changed (and is still changed), as { el, attr: [old, new] } on live elements; held in window.__pvLast.
-  const stop = (noise) => page.evaluate(([noise, other, icons, shared, lists]) => {
+  const stop = (noise) => page.evaluate(([noise, other, icons, shared, lists, halfDrawn]) => {
     window.__pvShared = shared;
     window.__pvMo.takeRecords(); window.__pvMo.disconnect();
     const ch = [];
@@ -1192,10 +1204,15 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
     if (!noise) return { n: ch.length, added: fresh.length, removed: lost };
-    const U = window.__pvU = { at: new Map(), added: [], removed: [], first: new Map() };
+    const U = window.__pvU = { at: new Map(), added: [], removed: [], first: new Map(), came: new WeakSet() };
+    const cameU = (t) => { for (let a = t; a && a !== document.body; a = a.parentElement) if (U.came.has(a)) return true; return false; };
     window.__pvUo = new MutationObserver((ms) => {
+      const gone = new Set();
       for (const m of ms) {
-        if (m.type === 'attributes') { const a = m.attributeName; if (/^data-(preserve|pv)-/.test(a)) continue; const o = U.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; U.at.set(m.target, o); }
+        for (const n of m.removedNodes) gone.add(n);
+        // (What was drawn anew since has no look from before: see "late" above.)
+        if (halfDrawn) for (const n of m.addedNodes) if (n.nodeType === 1 && !gone.has(n)) U.came.add(n);
+        if (m.type === 'attributes') { const a = m.attributeName; if (/^data-(preserve|pv)-/.test(a) || (halfDrawn && cameU(m.target))) continue; const o = U.at.get(m.target) || {}; if (!(a in o)) o[a] = m.oldValue; U.at.set(m.target, o); }
         else if (m.target.closest && m.target.closest('[data-preserve-busy]')) continue;
         else {
           window.__pvTxNote(m);
@@ -1206,17 +1223,18 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     });
     window.__pvUo.observe(document.documentElement, { subtree: true, attributes: true, attributeOldValue: true, childList: true });
     return { n: ch.length, added: fresh.length, removed: lost };
-  }, [noise, SHOP, otherPlatform() && !ruleOff('iconSlotRedrawn'), SHOP && !ruleOff('sharedMenuPanel'), SHOP && !ruleOff('listsBesideEachOther')]);
+  }, [noise, SHOP, otherPlatform() && !ruleOff('iconSlotRedrawn'), SHOP && !ruleOff('sharedMenuPanel'), SHOP && !ruleOff('listsBesideEachOther'), SHOP && !ruleOff('halfDrawn')]);
   const markNoise = () => page.evaluate(() => { for (const [e] of window.__pvLast.ch) e.setAttribute('data-preserve-noise', ''); });
   // Back to how the page was: attributes as they were, added elements taken out (kept aside for a kept state).
   // Every change our presses made is remembered too, with how the page was before the first of them: a carousel's own
   // code can still think it is on the slide our tap took it to after revert, and put itself back there later on its
   // own (Breathpod's credentials carousel moved to its second card again on the next resize, and the copy was saved
   // there, past the point a swipe reaches; Nov 28 re-run). PUT_BACK_TAPS undoes those just before the page is saved.
-  const revert = (selfClosed = false) => page.evaluate(([selfClosed, sameSlot, once]) => {
+  const revert = (selfClosed = false) => page.evaluate(([selfClosed, sameSlot, once, halfDrawn]) => {
     const B = window.__pvTapBase ||= new Map();
     const O = window.__pvOrig;
-    const note = (e, a, base, made) => { const o = B.get(e) || {}; const w = O && O.get(e); if (w && a in w) base = w[a]; if (!(a in o)) o[a] = { base, made: [] }; if (made !== base && !o[a].made.includes(made)) o[a].made.push(made); B.set(e, o); };
+    const late = window.__pvM?.late, isLate = (e, a) => !!late && !!late.get(e)?.has(a);
+    const note = (e, a, base, made) => { if (isLate(e, a)) return; const o = B.get(e) || {}; const w = O && O.get(e); if (w && a in w) base = w[a]; if (!(a in o)) o[a] = { base, made: [] }; if (made !== base && !o[a].made.includes(made)) o[a].made.push(made); B.set(e, o); };
     // A part an app framework drew keeps the framework's own notes on it (React, Vue, Svelte, Angular and the like
     // all hang them on the element as properties whose names start with two underscores or two dollar signs; plain
     // page code and jQuery leave none). The framework still counts on such a part being where it put it: taken out
@@ -1250,6 +1268,12 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         try { p.insertBefore(n, next && next.parentNode === p ? next : null); if (empty) (window.__pvPutBack ||= []).push(n); } catch {}
       }
     };
+    // A part the press brought in that the page has laid out anew inside since (pieces taken out and others put in) is
+    // the page's own work and goes aside whole: taking the new pieces out again broke the layout. PRESERVE_OFF=halfDrawn
+    if (U && halfDrawn) for (const f of window.__pvLast?.fresh || []) {
+      const inF = (t) => t !== f.parentElement && f.contains(t);
+      if (U.added.some((n) => n !== f && inF(n)) && U.removed.some(([, t]) => inF(t))) { U.added = U.added.filter((n) => n === f || !inF(n)); U.removed = U.removed.filter(([, t]) => !inF(t)); }
+    }
     if (U && window.__pvUntwin) [U.added, U.removed] = window.__pvUntwin(U.added, U.removed);
     if (U) for (const [e, o] of U.at) for (const a in o) note(e, a, o[a], e.getAttribute(a));
     if (window.__pvLast) for (const [e, d] of window.__pvLast.ch.concat(window.__pvLast.rest || [])) for (const a in d) note(e, a, d[a][0], d[a][1]);
@@ -1259,13 +1283,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       // A theme's window that opens whenever it is given "open" opened again at that and lay over the ten buttons still
       // to be tried: Mackage, Shopify, 2026-12-27. Other platforms. PRESERVE_OFF=undoOnce)
       const last = new Map(once && window.__pvLast ? window.__pvLast.ch.concat(window.__pvLast.rest || []) : []);
-      for (const [e, o] of U.at) { if (owned(e)) continue; for (const a in o) { if (last.has(e) && a in last.get(e)) continue; if (once && e.getAttribute(a) === o[a]) continue; if (o[a] === null) e.removeAttribute(a); else e.setAttribute(a, o[a]); } }
+      for (const [e, o] of U.at) { if (owned(e)) continue; for (const a in o) { if (last.has(e) && a in last.get(e) && !isLate(e, a)) continue; if (once && e.getAttribute(a) === o[a]) continue; if (o[a] === null) e.removeAttribute(a); else e.setAttribute(a, o[a]); } }
       for (const n of U.added) if (n.isConnected) { if (owned(n)) n.__pvKept = 1; else n.remove(); }
       back(U.removed);
     }
     const L = window.__pvLast; if (!L) return;
     // An attribute the framework wrote on its own part is the framework's to write back, for the same reason.
-    for (const [e, d] of L.ch.concat(L.rest || [])) { if (owned(e)) continue; for (const a in d) { const v = d[a][0]; if (once && e.getAttribute(a) === v) continue; if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); } }
+    for (const [e, d] of L.ch.concat(L.rest || [])) { if (owned(e)) continue; for (const a in d) { if (isLate(e, a)) continue; const v = d[a][0]; if (once && e.getAttribute(a) === v) continue; if (v === null) e.removeAttribute(a); else e.setAttribute(a, v); } }
     // What a hover added and the page itself hid again once the pointer left is the page's to take out: a menu drawn
     // by an app framework that keeps its panel in the page, or takes it out later itself. Taken out under it, the app
     // lost track of its own page and the next menus did nothing (ramp.com's header, 2026-12-12). Left in, marked, so
@@ -1278,7 +1302,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       if ([...p.children].every((c) => kids.some((k) => same(c, k)))) p.replaceChildren(...kids);
     }
     window.__pvTx = null;
-  }, [selfClosed, otherPlatform() && !ruleOff('redrawnSameSlot'), otherPlatform() && !ruleOff('undoOnce')]);
+  }, [selfClosed, otherPlatform() && !ruleOff('redrawnSameSlot'), otherPlatform() && !ruleOff('undoOnce'), otherPlatform() && !ruleOff('halfDrawn')]);
   const settle = () => within(page.evaluate(async () => {
     const t = performance.now();
     while (performance.now() - t < 1500) { const run = document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming?.().iterations !== Infinity); if (!run.length) break; await new Promise((r) => setTimeout(r, 100)); }
