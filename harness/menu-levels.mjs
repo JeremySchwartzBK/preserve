@@ -595,7 +595,9 @@ export async function pressMenuShut(page, openMenu) {
   for (const s of signs) {
     await page.touchscreen.tap(...s.at); await sleep(1100);
     if (page.url().split('#')[0] !== from) return { state: 'left the page' };
-    const left = await now().catch(() => open); if (open.filter((k) => left.includes(k)).length <= open.length * 0.2) return { state: 'pressed', shut: true, at: s.at, open: open.length, seen };
+    // (Up to a third may be left: a slideshow beside the menu turned while it was open, and two of its links were counted as
+    // the menu's, so Little Big Bikes' menu read as open when it had shut; 2027-01-02. PRESERVE_OFF=menuShutThird)
+    const left = await now().catch(() => open); if (open.filter((k) => left.includes(k)).length <= open.length * (ruleOff('menuShutThird') ? 0.2 : 0.34)) return { state: 'pressed', shut: true, at: s.at, open: open.length, seen };
   }
   return { state: signs.length ? 'pressed' : 'no sign', shut: false, open: open.length, seen };
 }
