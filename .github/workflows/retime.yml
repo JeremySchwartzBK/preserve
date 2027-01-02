@@ -12,7 +12,7 @@ jobs:
   retime:
     # Pinned: Playwright 1.56.1 has no browser build for Ubuntu 26.04, which ubuntu-latest moved to (run failed 2026-11-16).
     # Move this forward together with Playwright in harness/package.json.
-    runs-on: ubuntu-24.04
+    runs-on: ubicloud-standard-2
     defaults:
       run:
         working-directory: harness

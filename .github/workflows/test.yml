@@ -21,7 +21,7 @@ concurrency:
 # others a minute or two). Without one a hung job holds a runner for six hours, as one did on main that same day.
 jobs:
   website:
-    runs-on: ubuntu-latest
+    runs-on: ubicloud-standard-2
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +34,7 @@ jobs:
         working-directory: site
         run: npm ci && npm run build
   platform:
-    runs-on: ubuntu-latest
+    runs-on: ubicloud-standard-2
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -204,7 +204,7 @@ jobs:
   # cancelled runs were about 16,700 minutes in the week to 2026-12-26. Mark the pull request ready to run them.
   browser-part:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-24.04
+    runs-on: ubicloud-standard-2
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -227,7 +227,7 @@ jobs:
   # The Worker that serves Preserves to visitors, on a local stand-in for Cloudflare and with a real browser. These
   # tests existed but nothing ran them until 2026-12-04; test-local.mjs serves platform/worker/fixtures/copy.
   viewer:
-    runs-on: ubuntu-24.04
+    runs-on: ubicloud-standard-2
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -248,7 +248,7 @@ jobs:
         run: node test-local.mjs
   # One result for all the parts, under the name the single job had.
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubicloud-standard-2
     timeout-minutes: 10
     needs: browser-part
     if: always()
