@@ -92,6 +92,19 @@ w.slides.forEach((e,j)=>{const q=e.querySelector('.w');if(q&&j!==i){q.style.opac
   const marks = await (async () => [...yes.matchAll(/data-pv-swin="([^"]*)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"'))))();
   assert.ok(marks.length === 6 && marks.some((m) => m[1] === 300 && Math.abs(m[0] - 50) <= 40 && m[2] === 'ease-out') && marks.some((m) => m[1] === 500), 'in the site\'s own time: ' + JSON.stringify(marks));
 }
+// And one arrow for both of such a pair (Koiyu's hero once more, 2027-01-02): a press takes both on by one slide, not by
+// one for each of them, which in a round of three came back to where it was. Saved on different slides, they start on that
+// of the one with the timer.
+for (const off of [false, true]) {
+  const page = await browser.newPage({ viewport: { width: 700, height: 500 } });
+  const one = (id) => `<div class="swiper swiper-initialized" id="s${id}" data-pv-swiper='${JSON.stringify({ id, effect: 'fade', speed: 50, loop: true, autoplay: id ? 60000 : 0, spv: 1, gap: 0, ctl: [1 - id] })}' style="width:600px;overflow:hidden"><div class="swiper-wrapper" style="display:flex">${[2, 0, 1, 2, 0].map((j, k) => `<div class="swiper-slide${k === (id ? 1 : 3) ? ' swiper-slide-active' : ''}${k === 0 || k === 4 ? ' swiper-slide-duplicate' : ''}" data-swiper-slide-index="${j}" style="flex:0 0 600px;height:150px">${j}</div>`).join('')}</div></div>`;
+  await page.setContent(`<!doctype html><body style="margin:0"><button data-pv-swiper-next="1" data-pv-swiper-next-too="0" style="width:40px;height:40px">&gt;</button>${one(0)}${one(1)}${off ? '<script>window.__pvNoPairOnce=window.__pvNoPairStart=1</script>' : ''}${SLIDER_SCRIPT}</body>`); await page.waitForTimeout(150);
+  const up = () => page.evaluate(() => [0, 1].map((i) => document.querySelector('#s' + i + ' .swiper-slide-active').getAttribute('data-swiper-slide-index')).join(''));
+  const seen = [await up()]; for (let i = 0; i < 4; i++) { await page.mouse.click(20, 20); await page.waitForTimeout(300); seen.push(await up()); }
+  if (off) assert.notDeepEqual(seen, ['00', '11', '22', '00', '11'], 'switched off: two at a time'); else assert.deepEqual(seen, ['00', '11', '22', '00', '11'], 'round by one slide a press: ' + seen);
+  if (off) assert.equal(seen[0], '20', 'switched off: each on the slide it was saved on');
+  await page.close();
+}
 await browser.close();
 console.log('swiper shared arrows: ok');
 process.exit(0);

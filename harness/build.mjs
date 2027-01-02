@@ -668,10 +668,13 @@ function ends(){if(loop||(cfg.autoplay&&!endsToo))return;[[pb,cur<=0],[nb,cur>=(
 // first carousel stood still, 2026-12-25. window.__pvSharedStop puts that back.)
 // One press moves a row once, however many of its arrows it passes through (an arrow and the picture inside it,
 // both named).
+// So does one on an arrow of two rows tied together (cfg.ctl): the first takes the second along, which then does not
+// step again by itself. Koiyu's hero, photos and words, went two on at each press and in its round of three stuck on
+// one slide (Shopify held-back stores, 2027-01-02). window.__pvNoPairOnce switches it off.
 // A row the site moves several slides at a press (Swiper's slidesPerGroup, per window width: cfg.spg and a third or
 // fourth number in cfg.bp) moves by that many at an arrow, a swipe and its own timer; window.__pvNoSwGroup: one. window.__pvNoSharedArrows: the first arrow named for the row alone, as before.
 function arrows(a,first){var l=first?[first]:[];if(window.__pvNoSharedArrows||cfg.id==null)return l;[].forEach.call(document.querySelectorAll('['+a+'="'+cfg.id+'"],['+a+'-too~="'+cfg.id+'"]'),function(b){if(l.indexOf(b)<0)l.push(b)});return l}
-function bind(a,first,d){arrows(a,first).forEach(function(b){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();var k='__pvSw'+cfg.id;if(e[k])return;e[k]=1;if(b.hasAttribute(a+'-too')&&!window.__pvNoSharedArrows){if(window.__pvSharedStop)e.stopPropagation()}else e.stopImmediatePropagation();go(cur+d*spg);restart()},true)})}
+function bind(a,first,d){arrows(a,first).forEach(function(b){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();var k='__pvSw'+cfg.id;if(e[k])return;e[k]=1;if(!window.__pvNoSwPairs&&!window.__pvNoPairOnce)(cfg.ctl||[]).forEach(function(x){e['__pvSw'+x]=1});if(b.hasAttribute(a+'-too')&&!window.__pvNoSharedArrows){if(window.__pvSharedStop)e.stopPropagation()}else e.stopImmediatePropagation();go(cur+d*spg);restart()},true)})}
 bind('data-pv-swiper-next',nb,1);bind('data-pv-swiper-prev',pb,-1);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
 // A row whose slides all fit its box, on a site that has Swiper hold such a row still (watchOverflow, cfg.wo), takes no
@@ -694,6 +697,11 @@ var timer=null;function restart(){if(!cfg.autoplay||reduce||window.__pvStill)ret
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)});
 if(window.ResizeObserver){var lw=sw.clientWidth;new ResizeObserver(function(){var w=sw.clientWidth;if(w!==lw){lw=w;clearTimeout(rt);rt=setTimeout(function(){draw(false)},60)}}).observe(sw)}
 draw(false);restart();fill();
+// Tied slideshows are saved each on the slide it had at that moment: they start on one, that of the one with a timer, or
+// of the first. Koiyu's photos of one offer stood beside the words of another until the first turn (2027-01-02).
+// window.__pvNoPairStart switches it off.
+if(cfg.id!=null&&!window.__pvNoSwPairs&&!window.__pvNoPairStart){var PA=window.__pvSwAl||(window.__pvSwAl={});PA[cfg.id]={a:!!cfg.autoplay,c:!!cfg.ctl};
+if(cfg.ctl)Promise.resolve().then(function(){if(cfg.autoplay||!cfg.ctl.some(function(x){var o=PA[x];return o&&(o.a||(o.c&&x<cfg.id))}))pairs('snap')})}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){draw(false)});
 addEventListener('load',function(){draw(false)});document.addEventListener('DOMContentLoaded',gone);
 });
