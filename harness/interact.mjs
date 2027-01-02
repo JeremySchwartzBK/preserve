@@ -664,6 +664,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // that are nothing but a language's name (or its code, beside another). Any platform. PRESERVE_OFF=langNotPressed
   if (!ruleOff('langNotPressed')) await page.evaluate(markLanguagePickers).catch(() => {});
   if (SHOP && !ruleOff('popovers')) await page.evaluate(() => { window.__pvPopPress = 1; }).catch(() => {});
+  await page.evaluate((v) => { window.__pvNoWholeSets = v; }, !SHOP || ruleOff('setsWhole')).catch(() => {});
   const cands = await page.evaluate(([prof, SKIP_IN, maxCand, shop, goto, links, sets, tied, bare, spread, inner, opens, swapSets, tabList, ix2, openers, dbgSel, ix2Sets, headTop, hoverOk, named, folds, noAddr, thin, menuLinks, menusAll, rows, ownMenu, noFoldSet]) => {
     const L = window.__pvL; if (!L) return [];
     // (A real button can be drawn thinner than a finger, its tap area widened by the theme's styles: Mackage's phone menu
@@ -1003,6 +1004,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         // (And the parts of a row of which one stands open: pointedRows above.)
         { let m = 0; for (const x of keep) if (x.row && m < 12) { pick.add(x); m++; } }
         for (const x of keep) { const n = cnt.get(kind(x)) || 0; cnt.set(kind(x), n + 1); if (n < 3 && pick.size < maxCand) pick.add(x); }
+        // And all of a set, once any of it is taken, up to twelve more: one row of tabs is one thing to a visitor. B2B
+        // Lifelikes' row of four product tabs is one kind, so the fourth was never tried and did nothing in the copy
+        // (Shopify, 2027-01-02). PRESERVE_OFF=setsWhole
+        if (!window.__pvNoWholeSets) { const grp = (x) => x.e.getAttribute('data-preserve-grp'), some = new Set([...pick].map(grp).filter((g) => g !== null)); let m = 0; for (const x of keep) if (m < 12 && x.k === 'c' && !pick.has(x) && some.has(grp(x))) { pick.add(x); m++; } }
         for (const x of keep) { if (pick.size >= maxCand) break; pick.add(x); }
         // ...and of those kept the first of each kind is tried before any second (members of a set stay together):
         // with the tab in the list at last it was still the 35th try, and the time was up.

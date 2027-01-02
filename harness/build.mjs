@@ -486,14 +486,17 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape'&&b.classList
 // the first stayed short and the others long (Shopify working set, 2026-12-30). So both ways are tried as the page
 // opens, before anything is drawn: each dot is made the current one in turn, and the way that leaves more dots looking
 // as the saved current one and the saved others do is kept. Used by the two slideshow players; other platforms.
+// Where both do equally well but one shifts the row, the one that leaves every dot in its place is kept: the first dot's own
+// missing margin went round with the mark on Aruwant's hero (still, the gallery player only; 2027-01-02).
 // PRESERVE_OFF=sharedNamesStay (the gallery player), window.__pvNoDotWay (both)
-const DOT_WAY = `function dotWay(T,pa,pb,w,set){var zn=function(c){return !/^z([0-9a-z]{1,2}|\\d[0-9a-z]{2})$/.test(c)},v={on:w.on.filter(zn),off:w.off.filter(zn)};if(window.__pvNoDotWay||!pa||!pb||v.on.length===w.on.length&&v.off.length===w.off.length)return w;
+const DOT_WAY = `function dotWay(T,pa,pb,w,set,still){var zn=function(c){return !/^z([0-9a-z]{1,2}|\\d[0-9a-z]{2})$/.test(c)},v={on:w.on.filter(zn),off:w.off.filter(zn)};if(window.__pvNoDotWay||!pa||!pb||v.on.length===w.on.length&&v.off.length===w.off.length)return w;
 var A=[];T.forEach(function(e){A.push(e);A.push.apply(A,[].slice.call(e.querySelectorAll('*'),0,3))});
 var look=function(e){return [e].concat([].slice.call(e.querySelectorAll('*'),0,3)).map(function(x,i){return [null,'::before','::after'].map(function(q){var c=getComputedStyle(x,q);return (i?[]:[parseInt(c.width)]).concat([parseInt(c.height),c.backgroundColor,c.opacity,c.color,c.borderTopColor]).join()}).join('/')}).join('|')};
 var N=['class','aria-current','aria-selected','aria-pressed','style'],was=A.map(function(e){return N.map(function(a){return e.getAttribute(a)})}),back=function(m){A.forEach(function(e,i){for(var k=0;k<m;k++)if(was[i][k]===null)e.removeAttribute(N[k]);else if(e.getAttribute(N[k])!==was[i][k])e.setAttribute(N[k],was[i][k])})};
 A.forEach(function(e){e.style.setProperty('transition','none','important')});
-var La=look(pa),Lb=look(pb),bad=function(w){var n=0;T.slice(0,4).forEach(function(h){T.forEach(function(e){set(e,e===h,w)});T.slice(0,5).forEach(function(e){if(look(e)!==(e===h?La:Lb))n++})});back(4);return n};
-var r=La!==Lb&&bad(v)<bad(w)?v:w;look(pa);back(5);return r}`;
+var X=function(){return T.map(function(e){return e.offsetLeft+','+e.offsetTop+','+e.offsetWidth}).join()},X0=X();
+var La=look(pa),Lb=look(pb),bad=function(w){var n=0;w.mv=0;T.slice(0,4).forEach(function(h){T.forEach(function(e){set(e,e===h,w)});if(X()!==X0)w.mv++;T.slice(0,5).forEach(function(e){if(look(e)!==(e===h?La:Lb))n++})});back(4);return n};
+var bv=La!==Lb?bad(v):0,bw=La!==Lb?bad(w):0,r=bv<bw||still&&La!==Lb&&bv===bw&&!v.mv&&w.mv?v:w;look(pa);back(5);return r}`;
 const SLIDER_SCRIPT = `<script id="preserve-slider">(function(){
 ${DOT_WAY}
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -746,6 +749,8 @@ addEventListener('load',function(){draw(false)});document.addEventListener('DOMC
 // three self-playing phone carousels stood 120 px to the left on a 360 px phone until they first moved, cards cut off
 // (and the copy opened at 360 differed from the copy resized to 360; Webflow, 2026-12-25). window.__pvNoFitOpen
 // switches it off.
+// The player bar a film gets once the visitor's pointer reaches it (capture.mjs filmBarsRest; only marked elsewhere than on Squarespace).
+export const FILM_BAR_SCRIPT = `<script id="preserve-film-bar">[].forEach.call(document.querySelectorAll('video[data-pv-bar]'),function(v){['mouseenter','click'].forEach(function(t){v.addEventListener(t,function(){v.setAttribute('controls','')})})})</script>`;
 export const galleryScript = () => (otherPlatform() && !ruleOff('sharedNamesStay') ? GALLERY_SCRIPT.replace('var zs=0;', 'var zs=1;') : GALLERY_SCRIPT);
 const GALLERY_SCRIPT = `<script id="preserve-gallery">(function(){
 ${DOT_WAY}
@@ -1041,7 +1046,7 @@ bind('data-pv-gal-next',1);bind('data-pv-gal-prev',-1);
 var P=cfg.pick;if(P){var pe=[];[].forEach.call(ctl('[data-pv-gal-pick^="'+cfg.id+':"]'),function(e){pe[+e.getAttribute('data-pv-gal-pick').split(':')[1]]=e});
 var pa=pe[P.indexOf(cur0)],pb=pe.filter(function(e){return e&&e!==pa})[0],pOn=[],pOff=[];
 function own(c){return !/^u\\d+$/.test(c)}if(pa&&pb){pOn=[].filter.call(pa.classList,function(c){return own(c)&&!pb.classList.contains(c)});pOff=[].filter.call(pb.classList,function(c){return own(c)&&!pa.classList.contains(c)})}
-var zs=0;if(zs&&pa&&pb){var zw=dotWay(pe.filter(Boolean),pa,pb,{on:pOn,off:pOff},function(e,y,w){w.on.forEach(function(c){e.classList.toggle(c,y)});w.off.forEach(function(c){e.classList.toggle(c,!y)});if(e.hasAttribute('aria-current'))e.setAttribute('aria-current',y?'true':'false')});pOn=zw.on;pOff=zw.off}
+var zs=0;if(zs&&pa&&pb){var zw=dotWay(pe.filter(Boolean),pa,pb,{on:pOn,off:pOff},function(e,y,w){w.on.forEach(function(c){e.classList.toggle(c,y)});w.off.forEach(function(c){e.classList.toggle(c,!y)});if(e.hasAttribute('aria-current'))e.setAttribute('aria-current',y?'true':'false')},1);pOn=zw.on;pOff=zw.off}
 pk=function(i){var k=-1;P.forEach(function(s,j){if(s>=0&&s<=i&&(k<0||s>=P[k]))k=j});pe.forEach(function(e,j){if(!e)return;var y=j===k;pOn.forEach(function(c){e.classList.toggle(c,y)});pOff.forEach(function(c){e.classList.toggle(c,!y)});if(e.hasAttribute('aria-current'))e.setAttribute('aria-current',y?'true':'false')})};
 pe.forEach(function(e,k){if(e&&P[k]>=0)e.addEventListener('click',function(ev){if(away())return;ev.preventDefault();ev.stopImmediatePropagation();if(P[k]!==cur)go(P[k],P[k]>cur?1:-1);restart()},true)})}
 // Drag or swipe: Squarespace lets visitors slide carousels and slideshows with the mouse held down or a finger, so a
@@ -4022,6 +4027,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-cmp]').length) $('body').append(COMPARE_DRAG_SCRIPT);
       if ($('[data-pv-row-at]').length) $('body').append(ROW_PLACES_SCRIPT);
       if ($('[data-pv-rd]').length) $('body').append(ROW_DOTS_SCRIPT);
+      if ($('video[data-pv-bar]').length) $('body').append(FILM_BAR_SCRIPT);
       if ($('[data-pv-cc]').length) $('body').append(CARD_COLOURS_SCRIPT);
       if ($('[data-pv-vplay]').length && $('video[data-pv-vbtn]').length) $('body').append(PLAYBTN_SCRIPT);
       if ($('[data-pv-film]').length && $('[data-pv-film-on]').length) $('body').append(FILM_SCRIPT);

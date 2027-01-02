@@ -46,8 +46,11 @@ const labelPage = (off) => `<!doctype html><body style="margin:0;height:900px"><
 // Spots on a photo: a see-through label over each holder's dot takes the press and shows that spot's own card (Robags, 2027-01-02).
 const spotPage = (dead) => `<!doctype html><style>body{margin:0;height:1600px}.ph{position:relative;height:400px;background:#dcb}.sp{position:absolute;width:14px;height:14px;border-radius:9px;background:#fff}.sp span{position:absolute;inset:0;opacity:0;cursor:pointer}.cd{display:none;width:300px;height:220px}.cd.on{display:block}</style><body><section data-section-id="s5"><div class="ph">${[0, 1, 2].map((i) => `<div class="sp" style="left:${200 + i * 200}px;top:${80 + i * 90}px"><span>${i + 1}</span></div>`).join('')}</div>${['#25a', '#aaa', '#222'].map((c, i) => `<div class="cd${i ? '' : ' on'}" style="background:${c}">Bag</div>`).join('')}</section>
 ${dead ? '' : "<script>const C=[...document.querySelectorAll('.cd')];document.querySelectorAll('.sp span').forEach((s,i)=>s.onclick=()=>C.forEach((c,j)=>c.classList.toggle('on',i===j)))</script>"}</body>`;
+// Four product tabs in one section, the last dead in the copy (B2B Lifelikes, 2027-01-02).
+const tabPage = (dead) => `<!doctype html><body style="margin:0;height:900px"><section data-section-id="s6"><div role="tablist">${['Silver', 'Enamel', 'Royal', 'Zircon'].map((t, k) => `<button role="tab" aria-selected="${k === 0}" style="width:200px;height:50px">${t}</button>`).join('')}</div><div id="pn" style="height:400px;background:hsl(0,60%,50%)"></div></section>
+<script>const T=[...document.querySelectorAll('[role=tab]')];T.forEach((b,k)=>b.onclick=()=>{if(${dead ? 'k===3' : 'false'})return;T.forEach((x,j)=>x.setAttribute('aria-selected',String(j===k)));pn.style.background='hsl('+k*90+',60%,50%)'})</script></body></html>`;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'press-'));
-for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage, away: awayPage, labels: labelPage(), labelsOff: labelPage(true), labelsLook: labelPage('look'), fold: foldPage(), foldDead: foldPage(true), strip: stripPage(), stripDead: stripPage(true), spot: spotPage(), spotDead: spotPage(true) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
+for (const [k, html] of Object.entries({ live: page(), dead: page({ dead: true }), extra: page({ dead: true, extra: true }), menu: menuPage, away: awayPage, labels: labelPage(), labelsOff: labelPage(true), labelsLook: labelPage('look'), fold: foldPage(), foldDead: foldPage(true), strip: stripPage(), stripDead: stripPage(true), spot: spotPage(), spotDead: spotPage(true), tabs: tabPage(), tabsDead: tabPage(true) })) { fs.mkdirSync(path.join(root, k), { recursive: true }); fs.writeFileSync(path.join(root, k, 'desktop.html'), html); }
 const srv = await serve(root), base = `http://127.0.0.1:${srv.address().port}`;
 const b = await launch();
 try {
@@ -70,6 +73,11 @@ try {
   ok('one that cannot be made in the copy still counts', awCopy && typeof awCopy.reacted === 'number');
   process.env.PRESERVE_PLATFORM = 'shopify';
   const lab = (k, isCopy) => probeControls(b, `${base}/${k}/desktop`, 'desktop', { isCopy });
+  const [tl, td, ts] = await Promise.all([lab('tabs'), lab('tabsDead', true), lab('tabs', true)]), deadTab = (l, c) => compareControls(l, c, 'desktop')['control-does-nothing'].filter((x) => /Zircon/.test(x.detail)).length;
+  ok('the fourth tab of a row, dead in the copy, is caught', deadTab(tl, td) >= 1);
+  ok('a copy whose tabs all work raises nothing', Object.values(compareControls(tl, ts, 'desktop')).every((l) => !l.length));
+  process.env.PRESERVE_OFF = 'everyTab'; const [ol, od] = await Promise.all([lab('tabs'), lab('tabsDead', true)]); delete process.env.PRESERVE_OFF;
+  ok('with two presses a section it was not pressed', deadTab(ol, od) === 0);
   const [ll, lc, lo, lk] = await Promise.all([lab('labels'), lab('labels', true), lab('labelsOff', true), lab('labelsLook', true)]);
   const wrong = (c) => compareControls(ll, c, 'desktop')['control-does-nothing'].filter((x) => /makes another one the current one/.test(x.detail)).length;
   ok('a label that brings another label’s slide in the copy is caught', wrong(lo) >= 1);

@@ -27,15 +27,15 @@ links.forEach((a, i) => a.addEventListener('click', (e) => { e.preventDefault();
 `;
 
 const browser = await launch();
-const record = async (off) => {
-  if (off) process.env.PRESERVE_OFF = 'tabListSets'; else delete process.env.PRESERVE_OFF;
+const record = async (off, opts) => {
+  if (off) process.env.PRESERVE_OFF = off === true ? 'tabListSets' : off; else delete process.env.PRESERVE_OFF;
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: SITE }));
   await ctx.route('https://plugin.test/p.js', (r) => r.fulfill({ contentType: 'text/javascript', body: PLUGIN }));
   await ctx.addInitScript(LISTEN_INIT);
   const page = await ctx.newPage();
   await page.goto('https://site.test/');
-  const rec = await recordInteractions(page, 'desktop');
+  const rec = await recordInteractions(page, 'desktop', opts);
   return { rec, page, ctx };
 };
 try {
@@ -55,5 +55,10 @@ try {
 
   const old = await record(true);
   assert.ok(old.rec.kept < 3 || !old.rec.states.every((s) => s.u.set != null), 'with the rule off the set is not whole (the test sees the difference): ' + JSON.stringify(old.rec));
+  // A page with more controls than places: three of a kind are taken, and the rest of a set with them (B2B Lifelikes'
+  // fourth product tab was never tried, 2027-01-02). Other platforms only.
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  const few = await record(false, { maxCand: 3 }), cut = await record('setsWhole', { maxCand: 3 }); delete process.env.PRESERVE_PLATFORM;
+  assert.equal(few.rec.kept, 3, 'all tabs of the row are kept: ' + JSON.stringify(few.rec)); assert.equal(cut.rec.kept, 2, 'the fourth was left out: ' + JSON.stringify(cut.rec));
   console.log('acts set tablist: ok', JSON.stringify(rec.skipped), 'off:', old.rec.kept, JSON.stringify(old.rec.skipped));
 } finally { delete process.env.PRESERVE_OFF; await browser.close(); }

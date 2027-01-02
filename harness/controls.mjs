@@ -26,6 +26,7 @@ export const PRESS_REACT = 0.05;     // share of the window that must change aft
 export const SPOT_REACT = 0.01;      // the same for a spot on a photo, which changes one card beside it
 export const GAP_MORE = 0.12;        // extra share of the part left as bare background mid-move that reads as "strips"
 const MAX_PRESSES = 4;          // plain pressable parts tried per page and layout (after the named controls), two per part of the page
+const MAX_TABS = 10;            // tabs of marked rows of tabs, per page and layout
 const TIMES = [150, 400, 800, 1600]; // ms after the press the part is pictured
 const BUY = /\b(add to (cart|bag|basket)|buy( it)? now|purchase|checkout|book now|reserve|(choose|select) options|quick ?(add|buy|shop|look|view))\b/i;
 const NOTE = /viewing a snapshot of how this page|interactive replica of a real website|preview copy of the site/i;
@@ -257,7 +258,7 @@ const FIND = (start) => {
       e.dataset.pvCtl = n; e.dataset.pvCpart = e.dataset.pvCpart || n;
       const at = window.__preserveAnchor ? window.__preserveAnchor(e) : { blockId: 'frame' };
       const group = e.closest('section[data-section-id]')?.getAttribute('data-section-id') || at.blockId;
-      out.push({ n, kind: 'press', group, label: (text || w).slice(0, 60), at, part: +e.dataset.pvCpart, y: r.top + scrollY, style: null, ...(fold ? { fold: 1 } : {}), ...(spot ? { spot: 1 } : {}) });
+      out.push({ n, kind: 'press', group, label: (text || w).slice(0, 60), at, part: +e.dataset.pvCpart, y: r.top + scrollY, style: null, ...(fold ? { fold: 1 } : {}), ...(spot ? { spot: 1 } : {}), ...(e.matches('[role="tab"]') && (e.closest('[role="tablist"]') || e.parentElement).querySelectorAll('[role="tab"]').length > 1 ? { tab: 1 } : {}) });
       n++; if (fold) folds++;
     }
   }
@@ -359,7 +360,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
     const before = page.url();
     // Links pressed while probing must not leave the page (the live site's arrows are sometimes links).
     const hold = async (f) => f.evaluate(() => { if (window.__pvHold) return; window.__pvHold = 1; addEventListener('click', (e) => { const a = e.target.closest?.('a[href]'); if (a && !/^#|^javascript/.test(a.getAttribute('href') || '')) e.preventDefault(); }, true); }).catch(() => {});
-    const perPart = {}; let clicks = 0, presses = 0;
+    const perPart = {}; let clicks = 0, presses = 0, tabs = 0;
     // One dot is pressed for each part: the first that is not lit. A slideshow that moves on by itself stands on a
     // later slide on the live page by the time the check comes to it, while the copy, held still for the check, stands
     // on its first: the first dot then moved the live page and, rightly, nothing in the copy, and the copy was held
@@ -425,7 +426,11 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         // A plain part is judged by the whole window: what it opens can be anywhere. One that leaves the page (a
         // script that sends the visitor elsewhere) is not compared; the copy has nowhere to go.
         const gk = `press|${c.group}`;
-        if (presses >= MAX_PRESSES || (perPart[gk] = (perPart[gk] || 0) + 1) > 2) continue;
+        // Every tab of a marked row of tabs is pressed, not two of them: each shows its own content, and one can be dead
+        // where its neighbours work. B2B Lifelikes' fourth product tab was, and the check, which had counted it, passed the
+        // copy (Shopify, 2027-01-02). Other platforms. PRESERVE_OFF=everyTab
+        const everyTab = c.tab && otherPlatform() && !ruleOff('everyTab');
+        if (everyTab ? ++tabs > MAX_TABS : presses >= MAX_PRESSES || (perPart[gk] = (perPart[gk] || 0) + 1) > 2) continue;
         const h = await c.frame.$(`[data-pv-ctl="${c.n}"]`); if (!h) continue;
         await intoView(h); await sleep(800);
         if (!(await h.boundingBox().catch(() => null))) continue;
@@ -437,7 +442,7 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         // phone menu's button 35 px outside the window's left edge, where nobody can reach it; the click failed on
         // both sides, the live hero's slideshow turned in that moment, and the copy was held for a dead button
         // (Shopify working set, 2026-12-30). One the copy alone can't press is still a miss. PRESERVE_OFF=pressMade
-        const mark0 = await markBefore(h), made = await h.click({ timeout: 3000 }).then(() => true, () => false); presses++;
+        const mark0 = await markBefore(h), made = await h.click({ timeout: 3000 }).then(() => true, () => false); if (!everyTab) presses++;
         const took = await takesMark(h, mark0, TIMES.at(-1), isCopy);
         const left = page.url().split('#')[0] !== before.split('#')[0] || Math.abs((await page.evaluate(() => scrollY).catch(() => y0)) - y0) > 4;
         if (left && page.url().split('#')[0] !== before.split('#')[0]) { await page.goBack().catch(() => {}); await sleep(1500); }

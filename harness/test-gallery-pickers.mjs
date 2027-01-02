@@ -6,8 +6,8 @@
 // Usage: node test-gallery-pickers.mjs
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
-import { recordGalleries } from './capture.mjs';
-import { GALLERY_SCRIPT, galleryScript } from './build.mjs';
+import { recordGalleries, FILM_BAR_INIT, filmBarsRest } from './capture.mjs';
+import { GALLERY_SCRIPT, galleryScript, FILM_BAR_SCRIPT } from './build.mjs';
 
 const N = 3;
 const SITE = `<script id="site">
@@ -77,6 +77,35 @@ for (const off of ['', 'pickersInFrame,plainPickers']) {
     const right = ['32 *80 32', '32 32 *80', '*80 32 32'];
     if (off) assert.notDeepEqual(seen, right, 'with the rule off the lengths swap'); else assert.deepEqual(seen, right, 'the current dot is the long one');
   }
+}
+// Nor does the first dot's own missing margin go round with the mark (Aruwant's hero, Shopify 2027-01-02).
+{
+  const css = '.row{display:flex}.dot{height:8px;width:20px;padding:0;border:0;background:#ccc}.z2v{margin:0}.z30{margin:0 0 0 15px}.dot[aria-current="true"]{background:#111}';
+  const DOTS = [0, 1, 2].map((k) => `<button class="dot ${k ? 'z30' : 'on z2v'} u${k}" data-pv-gal-pick="7:${k}" data-pv-gi="${k}" aria-current="${!k}"></button>`).join('');
+  const cfg = JSON.stringify({ id: 7, pick: [0, 1, 2], steps: [0, 1, 2].map((i) => [0, 1, 2].map((k) => ['dot', '', `aria-current=${i === k}`])) }).replace(/"/g, '&quot;');
+  for (const off of ['', 'sharedNamesStay']) {
+    if (off) process.env.PRESERVE_OFF = off;
+    const p = await b.newPage({ viewport: { width: 1100, height: 700 } });
+    await p.setContent(`<style>${css}</style><div data-pv-gal="${cfg}" style="height:300px"><div class="row">${DOTS}</div></div>${galleryScript()}`); await p.waitForTimeout(300);
+    const seen = []; for (const k of [1, 2, 0]) { await p.click(`.dot >> nth=${k}`); await p.waitForTimeout(250); seen.push(await p.evaluate(() => [...document.querySelectorAll('.dot')].map((e) => (e.getAttribute('aria-current') === 'true' ? '*' : '') + e.offsetLeft).join(' '))); }
+    delete process.env.PRESERVE_OFF; await p.close();
+    const right = ['8 *43 78', '8 43 *78', '*8 43 78'];
+    if (off) assert.notDeepEqual(seen, right, 'with the rule off the dots shift'); else assert.deepEqual(seen, right, 'every dot stays in its place');
+  }
+}
+// A film that gets its player bar from the pointer is saved without it, and gets it in the copy the same way; one that
+// always had it keeps it.
+{
+  const film = '<video id="a" style="width:300px;height:200px;display:block"></video><video id="b" controls style="width:300px;height:200px;display:block"></video>';
+  const cx = await b.newContext({ viewport: { width: 1100, height: 700 } }); await cx.addInitScript(FILM_BAR_INIT);
+  const p = await cx.newPage(); await p.route('http://film.test/', (r) => r.fulfill({ contentType: 'text/html', body: film + "<script>['mouseenter','click'].forEach(t=>a.addEventListener(t,()=>a.setAttribute('controls','controls')))</script>" }));
+  await p.goto('http://film.test/'); const bars = (q) => q.evaluate(() => [...document.querySelectorAll('video')].map((v) => v.hasAttribute('controls')));
+  await p.mouse.move(100, 100); await p.mouse.move(100, 300); await p.mouse.move(800, 600);
+  assert.deepEqual(await bars(p), [true, true], 'the pointer brought the bar'); assert.equal(await p.evaluate(filmBarsRest), 1);
+  assert.deepEqual(await bars(p), [false, true]);
+  const saved = (await p.content()).replace(/<script>[\s\S]*?<\/script>/, ''), q = await b.newPage({ viewport: { width: 1100, height: 700 } });
+  await q.setContent(saved + FILM_BAR_SCRIPT); assert.deepEqual(await bars(q), [false, true], 'the copy opens without it');
+  await q.mouse.move(100, 100); assert.deepEqual(await bars(q), [true, true], 'and the pointer brings it'); await cx.close(); await q.close();
 }
 await b.close();
 console.log('gallery pickers: ok');
