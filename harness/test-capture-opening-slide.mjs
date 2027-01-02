@@ -16,7 +16,7 @@ var i = 0, sl = [].slice.call(document.querySelectorAll('.slide')), timer;
 function show(k) { i = (k + ${N}) % ${N}; sl.forEach(function (e, j) { e.className = 'slide' + (j === i ? ' sqs-active-slide' : ''); e.style.opacity = j === i ? '1' : '0'; }); }
 timer = setInterval(function () { show(i + 1); }, 400);
 var g = { get: function (k) { return k === 'currentIndex' ? i : k === 'inMotion' ? false : k === 'container' ? { _node: document.querySelector('.sqs-gallery-container') } : null; },
-  nextSlide: function () { show(i + 1); }, _getNumberOfSlides: function () { return ${N}; }, _clearAutoplay: function () { clearInterval(timer); }, set: function () {} };
+  nextSlide: function () { show(i + 1); }, _getNumberOfSlides: function () { return ${N}; }, _clearAutoplay: function () { clearInterval(timer); if (window.stoppedAt === undefined) window.stoppedAt = i; }, set: function () {} };
 window.Y = { Squarespace: { GalleryManager: { getGalleries: function () { return [g]; } } } };
 </script></body>`;
 
@@ -28,7 +28,10 @@ const out = await recordGalleries(page, { watchMs: 1500, maxSteps: 8, maxMs: 200
 const r = out.find((x) => x.how === 'gallery');
 assert.ok(r, 'recorded with its gallery object: ' + JSON.stringify(out));
 assert.equal(r.steps, N);
-assert.equal(r.turned, 2, 'turned to start on the first slide: ' + JSON.stringify(r));
+// (It plays on until the recording stops it, so how many turns are left to the first slide depends on when that was: on a
+// slow machine it had gone one slide further.)
+const stopped = await page.evaluate(() => window.stoppedAt);
+assert.equal(r.turned || 0, (N - stopped) % N, `turned to start on the first slide, from slide ${stopped + 1}: ` + JSON.stringify(r));
 const saved = await page.evaluate(() => [...document.querySelectorAll('.slide')].findIndex((e) => e.classList.contains('sqs-active-slide')));
 assert.equal(saved, 0, 'saved on the first slide');
 const first = await page.evaluate(() => JSON.parse(document.querySelector('[data-pv-gal]').getAttribute('data-pv-gal')).steps[0].map((x) => x[0]).join('|'));

@@ -4,6 +4,7 @@
 import { HOVER_SCRUB_SCRIPT } from './hover-scrub.mjs';
 import { COMPARE_DRAG_SCRIPT } from './compare-drag.mjs';
 import { ROW_DOTS_SCRIPT } from './row-dots.mjs';
+import { CARD_COLOURS_SCRIPT } from './card-colours.mjs';
 import { ROW_PLACES_SCRIPT } from './row-places.mjs';
 import { POINTER_FIELD_SCRIPT } from './pointer-fields.mjs';
 import { SCROLLER_SCRIPT } from './scrollers.mjs';
@@ -608,12 +609,19 @@ function fitH(){if(!autoH||gone())return;var h=0,k=fade||stack||V?1:Math.max(1,M
 for(var i=0;i<k;i++){var c0=Math.floor(cur),e=sl[loop?(c0+i)%n:c0+i];if(!e)break;if(!V)e.style.height='';h=Math.max(h,e.offsetHeight)}
 if(h&&wr.style.height!==h+'px')wr.style.height=h+'px'}
 if(autoH){sw.addEventListener('load',function(){fitH()},true);if(window.ResizeObserver){var hro=new ResizeObserver(function(){fitH()});sl.forEach(function(e){hro.observe(e)})}}
+// What stands inside a slide and comes in as the slide comes up (capture.mjs, data-pv-swin): held out while another slide
+// is up, let in at the turn in the site's own time. A slide and its doubles go together. window.__pvNoSwIn: as saved.
+var IN=[];if(!window.__pvNoSwIn)sl.forEach(function(x,i){[].forEach.call(x.querySelectorAll('[data-pv-swin]'),function(e){if(e.closest('[data-pv-swiper]')!==sw)return;try{var c=JSON.parse(e.getAttribute('data-pv-swin'));IN.push({e:e,i:i,c:c,on:null,t:0})}catch(x){}})});
+function insides(ac,anim){var up=ri(ac),mv=anim&&!reduce&&!window.__pvStill;IN.forEach(function(p){var on=ri(p.i)===up,s=p.e.style,c=p.c;if(on===p.on)return;var first=p.on===null;p.on=on;clearTimeout(p.t);
+var put=function(v){s.opacity=v[0];s.transform=v[1]};if(!on){if(!mv||first){s.transition='none';put(c[3])}else p.t=setTimeout(function(){s.transition='none';put(c[3])},speed);return}
+if(!mv||first){s.transition='none';put(c[4]);return}
+s.transition='none';put(c[3]);p.e.getBoundingClientRect();var T=' '+c[1]+'ms '+c[2]+' '+c[0]+'ms';s.transition='opacity'+T+',transform'+T;put([c[4][0]===''?'1':c[4][0],c[4][1]||'none'])})}
 function draw(anim){if(gone())return;bpNow();var ac=Math.min(n-1,Math.ceil(cur-1e-6));var W=V?sw.clientHeight:cw();if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
 var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
 sl.forEach(function(e,i){if(!auto&&!fan)e.style[V?'height':'width']=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
 if(fade){e.style.transform='translate3d('+(-i*sw1)+'px,0px,0px)';e.style.opacity=i===cur?'1':'0';e.style.transitionDuration=d+'ms';e.style.pointerEvents=i===cur?'auto':'none'}
 if(stack){var L=look(i-cur),sh=e.querySelector('.swiper-slide-shadow');e.style.transitionDuration=d+'ms';e.style.transform='translate3d(calc('+L.p+'% + '+(fan?sl[0].offsetLeft-e.offsetLeft:-i*sw1)+'px)'+L.t;if(fan)e.style.setProperty('z-index',L.z,'important');else e.style.zIndex=L.z;if(seen&&fan)e.classList.toggle('swiper-slide-visible',Math.abs(i-cur)<=1);if(sh){sh.style.transitionDuration=d+'ms';sh.style.opacity=L.s}}
-setOn(e,i===ac,tS,'swiper-slide-active')});
+setOn(e,i===ac,tS,'swiper-slide-active')});if(IN.length)insides(ac,anim);
 var nx=sl[(ac+1)%n],pv=sl[(ac+n-1)%n];if(nx)nx.classList.add('swiper-slide-next');if(pv)pv.classList.add('swiper-slide-prev');
 if(!still){wr.style.transitionDuration=d+'ms';wr.style.transform=V?'translate3d(0px,'+(-off(sw1))+'px,0px)':'translate3d('+(-off(sw1))+'px,0px,0px)'}
 else if(!fan){wr.style.transform='translate3d(0px,0px,0px)'}
@@ -639,7 +647,7 @@ FA.forEach(function(a){a.currentTime=k*T.duration})}
 var PR=window.__pvSwPr||(window.__pvSwPr={});
 function pairs(how,at){if(!cfg.ctl||window.__pvNoSwPairs)return;var l=lastI(),f=l?(at==null?cur:at)/l:0;f=Math.max(0,Math.min(1,cfg.inv?1-f:f));cfg.ctl.forEach(function(id){if(PR[id])PR[id](f,how,speed)})}
 if(cfg.id!=null)PR[cfg.id]=function(f,how,ms){if(gone())return;var c=f*lastI();if(how==='drag'){if(still||V||auto)return;var k=cur,W=cw();cur=c;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off((W-gap*(spv-1))/spv))+'px,0px,0px)';cur=k;return}
-var s=speed;speed=ms;cur=Math.round(c);draw(how==='go');speed=s;ends()};
+var s=speed;speed=ms;cur=Math.round(c);draw(how==='go');speed=s;ends();if(how==='go')restart()};
 var snap=0;function go(i){if(gone())return;var last=lastI();cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);pairs('go');ends();
 if(lines.length||od){clearTimeout(lt);lt=setTimeout(fill,reduce?0:speed)}
 clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));quiet();draw(false);pairs('snap')},(reduce?0:speed)+30)}
@@ -2361,7 +2369,9 @@ if(c[0].some(function(x){return !e.classList.contains(x)})||c[1].some(function(x
 // it answers only while that one is open, and goes with it, the deepest first.
 function under(i){var d=D[i];if(d.id)D.forEach(function(o,j){if(on[j]&&o.k==='n'&&o['in']===d.id)set(j,0)})}
 function upOf(d){for(var j=0;j<D.length;j++)if(D[j].id===d['in'])return j;return -1}
-function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;if(!v)under(i);on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)});ours()}
+// Levels that take each other's place (u.x): the one that stands open goes as the next one comes. window.__pvNoLvTurn: both stay.
+function turn(i){var d=D[i];if(d.k==='n'&&d.u&&d.u.x&&!window.__pvNoLvTurn)D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='n'&&o['in']===d['in']&&o.u&&o.u.x)set(j,0)})}
+function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;if(v)turn(i);if(!v)under(i);on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)});ours()}
 // A dialog the live page opens as a modal is lifted over the page by the browser; opened by its attribute alone it stays
 // where it stands in the page, out of sight (interact.mjs modalDialogs). Its dimmer is put back with it, and Escape or a
 // press beside it, which the browser and the site answer on the live page, close the state too.
@@ -2394,18 +2404,25 @@ function fseen(m){var r=m.getBoundingClientRect();if(r.width<2||r.height<2||r.bo
 function fplay(i,v){var L=[];parts(D[i]).forEach(function(e){var l=e.matches&&e.matches('video[data-pv-fplay]')?[e]:e.querySelectorAll?e.querySelectorAll('video[data-pv-fplay]'):[];[].forEach.call(l,function(m){if(L.indexOf(m)<0)L.push(m)})});if(!L.length)return;
 clearTimeout(D[i].__pvFt);if(!v){L.forEach(function(m){if(m.__pvFp){m.__pvFp=0;try{m.pause()}catch(x){}}});return}
 if(calm||window.__pvStill)return;D[i].__pvFt=setTimeout(function(){if(!on[i])return;L.forEach(function(m){if(!fseen(m))return;m.__pvFp=1;try{m.currentTime=0}catch(x){}var p=m.play();if(p&&p.catch)p.catch(function(){})})},600)}
-function put(i,v,fade,first){var d=D[i];
+// A state that pins the page (d.pin, interact.mjs): held where the visitor stands, and back there as it closes.
+// (The scroll place is read only for such a state: reading it settles the styles half way through a change, and a menu's
+// dimmer started its fade over on the way from one header link to the next.)
+var pinned=null;function pin0(){return getComputedStyle(document.body).position==='fixed'}
+function pin(v,was,y){var b=document.body,now=pin0();if(v&&now&&!was){pinned={y:y,t:b.style.getPropertyValue('top')};b.style.setProperty('top',-y+'px')}
+else if(!v&&was&&!now&&pinned){var p=pinned;pinned=null;if(b.style.getPropertyValue('top')===-p.y+'px')b.style.removeProperty('top');window.scrollTo({left:0,top:p.y,behavior:'instant'})}}
+function put(i,v,fade,first){var d=D[i],pw=d.pin&&pin0(),py=d.pin?window.scrollY:0;
 if(d.re)d.re.forEach(function(m){var e=at(m[0]),p=m[1]===-1?document.body:at(m[1]);if(!e||!p)return;
 if(v){if(e.parentNode!==p&&!e.contains(p)){e.__pvHome=[e.parentNode,e.nextSibling];var x=m[2]!=null?at(m[2]):null;p.insertBefore(e,x&&x.parentNode===p?x:null)}}
 else if(e.__pvHome){var h=e.__pvHome;e.__pvHome=null;if(h[0]&&h[0].isConnected)h[0].insertBefore(e,h[1]&&h[1].parentNode===h[0]?h[1]:null)}});
 for(var id in d.ch){var e=at(id),c=d.ch[id];if(!e)continue;
 if(c.c){var did=d.did||(d.did={}),m=did[id];if(v){m=m||(did[id]={a:[],r:[]});c.c[0].forEach(function(x){if(!e.classList.contains(x)){e.classList.add(x);m.a.push(x)}});c.c[1].forEach(function(x){if(e.classList.contains(x)){e.classList.remove(x);m.r.push(x)}})}
 else if(m){m.a.forEach(function(x){e.classList.remove(x)});m.r.forEach(function(x){e.classList.add(x)});delete did[id]}}
-if(c.s)for(var k in c.s){var w=c.s[k][v?1:0],fb=v&&c.f&&c.f[k]&&at(c.f[k]);if(fb){var fy=fb.getBoundingClientRect();if(fy.height)w=Math.round(fy.bottom*100)/100+'px'}if(w==null)e.style.removeProperty(k);else{var im=/!\\s*important\\s*$/i.test(w);e.style.setProperty(k,w.replace(/!\\s*important\\s*$/i,'').trim(),im?'important':'')}}
+if(c.s)for(var k in c.s){var w=c.s[k][v?1:0],fk=v&&c.f&&c.f[k],fh=fk&&/^[tl]/.test(fk)?fk.charAt(0):'',fb=fk&&at(fh?fk.slice(1):fk);if(fb){var fy=fb.getBoundingClientRect();if(fy.height)w=Math.round((fh==='t'?Math.max(0,fy.top):fh==='l'?innerHeight-fy.bottom:fy.bottom)*100)/100+'px'}if(w==null)e.style.removeProperty(k);else{var im=/!\\s*important\\s*$/i.test(w);e.style.setProperty(k,w.replace(/!\\s*important\\s*$/i,'').trim(),im?'important':'')}}
 if(c.w){var q=c.w[v?1:0];if(q!=null&&e.textContent!==q&&!e.childElementCount)e.textContent=q}
 if(c.m&&first)glide(e,c.m[v?1:0]);
 if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(n==='open'&&e.showModal&&e.hasAttribute('data-pv-modal')){modal(e,y!=null);continue}if(n==='preserve-pop'){pop(e,y!=null);if(y!=null)e.setAttribute(n,'');else e.removeAttribute(n);continue}if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}
 if(c.x)try{e.scrollTo({left:c.xf?c.xf[v?1:0]*(e.scrollWidth-e.clientWidth):c.x[v?2:0],top:c.x[v?3:1],behavior:first&&!calm&&!window.__pvStill?'smooth':'instant'})}catch(x){}}
+if(d.pin)pin(v,pw,py);
 // A film the press started live in the window it opened (data-pv-fplay, interact.mjs) starts once that window
 // shows, from its beginning, and stops when the window closes.
 if(d.k==='c')fplay(i,v);
@@ -2495,6 +2512,7 @@ D.forEach(function(d,i){var u=d.u||{};if(d.k==='n')return;d.t.forEach(function(i
 if(d.k==='h'){if(!hov)return;var tm;
 function enter(){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&((o.u||{}).set!=null?o.u.set===u.set:!holds(o,t)))set(j,0)});set(i,1)}
 t.addEventListener('mouseenter',function(){clearTimeout(tm);if(d.own)return;if(!d.ask)return enter();clearTimeout(d.wait);d.wait=setTimeout(function(){if(d.own||!t.matches(':hover'))return;d.ask=0;enter()},250)});
+if(u.head)addEventListener('mousemove',function(e){if(!on[i]||e.clientY>t.getBoundingClientRect().bottom||t.contains(e.target))return;if(!parts(d).some(function(p){return !wraps(d,p)&&p.contains(e.target)}))set(i,0,1)},{passive:true});
 if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
@@ -2515,7 +2533,10 @@ D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener
 // (Also a press on the see-through layer a window lies on, where Escape closes it: the layer is part of what opened,
 // so a press on it counted as "inside", and on a phone, with no Escape key, a window could only be closed by its X.)
 function veil(d,n){if(!n||n.nodeType!==1||!cover(n)||parts(d).indexOf(n)<0)return false;var s=getComputedStyle(n),m=/rgba?\\(([^)]+)\\)/.exec(s.backgroundColor),a=m?m[1].split(',')[3]:1;return s.backgroundImage==='none'&&(s.backgroundColor==='transparent'||(a!==undefined&&parseFloat(a)<0.95))}
-document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&(!inside(d,e.target)||(u.esc&&veil(d,e.target))))set(i,0,1)})},true);
+// (The dark layer behind a menu can be an empty link, "#", which the site's own code keeps from leading anywhere: in the copy
+// it shut the menu and took the visitor to the top of the page, Yellowbox's phone menu, 2027-01-02.
+// window.__pvNoShadeStays before the script leaves the link be.)
+document.addEventListener('click',function(e){var did=0,a=e.target.closest&&e.target.closest('a[href]'),sh=a&&!window.__pvNoShadeStays&&/^#!?$/.test(a.getAttribute('href').trim())&&cover(a);D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&(!inside(d,e.target)||(u.esc&&veil(d,e.target)))){set(i,0,1);did=1}});if(did&&sh)e.preventDefault()},true);
 // A button inside what a press added that says it closes ("Close", an x) closes it, whichever way capture found to
 // close it: ramp.com's video window was found to close on Escape, so its own X was never looked for and did nothing.
 // The same for one that was in the page all along, in a part the press changed (a plugin's window frame, filled on
@@ -2554,7 +2575,7 @@ if(!x&&!(cover(n)&&!n.querySelector('slot')))return;if(overMenu(h)){e.preventDef
 export const GOTO_SCRIPT = `<script id="preserve-goto">(function(){
 addEventListener('click',function(ev){var t=ev.target&&ev.target.closest&&ev.target.closest('[data-pv-goto]');if(!t)return;
 var c;try{c=JSON.parse(t.getAttribute('data-pv-goto'))}catch(e){return}
-if(c.a){var tb=t.getBoundingClientRect(),up=tb.top+tb.height/2-c.v;if(up>2)scrollTo({top:scrollY+up,behavior:'smooth'});return}
+if(c.a){var tb=t.getBoundingClientRect(),up=tb.top+tb.height/2-c.v;if(up>2){window.__pvOwnGo=Date.now()+1500;scrollTo({top:scrollY+up,behavior:'smooth'})}return}
 var y;if(c.top)y=0;else if(c.end)y=document.documentElement.scrollHeight;
 else{var g=document.querySelector('[data-pv-goto-at="'+c.t+'"]');if(!g)return;var r=g.getBoundingClientRect(),bar=0;
 if(c.bar)for(var e=document.elementFromPoint(innerWidth/2,2);e&&e!==document.body;e=e.parentElement)if(/fixed|sticky/.test(getComputedStyle(e).position)){var q=e.getBoundingClientRect();if(q.top<=2&&q.height<innerHeight*0.4)bar=Math.max(bar,q.bottom)}
@@ -2569,6 +2590,7 @@ const SCROLL_SHOW_SCRIPT = `<script id="preserve-scroll-show">(function(){
 var c;try{c=JSON.parse(el.getAttribute('data-pv-scrollshow'))}catch(e){return}
 var y=Math.max(1,c.y||1)*0.75,on=null;
 function set(){var v=scrollY>=y;if(v===on)return;on=v;
+if(c.s)for(var n in c.s)el.style[n]=c.s[n][v?1:0];
 if(v){if(getComputedStyle(el).display==='none')el.style.display=c.d||'block';el.style.visibility='visible';el.style.opacity='1';el.style.pointerEvents='auto'}
 else{el.style.opacity='0';el.style.visibility='hidden';el.style.pointerEvents='none'}}
 set();addEventListener('scroll',set,{passive:true});
@@ -2718,6 +2740,9 @@ export function dirRestLooks($) {
 // (lets, other platforms: a part that has faded away whole, and the holders it fills, let presses through to the page
 // under them until it is back, as the site's own script has it: Little Cup's unseen bar went on taking the taps along
 // the top of every screen, 2026-12-28. PRESERVE_OFF=dirGoneLets)
+// (__pvOwnGo: a menu button low on the first screen opens its menu and moves the page up to it, GOTO_SCRIPT's "a". That
+// move is the button's, not the visitor going down the page, and the header holding the open menu stays: Little Amps'
+// slid away with the menu's Close row, 2027-01-01)
 const DIR_SCRIPT = `<script id="preserve-dir">(function(){
 if(window.__pvStill)return;var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var L=[];[].forEach.call(document.querySelectorAll('[data-pv-dir]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-dir'))}catch(x){return}if(e.animate&&c&&c.dn&&c.up)L.push({e:e,c:c,s:0,a:null})});
@@ -2732,7 +2757,7 @@ if(on){s.setProperty('position','sticky','important');s.setProperty('top',h.top,
 var G=0;function lets(o,on){if(!G||!!o.g===!!on)return;var k=o.c.dn.k,z=k[k.length-1]||{};if(on&&(z.opacity==null||+z.opacity!==0))return;
 if(!on){o.g.forEach(function(p){if(p[1])p[0].style.setProperty('pointer-events',p[1],p[2]);else p[0].style.removeProperty('pointer-events')});o.g=null;return}
 o.g=[];for(var h=o.e,i=0,t=o.e.offsetHeight;h&&h!==document.body&&i<5;h=h.parentElement,i++){if(h!==o.e&&h.offsetHeight>t+4)break;o.g.push([h,h.style.getPropertyValue('pointer-events'),h.style.getPropertyPriority('pointer-events')]);h.style.setProperty('pointer-events','none','important')}}
-function upd(){var y=scrollY,d=y-y0;if(!d)return;y0=y;L.forEach(function(o){var f=o.c.hold&&o.c.hold.flip;
+function upd(){var y=scrollY,d=y-y0;if(!d)return;y0=y;if(d>0&&window.__pvOwnGo>Date.now())return;L.forEach(function(o){var f=o.c.hold&&o.c.hold.flip;
 if(d>0&&y>o.c.y&&!o.s){o.s=1;if(!f){hold(o,1);play(o,o.c.dn,1)}else if(o.h)play(o,o.c.dn,0,function(){hold(o,0)})}
 else if((d<0||y<=0)&&o.s){o.s=0;if(f&&y>0)hold(o,1);play(o,o.c.up,0)}
 lets(o,o.s);
@@ -3937,6 +3962,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-cmp]').length) $('body').append(COMPARE_DRAG_SCRIPT);
       if ($('[data-pv-row-at]').length) $('body').append(ROW_PLACES_SCRIPT);
       if ($('[data-pv-rd]').length) $('body').append(ROW_DOTS_SCRIPT);
+      if ($('[data-pv-cc]').length) $('body').append(CARD_COLOURS_SCRIPT);
       if ($('[data-pv-vplay]').length && $('video[data-pv-vbtn]').length) $('body').append(PLAYBTN_SCRIPT);
       if ($('[data-pv-film]').length && $('[data-pv-film-on]').length) $('body').append(FILM_SCRIPT);
       if ($('video[data-pv-vhov]').length) $('body').append(VHOV_SCRIPT);

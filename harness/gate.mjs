@@ -4,7 +4,9 @@
 //   fail            any failed visual/content check, any "Fail" limitation, or anything we can't account for
 // There is no "close enough" score: every threshold below guards one specific kind of breakage.
 import { probeFoldRows, foldRowFaults } from './fold-rows.mjs';
-import { deadRows, stuckRows, menuStays } from './menu-levels.mjs';
+import { deadRows, stuckRows, menuStays, menuDownFault } from './menu-levels.mjs';
+import { topButtonFault } from './top-button.mjs';
+import { deadColours } from './card-colours.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -52,7 +54,16 @@ export const heldStill = (liveM, copyM) => {
   // rounds running (Webflow held-back set, 2026-12-26). A film playing there on the live page is still held: that
   // is a film the capture should have saved as one. PRESERVE_OFF=frozenFrameMoves
   const still = (k, m) => !ruleOff('frozenFrameMoves') && !m.overVideo && !!copyM[k].byStill;
-  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m) && !film(k, m) && !still(k, m));
+  // Nor the square beside one, when it barely moves: the film in Guests on Earth's add-on row reaches a few lines into
+  // the square above, 2.4% of it, too little for its still picture to count as reaching in, and the quiet section
+  // above was held as frozen in both rounds (Shopify working set, 2027-01-02). The square touching it has to move on
+  // the live page and be that still picture in the copy. Other platforms. PRESERVE_OFF=besideStill
+  const beside = (k, m) => {
+    const c = /^cell:(\d+):(\d+)$/.exec(k); if (!c || !otherPlatform() || ruleOff('besideStill') || m.overVideo || !(m.frac < 0.04)) return false;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const n = `cell:${+c[1] + dr}:${+c[2] + dc}`; if ((dr || dc) && liveM[n]?.moving && copyM[n]?.byStill) return true; }
+    return false;
+  };
+  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m) && !film(k, m) && !still(k, m) && !beside(k, m));
 };
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
@@ -117,6 +128,9 @@ const BEHAVIOR_TEXT = {
   'row-stays-open': 'a fold-out row of the phone page shuts on a second tap on the live page, and stays open here',
   'menu-row-dead': 'a row of the opened phone menu opens more on the live page, and nothing here',
   'menu-stays-open': 'the close button of the opened phone menu shuts it on the live page, and does nothing here',
+  'card-colours': 'pressing a colour on a product card changes its photo on the live page and does nothing here',
+  'top-button': 'the button that goes back to the top is missing, does nothing or stands elsewhere than on the live page',
+  'menu-down-page': 'the phone menu opened part way down the page is off the screen, or closing it loses the visitor\u2019s place',
   'top-bar-missing': 'the header shows as the live page opens, and not here',
   'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
   'top-bar-stays': 'a bar stays at the top of the window as the page scrolls down here, and goes away on the live page',
@@ -501,14 +515,16 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       // …and its rows open what they open there: two of those that hold more are pressed on the live page, then the same
       // ones here. No copy of 11 Shopify stores opened them, and the check passed every one (2026-12-28). A row that
       // opens nothing here is pressed a second time before it holds. PRESERVE_OFF=menuRowsOpen
-      if (prof === 'mobile' && otherPlatform() && !ruleOff('menuRowsOpen') && info.phoneMenu?.copy !== 'fail') {
-        const side = (u, rows) => withBrowser((b) => Promise.all(rows.map((r) => (typeof r === 'number' ? probeMenuRow(b, u, r) : probeMenuRow(b, u, r.name, r.inner?.name ?? false))))).catch(() => []);
+      // (On desktop too, where a button opens a drawer: Aglaiaco's rows opened no second panel there, and the check passed it;
+      // 2027-01-01. PRESERVE_OFF=menuRowsDesktop)
+      if ((prof === 'mobile' || !ruleOff('menuRowsDesktop')) && otherPlatform() && !ruleOff('menuRowsOpen') && (prof !== 'mobile' || info.phoneMenu?.copy !== 'fail')) {
+        const side = (u, rows) => withBrowser((b) => Promise.all(rows.map((r) => (typeof r === 'number' ? probeMenuRow(b, u, r, null, prof) : probeMenuRow(b, u, r.name, r.inner?.name ?? false, prof))))).catch(() => []);
         const live = await side(url, [0, 1]), want = live.filter((r) => r.state === 'pressed' && r.opened >= 2);
         if (want.length) {
-          const copy = await side(`${base}/${id}/mobile`, want); let dead = deadRows(live, copy), stuck = stuckRows(live, copy);
-          if (dead.length) { const l2 = want.filter((r) => dead.some((d) => d === r.name || d.startsWith(r.name + ' \u203a '))); dead = deadRows(l2, await side(`${base}/${id}/mobile`, l2)); }
-          if (stuck.length) { const l3 = want.filter((r) => stuck.includes(r.name)); stuck = stuckRows(l3, await side(`${base}/${id}/mobile`, l3)); }
-          info.menuRows = { live, copy, dead, stuck };
+          const copy = await side(`${base}/${id}/${prof}`, want); let dead = deadRows(live, copy), stuck = stuckRows(live, copy);
+          if (dead.length) { const l2 = want.filter((r) => dead.some((d) => d === r.name || d.startsWith(r.name + ' \u203a '))); dead = deadRows(l2, await side(`${base}/${id}/${prof}`, l2)); }
+          if (stuck.length) { const l3 = want.filter((r) => stuck.includes(r.name)); stuck = stuckRows(l3, await side(`${base}/${id}/${prof}`, l3)); }
+          info[prof === 'mobile' ? 'menuRows' : 'menuRowsDesktop'] = { live, copy, dead, stuck };
           if (dead.length) fail('menu-row-dead', L(`in the opened menu, \u201c${dead[0]}\u201d opens more on the live page and nothing here`));
           if (stuck.length) fail('row-stays-open', L(`in the opened menu, \u201c${stuck[0]}\u201d opens, and a second tap shuts it on the live page, not here`));
         } else info.menuRows = { live };
@@ -518,6 +534,27 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'shut'), probeMenuRow(b, `${base}/${id}/mobile`, 'shut')])).catch(() => []); return { live, copy, stays: menuStays(live, copy) }; };
         let m = await look(); if (m.stays) m = await look();
         info.menuShut = m; if (m.stays) fail('menu-stays-open', L('the opened menu\u2019s own close button shuts it on the live page, not here'));
+      }
+      // …and part way down the page it comes on the screen, and the page stays where it was once it is shut, as there
+      // (pressMenuDown). Seen twice before it holds. PRESERVE_OFF=menuDownPage
+      if (prof === 'mobile' && otherPlatform() && !ruleOff('menuDownPage') && info.phoneMenu?.copy !== 'fail') {
+        const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'down'), probeMenuRow(b, `${base}/${id}/mobile`, 'down')])).catch(() => []); return { live, copy, fault: menuDownFault(live, copy) }; };
+        let m = await look(); if (m.fault) m = await look();
+        info.menuDown = m; if (m.fault) fail('menu-down-page', L(m.fault === 'gone' ? 'opened part way down the page, the menu does not come on the screen, which it does on the live page' : 'closing the menu part way down the page moves the visitor, which it does not on the live page'));
+      }
+      // The button back to the top, half way down both pages (top-button.mjs): there, in its place, and it works. Seen twice
+      // before it holds. PRESERVE_OFF=topButtonCheck
+      if (otherPlatform() && !ruleOff('topButtonCheck')) {
+        const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'top', null, prof), probeMenuRow(b, `${base}/${id}/${prof}`, 'top', null, prof)])).catch(() => []); return { live, copy, fault: topButtonFault(live, copy) }; };
+        let t = await look(); if (t.fault) t = await look();
+        (info.topButton ||= {})[prof] = t; if (t.fault) fail('top-button', L({ gone: 'the button that goes back to the top does not show, which it does on the live page', dead: 'the button that goes back to the top does nothing when pressed', misplaced: 'the button that goes back to the top stands in another place than on the live page' }[t.fault]));
+      }
+      // A colour pressed on up to three product cards of both pages (card-colours.mjs): the photo changes here where it does
+      // there. Seen twice before it holds. PRESERVE_OFF=cardColoursCheck
+      if (otherPlatform() && !ruleOff('cardColoursCheck')) {
+        const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'colours', null, prof), probeMenuRow(b, `${base}/${id}/${prof}`, 'colours', null, prof)])).catch(() => []); return { live, copy, dead: deadColours(live, copy) }; };
+        let t = await look(); if (t.dead.length) t = await look();
+        (info.cardColours ||= {})[prof] = t; if (t.dead.length) fail('card-colours', L('pressing a colour on a product card changes its photo on the live page and does nothing here'));
       }
       // The page's fold-out rows, tapped twice on both pages (fold-rows.mjs): what opens and shuts there does so here. A
       // fault is looked at a second time before it holds. PRESERVE_OFF=foldRowsCheck
@@ -591,6 +628,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         {
           const liveE = liveM.__entrances || {}, copyE = copyM.__entrances || {};
           let lost = lostEntrances(liveE, copyE);
+          lost = lost.filter((k) => !entranceNear(copyM.__waited || {}, k));   // (held back where the check stopped, and in by the end: check.mjs waitedThenCame)
           if (lost.length) {
             const { live: live2, copy: copy3 } = await secondLook();
             const again = new Set(lostEntrances(live2.__entrances || {}, copy3.__entrances || {}));
@@ -894,7 +932,7 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
   console.error(`  check timings (s): ${Object.entries(info.timings).map(([k, v]) => `${k} ${v}`).join(', ')}`);
   const result = reasons.length ? 'fail' : notes.length ? 'ship-with-note' : 'pass';
   // What our rules did on this copy (rules.mjs), kept with the verdict.
-  const verdict = { result, reasons, notes, warnings, info: { rules: rulesRecord(siteDir, copyDir), detected: info.detected, timings: info.timings, timingParts, liveSelfDiff: info.liveSelfDiff, ...(info.loadTime ? { loadTime: info.loadTime } : {}), ...(info.resize ? { resize: info.resize } : {}), ...(info.ownCss ? { ownCss: info.ownCss } : {}), ...(info.fonts ? { fonts: info.fonts } : {}), ...(info.motion ? { motion: info.motion } : {}), ...(info.behavior ? { behavior: info.behavior } : {}), ...(info.layoutParts ? { layoutParts: info.layoutParts } : {}), ...(steadyReport ? { steady: { frozen: steadyReport.frozen } } : {}), ...(info.pins ? { pins: info.pins } : {}), ...(info.inventory ? { inventory: { addons: info.inventory.addons, site: info.inventory.site } } : {}), ...(info.controls ? { controls: Object.fromEntries(Object.entries(info.controls).map(([p, v]) => [p, { live: v.live?.counts, copy: v.copy?.counts }])) } : {}), layouts: Object.fromEntries(Object.entries(info.layouts).map(([k, c]) => [k, { diffFirstScreen: c.diffFirstScreen, diffFullPage: c.diffFullPage, stuckInvisible: c.stuckInvisible, stuckSamples: c.stuckSamples, replicaProbe: c.replicaProbe, brokenImages: c.brokenImages, blankImages: c.blankImages, mobileMenu: c.mobileMenu, dropdown: c.dropdown, gallery: c.gallery, galleries: c.galleries, replicaNotice: c.replicaNotice, pageErrors: c.pageErrors, externalRequests: c.externalRequests }])) } };
+  const verdict = { result, reasons, notes, warnings, info: { rules: rulesRecord(siteDir, copyDir), detected: info.detected, timings: info.timings, timingParts, liveSelfDiff: info.liveSelfDiff, ...(info.loadTime ? { loadTime: info.loadTime } : {}), ...(info.resize ? { resize: info.resize } : {}), ...(info.ownCss ? { ownCss: info.ownCss } : {}), ...(info.fonts ? { fonts: info.fonts } : {}), ...(info.motion ? { motion: info.motion } : {}), ...(info.behavior ? { behavior: info.behavior } : {}), ...(info.layoutParts ? { layoutParts: info.layoutParts } : {}), ...(steadyReport ? { steady: { frozen: steadyReport.frozen } } : {}), ...(info.pins ? { pins: info.pins } : {}), ...(otherPlatform() ? { presses: Object.fromEntries(['phoneMenu', 'menuShut', 'menuDown', 'topButton', 'cardColours'].filter((k) => info[k]).map((k) => [k, info[k]])) } : {}), ...(info.inventory ? { inventory: { addons: info.inventory.addons, site: info.inventory.site } } : {}), ...(info.controls ? { controls: Object.fromEntries(Object.entries(info.controls).map(([p, v]) => [p, { live: v.live?.counts, copy: v.copy?.counts }])) } : {}), layouts: Object.fromEntries(Object.entries(info.layouts).map(([k, c]) => [k, { diffFirstScreen: c.diffFirstScreen, diffFullPage: c.diffFullPage, stuckInvisible: c.stuckInvisible, stuckSamples: c.stuckSamples, replicaProbe: c.replicaProbe, brokenImages: c.brokenImages, blankImages: c.blankImages, mobileMenu: c.mobileMenu, dropdown: c.dropdown, gallery: c.gallery, galleries: c.galleries, replicaNotice: c.replicaNotice, pageErrors: c.pageErrors, externalRequests: c.externalRequests }])) } };
   fs.writeFileSync(path.join(siteDir, 'verdict.json'), JSON.stringify(verdict, null, 1));
   return verdict;
 }

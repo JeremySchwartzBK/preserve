@@ -53,6 +53,17 @@ try {
 </script></body></html>`;
   const [g1, g3] = await Promise.all([fold('', false, SLOW), fold('', true, SLOW)]), g2 = await fold('foldShut', false, SLOW);
   assert.equal(g1[2], true, 'a second press shuts the row: ' + g1[1]); assert.notEqual(g2[2], true, 'with the rule off it does not: ' + g2[1]); assert.notEqual(g3[2], true, 'nor for one the page keeps open: ' + g3[1]);
+  // A header menu the theme shows by its rules alone (the press marks the fold, nothing is written on the list), under a
+  // hidden loading bar as large as the window with a spinner in it, or over a slideshow that plays by itself
+  // (Puntaloca's "Collections", 2027-01-01).
+  const MENU = (rest) => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font:16px sans-serif}header{height:60px;position:relative;z-index:3;background:#fff}summary{height:44px;width:120px;list-style:none}.list{position:absolute;left:0;top:60px;width:300px;height:210px;margin:0;background:#cde;opacity:0;visibility:hidden}.is-open>.list{opacity:1;visibility:visible}#load{position:fixed;inset:0;opacity:0;visibility:hidden}#hero{height:600px;background:#124}#hero.b{background:#fd0}</style></head><body><header><details id="d"><summary id="row">Shop</summary><div class="list">One Two</div></details></header>${rest}
+<script>var d=document.getElementById('d');document.getElementById('row').addEventListener('click',function(e){e.preventDefault();d.open=!d.classList.contains('is-open');d.classList.toggle('is-open')});var h=document.getElementById('hero');if(h)setInterval(function(){h.classList.toggle('b')},900)
+//# sourceURL=https://theme.example/x.js
+</script></body></html>`;
+  const LOAD = MENU('<div id="load"><svg data-pv-tick="{}" width="40" height="40"></svg></div>'), HERO = MENU('<div id="hero" data-pv-gal=\'{"id":0,"auto":900}\'></div>');
+  const [l1, h1] = await Promise.all([fold('', false, LOAD), fold('', false, HERO)]), l2 = await fold('tickShown,openedByStyle', false, LOAD), h2 = await fold('openedByStyle', false, HERO);
+  assert.deepEqual([l1[0], h1[0]], [1, 1], 'the menu is kept under a hidden loading bar and over a slideshow: ' + l1[1] + h1[1]);
+  assert.deepEqual([l2[0], h2[0]], [0, 0], 'with the rules off it is not: ' + l2[1] + h2[1]);
   console.log('acts over self-moving: ok');
 } finally { await browser.close(); }
 process.exit(0);

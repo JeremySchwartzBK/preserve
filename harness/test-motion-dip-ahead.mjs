@@ -26,6 +26,11 @@ fs.writeFileSync(path.join(root, 'rises', 'desktop.html'), `<!doctype html><meta
 <div id="bar" style="height:0"></div><section>One</section><section>Two</section><footer id="f">Contact us</footer>
 <script>var f=document.getElementById('f'),n=0;function put(){var left=document.documentElement.scrollHeight-innerHeight-scrollY;f.style.transform='translateY('+(-Math.min(170,Math.max(0,left-20)))+'px)'}
 addEventListener('scroll',put,{passive:true});put();setInterval(function(){if(scrollY>1000)document.getElementById('bar').style.height=(n+=30)+'px'},700)</script>`);
+// A part held back where the check stops, a little short of the spot that sets it off, and above the window at the next
+// stop (Skinolift's words on a film, 2027-01-01): said to have waited and come in. One that never comes in is not.
+for (const [n, on] of [['waits', 1], ['stuck', 0]]) { fs.mkdirSync(path.join(root, n));
+  fs.writeFileSync(path.join(root, n, 'desktop.html'), `<!doctype html><meta charset="utf-8"><style>body{margin:0;font:24px sans-serif}section{height:900px}#w{position:absolute;left:80px;top:1700px;width:400px;height:60px;background:#933;color:#fff;opacity:.01;transform:translateY(20px);transition:opacity .6s,transform .6s}#w.on{opacity:1;transform:none}</style>
+<section>One</section><section>Two<div id="w" data-pv-reveal="{}">Words on a film</div></section><section>Three</section><section>End</section><script>var w=document.getElementById('w');addEventListener('scroll',function(){if(${on}&&w.getBoundingClientRect().top<600)w.classList.add('on')},{passive:true})</script>`); }
 const srv = await serve(root), browser = await launch();
 try {
   const at = (p) => `http://127.0.0.1:${srv.address().port}/${p}/desktop`;
@@ -45,6 +50,12 @@ try {
   process.env.PRESERVE_OFF = 'linkedByShift';
   const was = await probeMotion(browser, at('rises'), 'desktop');
   assert.ok(foot(was) > 0, 'rule off: the growing page makes it read as sliding in: ' + JSON.stringify(was.__entrances));
+  delete process.env.PRESERVE_OFF;
+  const [w, st] = await Promise.all(['waits', 'stuck'].map((n) => probeMotion(browser, at(n), 'desktop', { isCopy: true })));
+  assert.ok(Object.keys(w.__waited || {}).length === 1 && !Object.keys(w.__entrances).length, 'waited, and came in between two stops: ' + JSON.stringify([w.__waited, w.__entrances]));
+  assert.equal(Object.keys(st.__waited || {}).length, 0, 'one that never comes in has not: ' + JSON.stringify(st.__waited));
+  process.env.PRESERVE_OFF = 'waitedThenCame';
+  assert.ok(!(await probeMotion(browser, at('waits'), 'desktop', { isCopy: true })).__waited, 'rule off: nothing is said of it');
   console.log('motion dip ahead: ok');
 } finally { await browser.close(); srv.close(); }
 process.exit(0);

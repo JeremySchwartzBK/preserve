@@ -71,5 +71,20 @@ const self = async (off) => { process.env.PRESERVE_OFF = off; const q = await b.
 const own = await self(''), was = await self('picksMarked');
 assert.deepEqual(own.r, [0, 2, 1, 0], 'it opens on the first slide and each label brings its own: ' + JSON.stringify(own));
 assert.notDeepEqual(was.r, [0, 2, 1, 0], 'with the rule off each label brings another slide: ' + JSON.stringify(was));
+// Dots lit a beat off their slides by the site itself, the first for two slides and the third for none, each bringing up its
+// own when pressed: the copy lights the dot of the slide on show, one at a time (Little Big Bikes, 2027-01-01).
+process.env.PRESERVE_OFF = '';
+const off = html.replace(/<script id="site">[\s\S]*?<\/script>/, `<script id="site">var i = 0, L = [0, 0, 1, 3, 4], sl = [].slice.call(document.querySelectorAll('.slide')), dots = [].slice.call(document.querySelectorAll('.slideDot'));
+function show(k) { i = (k + ${N}) % ${N}; sl.forEach(function (e, j) { e.className = 'slide' + (j === i ? ' sqs-active-slide' : ''); e.style.opacity = j === i ? '1' : '0'; }); setTimeout(function () { dots.forEach(function (d, k) { d.classList.toggle('is-primary', k === L[i]); }); }, 300); }
+var t; function play() { clearInterval(t); t = setInterval(function () { show(i + 1); }, 2000); } dots.forEach(function (d, k) { d.onclick = function () { show(k); play(); }; }); show(0); play();</script>`).replace(/<button data-previous[\s\S]*?Next<\/button>\s*<\/div>/, '').replace('</body>', '</div></body>').replace('class="customSlideButtons"', 'class="customSlideButtons" style="position:absolute;left:0;bottom:0"').replace(' active-slide"', '"');
+const lights = async (rulesOff) => {
+  process.env.PRESERVE_OFF = rulesOff; const p = await b.newPage({ viewport: { width: 1100, height: 700 } }); await p.setContent(off); await p.waitForTimeout(300);
+  const r = (await recordGalleries(p, { watchMs: 5000, maxSteps: 14, maxMs: 40000 })).find((x) => x.steps), q = await b.newPage({ viewport: { width: 1100, height: 700 } });
+  await q.setContent((await p.content()).replace(/<script id="site">[\s\S]*?<\/script>/, '').replace('</body>', GALLERY_SCRIPT + '</body>')); await q.waitForTimeout(300);
+  const o = new Set(); let last = '', held = 0; for (let t = 0; t < 60; t++) { await q.waitForTimeout(200); const now = (await q.evaluate(() => [[...document.querySelectorAll('.slide')].findIndex((e) => e.classList.contains('sqs-active-slide')), ...[...document.querySelectorAll('.slideDot')].map((e, j) => (e.classList.contains('is-primary') ? j : -1)).filter((j) => j >= 0)].join())); held = now === last ? held + 1 : 0; last = now; if (held === 4) o.add(now); }
+  await p.close(); await q.close(); return [[...o].sort().join(' '), r];
+};
+const [good, rec] = await lights(''); assert.equal(good, '0,0 1,1 2,2 3,3 4,4', JSON.stringify(rec)); assert.ok(rec.dotsByPress, JSON.stringify(rec));
+assert.notEqual((await lights('dotsByPress'))[0], good, 'without the rule they stay off');
 await b.close();
 console.log('gallery pickers slow: ok');

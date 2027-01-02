@@ -4,7 +4,7 @@
 // Usage: node test-shown-picture.mjs
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
-import { sizesWithFiles, useShownPictures, srcsetParts, dropSidewaysSizes, lyingOnItsSide } from './shown-picture.mjs';
+import { sizesAhead, sizesWithFiles, webAddress, useShownPictures, srcsetParts, dropSidewaysSizes, lyingOnItsSide } from './shown-picture.mjs';
 
 const have = new Set(['/x/p-640.webp', '/x/q-320.webp', '/x/q-640.webp', '/x/r.jpg']);
 const saved = async (u) => have.has(u);
@@ -29,6 +29,15 @@ assert.deepEqual(srcsetParts(' /x/a.jpg 1x,\n /x/b.jpg 2x '), ['/x/a.jpg 1x', '/
 assert.deepEqual(srcsetParts('/i/w_100,h_50/a.jpg 100w, /i/w_200,h_100/a.jpg 200w'), ['/i/w_100,h_50/a.jpg 100w', '/i/w_200,h_100/a.jpg 200w']);
 assert.deepEqual(srcsetParts('/x/a.jpg, /x/b.jpg 2x'), ['/x/a.jpg', '/x/b.jpg 2x']);
 assert.equal(await sizesWithFiles('/x/q-320.webp 320w,/x/q-640.webp 640w,/x/none.webp 900w', saved), '/x/q-320.webp 320w, /x/q-640.webp 640w');
+// Sizes the capture server would answer with another size of the picture are left out where a true one is held (Letao, 2027-01-02).
+{
+  const all = async () => true, l = '/f/x/h.com/a.jpg?w=550 550w, /f/x/h.com/a.jpg?w=1100 1100w, /f/x/h.com/a.jpg?w=1445 1445w, /f/x/h.com/a.jpg?w=2134 2134w';
+  const got = new Set(['https://h.com/a.jpg?w=1100', 'https://h.com/a.jpg?w=1445', 'https://s.com/b.jpg?w=2']), held = (u) => got.has(webAddress(u, 'f', 'https://s.com'));
+  assert.equal(await sizesWithFiles(l, all, held), '/f/x/h.com/a.jpg?w=1100 1100w, /f/x/h.com/a.jpg?w=1445 1445w');
+  assert.equal(await sizesWithFiles('/b.jpg?w=1 1x, /b.jpg?w=2 2x', all, held), '/b.jpg?w=2 2x', "a path of the site's own");
+  assert.equal(await sizesWithFiles('/c.jpg?w=1 1x, /c.jpg?w=2 2x', all, held), '/c.jpg?w=1 1x, /c.jpg?w=2 2x', 'none held: all stay');
+  assert.equal(await sizesWithFiles(l, all), l, 'without the list of what is held nothing changes');
+}
 // Sizes that hold the picture lying on its side (outdoorstoreborn.de, 2026-12-26): the upload carries a note that
 // turns it upright, its smaller versions lost the note and were not turned. They are left out of the list.
 {
@@ -53,5 +62,13 @@ assert.equal(await sizesWithFiles('/x/q-320.webp 320w,/x/q-640.webp 640w,/x/none
   assert.equal($s('#e').attr('srcset'), 'a/sq2.jpg 500w, a/sq.jpg 1000w', 'a square picture cannot be told');
   assert.equal($s('#f').attr('srcset'), 'a/s1080.jpg 1080w', 'a plain file we cannot read: left alone');
   assert.equal(lyingOnItsSide({ w: 3000, h: 4000, noted: true }, { w: 1080, h: 1440, noted: false }), false);
+}
+// Every listed size is asked for ahead of time, each once, never more than six at the same moment, and one that fails
+// doesn't stop the rest (Dorina, 2027-01-01).
+{
+  const asked = []; let now = 0, most = 0;
+  const lists = [Array.from({ length: 20 }, (_, i) => `/a.jpg?width=${i} ${i + 1}w`).join(', '), '/a.jpg?width=3 4w, /b.jpg 2x', ''];
+  const n = await sizesAhead(lists, async (u) => { asked.push(u); most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 5)); now--; if (u === '/a.jpg?width=2') throw new Error('gone'); });
+  assert.equal(n, 21); assert.equal(asked.length, 21); assert.equal(new Set(asked).size, 21); assert.equal(most, 6);
 }
 console.log('shown picture: ok');

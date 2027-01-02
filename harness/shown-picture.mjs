@@ -25,10 +25,29 @@ export function srcsetParts(v) {
 }
 
 // A list of sizes with the ones we have no file for left out ('' when none is left).
-export async function sizesWithFiles(srcset, saved) {
+// Of the rest, the capture server answers a size it never fetched with the largest one it holds of the same picture. Under
+// that size's number the browser takes the file for bigger or smaller than it is, and a picture as wide as its own
+// measure draws at the wrong width: Letao's phone photos, 1445 px wide and listed as 2134, shrank to three quarters on
+// another screen than ours (Shopify working set, 2027-01-02). `held(address)` says whether the capture fetched that very
+// size; where it did for any, the borrowed ones are left out and the browser picks among the true ones.
+export async function sizesWithFiles(srcset, saved, held = null) {
   const keep = [];
   for (const c of srcsetParts(srcset)) { const u = c.trim().split(/\s+/)[0]; if (u && await saved(u)) keep.push(c.trim()); }
-  return keep.join(', ');
+  const own = held ? keep.filter((c) => held(c.split(/\s+/)[0])) : [];
+  return (own.length ? own : keep).join(', ');
+}
+// The address on the web of one written in the capture ("/frozen-opt/x/<host>/<path>", or a path of the site's own).
+export const webAddress = (u, variant, origin) => { const s = String(u), x = `/${variant}/x/`; try { return s.startsWith(x) ? 'https://' + s.slice(x.length) : new URL(s, origin || undefined).href; } catch { return s; } };
+
+// Every size the page lists, asked for a few at a time before the page is gone through one address after the other.
+// Dorina's page lists 3,700 sizes of 370 photos on the store's own address; one by one they took longer than the export
+// has (Shopify working set, 2027-01-01). get(address) keeps its answer, so the walk that follows finds each one ready.
+// Six at once, as a browser asks one host. Returns how many there were.
+export async function sizesAhead(srcsets, get, atOnce = 6) {
+  const list = [...new Set(srcsets.flatMap((v) => srcsetParts(v).map((c) => c.trim().split(/\s+/)[0])).filter(Boolean))];
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(atOnce, list.length) }, async () => { while (i < list.length) { const u = list[i++]; try { await get(u); } catch { /* the walk meets it again and says so */ } } }));
+  return list.length;
 }
 
 // Each picture marked with what was on screen at capture (data-preserve-current) is shown from that file when its
