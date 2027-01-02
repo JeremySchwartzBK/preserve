@@ -23,6 +23,13 @@ try {
   assert.equal(a.h, 'visible', 'the page scrolls again');
   await p.evaluate(() => scrollTo(0, 500)); assert.equal(await p.evaluate(() => scrollY), 500);
 
+  // A site whose own code puts the lock back (Rosie Ray's review app): the same step frees the page again, and in the
+  // instant of saving nothing comes after it.
+  await p.evaluate(() => { new MutationObserver(() => { if (!document.body.matches('.ps-modal-lightbox-open')) document.body.classList.add('ps-modal-lightbox-open'); }).observe(document.body, { attributes: true, attributeFilter: ['class'] }); document.body.classList.add('ps-modal-lightbox-open'); });
+  assert.equal(await p.evaluate(unlockRoot), 1); assert.match((await st(p)).cls, /ps-modal-lightbox-open/, 'the site locks it again');
+  const saved = await p.evaluate(`(() => { (${unlockRoot})(); (${dropLockTop})(); return document.body.outerHTML.split('>')[0]; })()`);
+  assert.doesNotMatch(saved, /lightbox-open/, 'the saved page is free'); assert.match(saved, /site loaded/);
+
   // Style written straight on the body (a lightbox script) is undone the same way.
   await p.setContent(page('site'));
   await p.evaluate(noteRest);
