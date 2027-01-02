@@ -27,12 +27,13 @@ const TOOLS = ([max, PROPS]) => {
   const seen = (e) => e.checkVisibility({ checkVisibilityCSS: true }); // (a card may still be waiting to fade in)
   const one = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const small = (e) => { const r = e.getBoundingClientRect(); return r.width >= 8 && r.width <= 90 && r.height >= 8 && r.height <= 90; };
-  const clear = (e, top) => { let o = 1; for (let a = e; a && a !== top.parentElement; a = a.parentElement) o *= +getComputedStyle(a).opacity; return o; };
+  const clear = (e, top, all) => { let o = 1; for (let a = e; a && a !== top.parentElement && !all.every((x) => a !== x && a.contains(x)); a = a.parentElement) o *= +getComputedStyle(a).opacity; return o; };
   const photos = (card) => { const q = card.getBoundingClientRect(); return [...card.querySelectorAll('img')].filter((i) => { const r = i.getBoundingClientRect(); const x = r.left + r.width / 2; return r.width >= 100 && r.height >= 80 && x > q.left && x < q.right; }); };
   const T = window.__pvCC = {
     photos,
-    // The photo one sees: of several in the same place, the last one that is not see-through.
-    photo: (card) => photos(card).filter((i) => i.checkVisibility({ checkVisibilityCSS: true }) && clear(i, card) > 0.5).pop() || null,
+    // The photo one sees: of several in the same place, the last one that is not see-through. (What holds them all does not
+    // count: a card that waits to fade in is see-through as a whole, and its colours answer all the same. Burnside.)
+    photo: (card) => { const all = photos(card); return all.filter((i) => i.checkVisibility({ checkVisibilityCSS: true }) && clear(i, card, all) > 0.5).pop() || null; },
     address: (i) => { if (!i) return null; const u = i.currentSrc || i.src; return /^https?:/.test(u) ? u : null; },
     words: (card, P) => [...card.querySelectorAll('*')].filter((e) => !P.contains(e) && !e.children.length && one(e.textContent) && !e.closest('script,style,noscript,template,svg,select') && e.checkVisibility()),
     parts: (c) => [c, ...c.querySelectorAll('*')].slice(0, 8),
@@ -84,7 +85,9 @@ export async function recordCardColours(page, { touch = false, maxCards = 60, bu
       await p.evaluate(async () => { const H = Math.min(document.documentElement.scrollHeight, 20000); for (let y = 0; y < H; y += innerHeight * 0.9) { scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 120)); } });
       await p.evaluate(markPromos).catch(() => 0); await p.evaluate(TOOLS, [maxCards, PROPS]);
       await p.evaluate(() => { const T = window.__pvCC; T.L = T.cards(); for (const g of T.L) { const f = T.photo(g.card); g.own = f && T.path(f, g.card); g.words = T.words(g.card, g.P).map((e) => [T.path(e, g.card), e.tagName]); } });
-      const read = (i) => p.evaluate((i) => { const T = window.__pvCC, g = T.L[i], f = T.photo(g.card); for (const m of T.photos(g.card)) if (m.loading === 'lazy') m.loading = 'eager'; return { busy: g.card.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition && a.playState === 'running').length, u: T.address(f), at: f && T.path(f, g.card), look: g.cs.map(T.look), w: T.words(g.card, g.P).map((e) => [e.tagName, e.textContent]) }; }, i);
+      // (A cross-fade is taken to its end: a tab behind another is hardly ever drawn, so there it stood still and the colour
+      // before was read as this one's. Burnside's phone page kept 2 of its 16 cards.)
+      const read = (i) => p.evaluate((i) => { const T = window.__pvCC, g = T.L[i], f = T.photo(g.card); for (const m of T.photos(g.card)) if (m.loading === 'lazy') m.loading = 'eager'; for (const a of g.card.getAnimations({ subtree: true })) if (a instanceof CSSTransition && a.playState === 'running') a.finish(); return { busy: g.card.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition && a.playState === 'running').length, u: T.address(f), at: f && T.path(f, g.card), look: g.cs.map(T.look), w: T.words(g.card, g.P).map((e) => [e.tagName, e.textContent]) }; }, i);
       const still = async (i, first) => { await sleep(first); let a = await read(i); for (const end = Date.now() + 2000; Date.now() < end;) { await sleep(150); const b = await read(i); if (!b.busy && JSON.stringify(a) === JSON.stringify(b) && b.u) { a = b; break; } a = b; } return a; };
       for (const sig of sigs) {
         if (Date.now() - t0 > budgetMs) { out.late = (out.late || 0) + 1; continue; }
@@ -95,13 +98,18 @@ export async function recordCardColours(page, { touch = false, maxCards = 60, bu
             const g = window.__pvCC.L[i], c = g.hit[k], spot = () => { const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
             if (!k) { g.card.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); await new Promise((r) => setTimeout(r, 350)); }
             let a = spot(); if (a[1] < 90 || a[1] > innerHeight - 60 || a[0] < 4 || a[0] > innerWidth - 4) { c.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); await new Promise((r) => setTimeout(r, 200)); a = spot(); }
-            return window.__pvCC.spot(c, g.cs[k]);
+            // The dot stands still, with nothing over it (photos above still load and push the page down; a loading sign passes).
+            let at = null, last = null;
+            for (let t = 0; t < 12; t++) { at = window.__pvCC.spot(c, g.cs[k]); if (at && last && Math.abs(at[0] - last[0]) < 1 && Math.abs(at[1] - last[1]) < 1) return at; last = at; await new Promise((r) => setTimeout(r, t < 2 ? 60 : 150)); if (t === 5) { c.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); last = null; } }
+            return at;
           }, [i, k]);
           if (!at) break;
           let over = null, o = null;
           if (touch) await p.touchscreen.tap(...at);
           else { await p.mouse.move(...at, { steps: 2 }); over = (await still(i, 250)).u; await p.mouse.click(...at); const v = await still(i, 250); o = [v.u, v.at]; await p.mouse.move(1, 1); }
-          const v = await still(i, 300); if (!v.u) break;
+          let v = await still(i, 300); if (!v.u) break;
+          // (The first touch can come before the theme listens: a dot that changed nothing is touched once more.)
+          if (touch && k && v.u === was) { await p.touchscreen.tap(...at); v = await still(i, 300); if (!v.u) break; }
           if (v.u !== was) { if (!touch && over === v.u) alone++; else press++; } was = v.u; stops.push({ ...v, o });
         }
         if (stops.length !== n || new Set(stops.map((x) => x.u)).size < 2) continue;
