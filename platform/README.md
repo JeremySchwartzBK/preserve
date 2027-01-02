@@ -95,3 +95,27 @@ SUPABASE_PROJECT_REF=<ref> node db.mjs record schema.sql ... --yes # record only
 - A staging project gets the same files with the same tool (its own ref): apply there first, then live.
 - Outside the cloud workspace set `SUPABASE_ACCESS_TOKEN`; inside it, `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt`.
 - `bash test-db.sh` checks the tool on a throwaway local Postgres (`test-db-record.mjs`).
+
+## Going live (one way, since the 2027-01-02 code review)
+
+Every go-live runs through the deploy button: GitHub, Actions, "deploy", "Run workflow". It deploys the commit main is on,
+whole, one deploy at a time (a second press waits for the first). Do not deploy by hand with wrangler, and do not build a
+deploy from the live files plus one change: on 2027-01-02 two hand deploys of the host six seconds apart left one of them
+overwritten, and the live app had come to match no commit at all.
+
+- Before it deploys anything the button runs the tests and `node db.mjs check`: the go-live stops if a database file in
+  the code was never loaded, or was edited since. A file that is meant to wait is named in `schema-not-live.txt`. Load a
+  file with `node db.mjs apply <file> --yes`, which writes the record too; never by pasting SQL.
+- `node whats-live.mjs` says what is live now, from Cloudflare and the database: which commit each piece came from and
+  how far main is ahead. Trust it over any note.
+- To go back: the runner by its image tag (the button's "runner_tag"); the app and viewer by Cloudflare Pages' own
+  earlier deployment; the host by running the button on the earlier commit's code (revert the merge, press again).
+- Something merged that must not be live yet needs a switch that is off (a setting in the database, or a secret that is
+  not set), because the next press of the button ships it.
+
+## Second copy of accepted Preserves
+
+`backup.mjs`: the runner's upkeep copies each accepted version (its pages and shared files) once to the bucket named by
+`PRESERVE_BACKUP_BUCKET`, never overwrites or deletes there while the Preserve exists, and removes a deleted Preserve's
+backup 30 days after the delete. Off until that secret is set on the host and `schema-backup.sql` is loaded.
+`node backup.mjs status|backup|restore <id> <version>` by hand. Test: `node test-backup.mjs`.

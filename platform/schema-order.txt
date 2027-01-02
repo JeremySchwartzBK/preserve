@@ -37,3 +37,4 @@ schema-portfolio-audit.sql
 schema-add-pages.sql
 schema-pages-later.sql
 schema-handback-email.sql
+schema-backup.sql

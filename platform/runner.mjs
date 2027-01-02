@@ -21,6 +21,7 @@ import { spawn, execFileSync, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { cloudflareStore, uploadPages, setCopy, setNames, deleteCopyFiles } from './worker/copy-store.mjs';
 import { storeCapture, deleteCapture, capturePrefix } from './capture-store.mjs';
+import { backupStore, backupCopy, purgeBackup } from './backup.mjs';
 import { refuseAddress, jobEnv } from './address-guard.mjs';
 import { mintReviewToken } from './review-token.mjs';
 import { spotMessage, pageMessage, groupMessage, MOVES, HIDDEN } from '../app/review-messages.js';
@@ -458,6 +459,28 @@ async function main() {
       await deleteCapture(store, k);
       await sql(`update copy_capture set deleted_at = now(), deleted_why = ${lit(k.why)} where id = ${lit(k.id)}`);
       log('capture deleted', k.prefix, k.why);
+    }
+  }
+
+  // The second copy of accepted Preserves (backup.mjs), once PRESERVE_BACKUP_BUCKET names its bucket: each accepted
+  // version is copied there once, a few Preserves a pass, and a deleted Preserve's backup goes 30 days after the delete.
+  // One that fails is logged and tried again next pass; it never holds up the others.
+  const backups = backupStore();
+  async function backupAccepted() {
+    if (!backups) return;
+    for (const c of await sql(`select id, live_version from copy where live_version is not null and backed_up_version is distinct from live_version order by updated_at limit 5`)) {
+      try {
+        const r = await backupCopy(store, backups, { id: c.id, version: c.live_version });
+        await sql(`update copy set backed_up_version = ${lit(c.live_version)}, backed_up_at = now() where id = ${lit(c.id)} and live_version = ${lit(c.live_version)}`);
+        log('backup made', c.id, `v${c.live_version}`, `${r.copied} of ${r.files} files copied`);
+      } catch (e) { log('backup failed', c.id, e.message); }
+    }
+    for (const t of await sql(`select copy_id from copy_tombstone where backup_cleared_at is null and deleted_at < now() - interval '30 days' limit 20`)) {
+      try {
+        const n = await purgeBackup(backups, t.copy_id);
+        await sql(`update copy_tombstone set backup_cleared_at = now() where copy_id = ${lit(t.copy_id)}`);
+        if (n) log('backup removed', t.copy_id, `${n} files`);
+      } catch (e) { log('backup not removed', t.copy_id, e.message); }
     }
   }
 
@@ -971,7 +994,7 @@ async function main() {
   // as they start), so each waits a moment to hear before beginning.
   let upkeepOff = false;
   async function upkeep() {
-    let full = 0, swept = 0, adobeAt = 0;
+    let full = 0, swept = 0, adobeAt = 0, backedAt = 0;
     if (process.env.PORT && !once) await new Promise((s) => setTimeout(s, 5000));
     while (!stopping) {
       if (upkeepOff) { await new Promise((s) => setTimeout(s, 3000)); continue; }
@@ -989,6 +1012,7 @@ async function main() {
         if (ids.length) lastBusy = Date.now();
         await syncServing(ids);
         if (Date.now() - swept > 15 * 60e3) { swept = Date.now(); await sweepCaptures().catch((e) => log('capture sweep failed', e.message)); }
+        if (Date.now() - backedAt > 5 * 60e3) { backedAt = Date.now(); await backupAccepted().catch((e) => log('backup pass failed', e.message)); }
         if (Date.now() - adobeAt > 60e3) { adobeAt = Date.now(); await adobeUpkeep().catch((e) => log('adobe upkeep failed', e.message)); }
       } catch (e) { log('upkeep error', e.message); }
       if (once) return;
