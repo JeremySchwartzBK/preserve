@@ -567,7 +567,7 @@ export const stuckRows = (live, copy) => (live || []).filter((l) => l.folds === 
 export async function pressMenuShut(page, openMenu) {
   await page.evaluate(LEVELS_INIT);
   const before = await page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
-  await page.evaluate(() => addEventListener('pointerdown', (e) => { window.__pvTap = [Math.round(e.clientX), Math.round(e.clientY)]; }, true));
+  await page.evaluate(() => addEventListener('pointerdown', (e) => { window.__pvTap = [Math.round(e.clientX), Math.round(e.clientY)]; window.__pvTapOn = e.target.closest('button,a,summary,label,[role=button]') || e.target; }, true));
   if (!(await openMenu())) return { state: 'shut' };
   const from = page.url().split('#')[0], opener = await page.evaluate(() => window.__pvTap || null);
   await sleep(900);
@@ -591,13 +591,23 @@ export async function pressMenuShut(page, openMenu) {
     signs.unshift(...more.filter((m) => !signs.some((s) => s.named && Math.hypot(s.at[0] - m.at[0], s.at[1] - m.at[1]) < 12)));
   }
   const goes = !!opener && !ruleOff('menuSignPlain') && await page.evaluate(([x, y]) => { const l = document.elementFromPoint(x, y)?.closest('a[href]'); return !!l && !/^(#.*|javascript:.*)?$/.test(l.getAttribute('href')); }, opener);
+  // (The menu's own button may have moved as the menu opened: Primitive Skate's header slides up over its announcement bar,
+  // and the spot pressed first then lies under the menu's first row, which read as a menu that cannot be closed; 2027-01-02.
+  // PRESERVE_OFF=menuButtonMoved)
+  const moved = opener && !ruleOff('menuButtonMoved') ? await page.evaluate(([x, y]) => { const e = window.__pvTapOn; if (!e || !e.isConnected) return null;
+    const r = e.getBoundingClientRect(), a = Math.round(r.left + r.width / 2), b = Math.round(r.top + r.height / 2), h = r.width > 4 && r.height > 4 && document.elementFromPoint(a, b), l = e.closest('a[href]');
+    return h && (e === h || e.contains(h)) && Math.hypot(a - x, b - y) > 12 && r.width <= 100 && !(l && !/^(#.*|javascript:.*)?$/.test(l.getAttribute('href'))) ? [a, b] : null; }, opener) : null;
+  if (moved) signs.push({ at: moved });
   if (opener && !goes) signs.push({ at: opener });
   for (const s of signs) {
     await page.touchscreen.tap(...s.at); await sleep(1100);
     if (page.url().split('#')[0] !== from) return { state: 'left the page' };
     // (Up to a third may be left: a slideshow beside the menu turned while it was open, and two of its links were counted as
     // the menu's, so Little Big Bikes' menu read as open when it had shut; 2027-01-02. PRESERVE_OFF=menuShutThird)
-    const left = await now().catch(() => open); if (open.filter((k) => left.includes(k)).length <= open.length * (ruleOff('menuShutThird') ? 0.2 : 0.34)) return { state: 'pressed', shut: true, at: s.at, open: open.length, seen };
+    const left = await now().catch(() => open); const swapped = !ruleOff('menuSwapped') && left.filter((k) => !before.includes(k) && !open.includes(k)).length >= 3;
+    // (Another list in its place is no shut menu: a tab inside Penny Skateboards' menu swaps its whole list, and a press on
+    // it read as the menu shutting, in a copy whose X did nothing; 2027-01-02. PRESERVE_OFF=menuSwapped)
+    if (!swapped && open.filter((k) => left.includes(k)).length <= open.length * (ruleOff('menuShutThird') ? 0.2 : 0.34)) return { state: 'pressed', shut: true, at: s.at, open: open.length, seen };
   }
   return { state: signs.length ? 'pressed' : 'no sign', shut: false, open: open.length, seen };
 }
