@@ -1318,8 +1318,19 @@ export async function recordGalleries(page, opts = {}) {
 // plays by itself is pressed soon after it has turned, so its own next turn can't be taken for an answer.
 // cfg.press: 1 = on, wherever it is pressed; 2 = back from the left half. PRESERVE_OFF=galleryPress
 const PRESS_NOT = 'a[href],button,[role="button"],input,select,textarea,label,summary,video,audio,iframe,[contenteditable],[class*="lightbox" i],[data-lightbox],[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick]';
+// A finger's tap is taken by a link near it, not only by what lies right under it: Christchurch Weddings' phone page went
+// to its Love Notes page so, in place, and that page was saved as the copy (2027-01-02). While we press, a click that
+// lands on a link or a button is swallowed and the press counts for nothing. And where a press led away all the same, the
+// page is not pressed again when it is captured anew. PRESERVE_OFF=pressHoldsLinks
+const pressedAway = new Set();
 async function pressTests(page, out) {
-  const touch = (page.viewportSize()?.width || 1440) < 768, url = page.url();
+  const touch = (page.viewportSize()?.width || 1440) < 768, url = page.url(), holds = !ruleOff('pressHoldsLinks');
+  if (holds && pressedAway.has(url)) return;
+  if (holds) await page.evaluate((not) => { window.__pvPressEat = (e) => { if (e.target.closest?.(not)) { window.__pvPressAte = 1; e.preventDefault(); e.stopImmediatePropagation(); } }; addEventListener('click', window.__pvPressEat, true); }, PRESS_NOT).catch(() => {});
+  try { await pressEach(page, out, touch, url, () => pressedAway.add(url)); }
+  finally { if (holds) await page.evaluate(() => removeEventListener('click', window.__pvPressEat, true)).catch(() => {}); }
+}
+async function pressEach(page, out, touch, url, wentAway) {
   for (const r of out) {
     if (r.strip || r.id === undefined || !(r.steps > 1)) continue;
     try {
@@ -1353,9 +1364,11 @@ async function pressTests(page, out) {
       const press = async (f) => {
         const was = await quiet(), q = was === null ? null : await page.evaluate((v) => window.__pvPr.at(v), f);
         if (!q) { if (process.env.PV_DEBUG_PRESS) console.error('press', r.id, f, 'not pressed', was, await page.evaluate((v) => { const g = window.__pvPr.g, b = g.getBoundingClientRect(), e = document.elementFromPoint(b.left + b.width * v, b.top + b.height / 2); return [Math.round(b.top), Math.round(b.height), e && e.outerHTML.slice(0, 160)]; }, f)); return null; }
+        await page.evaluate(() => { window.__pvPressAte = 0; });
         if (touch) await page.touchscreen.tap(q.x, q.y); else await page.mouse.click(q.x, q.y);
         await sleep(Math.min(1100, at.auto ? at.auto - 1700 : 1100));
-        if (page.url() !== url) return { gone: true };
+        if (page.url() !== url) { wentAway(); return { gone: true }; }
+        if (await page.evaluate(() => window.__pvPressAte)) return null;
         const now = await on(); if (process.env.PV_DEBUG_PRESS) console.error('press', r.id, f, was, '->', now); return { was, now, went: now !== was };
       };
       // (The recording put the first slide back by hand, and the site's own count may stand on the last one: its next step

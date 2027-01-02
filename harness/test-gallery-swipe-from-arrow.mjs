@@ -102,5 +102,24 @@ ${body ? `g.addEventListener('click', function (e) { ${body}; });` : ''} })();</
   const self = await pressed({ every: 3500 }); assert.ok(self.auto > 3000); assert.equal(self.press, 1, 'one that plays by itself too');
   assert.ok(!(await pressed({ every: 3500, body: '' })).press, 'its own turn is not taken for an answer');
   assert.equal((await pressed({ off: true })).got, '0,0,0,0', 'with the rule off the copy does nothing');
+  // A tap that a link takes after all (a finger's tap goes to a link near it) leads nowhere while we press: a site that
+  // changes pages in place had its other page saved as the phone copy (2027-01-02). PRESERVE_OFF=pressHoldsLinks
+  const taken = async (off) => {
+    if (off) process.env.PRESERVE_OFF = 'pressHoldsLinks'; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.mobile.context });
+    const src = `<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0"><style>.slide{position:absolute;inset:0}</style><div class="sqs-gallery-block-slideshow" style="position:relative;width:360px;height:400px">
+${[0, 1, 2, 3].map((j) => `<div class="slide${j ? '' : ' sqs-active-slide'}" style="opacity:${j ? 0 : 1};background:hsl(${j * 80},60%,60%)"></div>`).join('')}<a href="/other" style="position:absolute;inset:0;pointer-events:none">More</a></div>
+<button class="next" aria-label="next">next</button><script id="site">(function () { var s = [].slice.call(document.querySelectorAll('.slide')), i = 0, a = document.querySelector('a');
+document.querySelector('.next').addEventListener('click', function () { i = (i + 1) % 4; s.forEach(function (e, n) { e.style.opacity = n === i ? 1 : 0; e.classList.toggle('sqs-active-slide', n === i); }); });
+s[0].parentElement.addEventListener('click', function () {});
+addEventListener('touchstart', function () { a.style.pointerEvents = 'auto'; }, true); addEventListener('touchend', function () { setTimeout(function () { a.style.pointerEvents = 'none'; }, 500); }, true);
+document.addEventListener('click', function (e) { if (e.target === a) { e.preventDefault(); history.pushState(null, '', '/other'); } }); })();</script></body>`;
+    await ctx.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: src }));
+    const q = await ctx.newPage(); await q.addInitScript(LISTEN_INIT); await q.goto('https://a.test/' + (off ? 'off' : 'on')); await q.waitForTimeout(300);
+    const out = await recordGalleries(q, { maxMs: 60000 }), u = new URL(q.url()).pathname; await ctx.close();
+    if (process.env.DBG) console.log(off, u, JSON.stringify(out).slice(0, 300)); return { u, press: out?.[0]?.press };
+  };
+  const heldOn = await taken(false); assert.equal(heldOn.u, '/on', 'a link that takes the tap leads nowhere'); assert.ok(!heldOn.press);
+  assert.equal((await taken(true)).u, '/other', 'without the rule the page goes elsewhere');
   console.log('ok test-gallery-swipe-from-arrow');
 } finally { await b.close(); }
