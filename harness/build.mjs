@@ -2533,6 +2533,10 @@ n=n.filter(function(x){return code.indexOf(x)>=0});if(!n.length)return;d.ask=1;L
 if(!L.length)return;var ob=new MutationObserver(function(R){var f=[];R.forEach(function(r){var a=(r.oldValue||'').split(/\\s+/);L.forEach(function(q){q[1].forEach(function(x){if(f.indexOf(x)<0&&(a.indexOf(x)>=0)!==r.target.classList.contains(x))f.push(x)})})});
 if(f.length)L.forEach(function(q){if(q[0].own||!q[1].some(function(x){return f.indexOf(x)>=0}))return;q[0].own=1;var i=D.indexOf(q[0]);if(on[i]){on[i]=false;delete q[0].did}})});
 E.forEach(function(e){ob.observe(e,{attributes:true,attributeFilter:['class'],attributeOldValue:true})});ours=function(){ob.takeRecords()}})();
+// (A press that opens more than the hover of the same control does is not over when the pointer leaves: a header button
+// with a label under the pointer and a search panel on a press kept its panel open for good, as nothing closed what was
+// no longer held open; Rosie Ray, Shopify, 2027-01-02. window.__pvNoPressStays switches it off.)
+function more(o,d){var l=Object.keys(d.ch).concat(d.add||[]).map(String);return Object.keys(o.ch).concat(o.add||[]).some(function(x){return l.indexOf(String(x))<0})}
 function parts(d){var l=[];d.t.concat(Object.keys(d.ch),d.add||[]).forEach(function(id){var e=at(id);if(e&&l.indexOf(e)<0)l.push(e)});return l}
 function cover(e){var r=e.getBoundingClientRect();return r.width>=innerWidth*0.95&&r.height>=innerHeight*0.95}
 function inside(d,n){return parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&e.contains(n)})||(!!d.id&&D.some(function(o,j){return on[j]&&o.k==='n'&&o['in']===d.id&&inside(o,n)}))}
@@ -2558,7 +2562,7 @@ if(d.k==='h'){if(!hov)return;var tm;
 function enter(){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&((o.u||{}).set!=null?o.u.set===u.set:!holds(o,t)))set(j,0)});set(i,1)}
 t.addEventListener('mouseenter',function(){clearTimeout(tm);if(d.own)return;if(!d.ask)return enter();clearTimeout(d.wait);d.wait=setTimeout(function(){if(d.own||!t.matches(':hover'))return;d.ask=0;enter()},250)});
 if(u.head)addEventListener('mousemove',function(e){if(!on[i]||e.clientY>t.getBoundingClientRect().bottom||t.contains(e.target))return;if(!parts(d).some(function(p){return !wraps(d,p)&&p.contains(e.target)}))set(i,0,1)},{passive:true});
-if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
+if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0})&&(window.__pvNoPressStays||!more(o,d)))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
 t.addEventListener('click',function(e){e.preventDefault();if(d.own)return;if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&((o.u||{}).again||(u.set!=null&&(o.u||{}).set===u.set)))set(j,0,1)});set(i,1);theirs(i)}else if(u.again)set(i,0,1)})}})});

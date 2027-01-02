@@ -1215,6 +1215,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     for (const n of fresh) { const anc = []; for (let e = n.parentElement; e && e !== document.body; e = e.parentElement) anc.push([e, Object.fromEntries(['hidden', 'inert', 'aria-hidden'].concat(e === n.parentElement ? ['style'] : []).map((a) => [a, e.getAttribute(a)]))]); n.__pvAnc = anc; }
     // From here until revert, what our presses to close it again change too (Breathpod's reviews carousel: a second
     // tap moved it on, and the copy began on its second card, where a swipe shows nothing new; Nov 28 re-run).
+    if (shared) for (const n of fresh) if (n.isConnected && n.style && n.style.visibility === 'visible') n.__pvSeenVis = 1;
     if (!noise) return { n: ch.length, added: fresh.length, removed: lost };
     const U = window.__pvU = { at: new Map(), added: [], removed: [], first: new Map(), came: new WeakSet() };
     const cameU = (t) => { for (let a = t; a && a !== document.body; a = a.parentElement) if (U.came.has(a)) return true; return false; };
@@ -2433,7 +2434,11 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       // tabs that tint under the pointer and open their panels on a press had every press left out as "opens on
       // hover already", and the copy's tabs did nothing (gap row 232).
       const ownLook = st.own >= 0 && seen <= st.own * 1.1 + 0.002; delete st.own;
-      if (c.k === 'h' && (!ownLook || ruleOff('pressAfterOwnHover'))) hoverKept.add(c.i);
+      // Nor does one that only brings up a label: Rosie Ray's header shows "Search" in a small box under the pointer and
+      // opens its search panel on a press, which was never tried (Shopify working set, 2027-01-02). Smaller than a
+      // button or two (six thousandths of the window). Other platforms only. PRESERVE_OFF=pressAfterLabel
+      const label = seen < 0.006 && otherPlatform() && !ruleOff('pressAfterLabel');
+      if (c.k === 'h' && ((!ownLook && !label) || ruleOff('pressAfterOwnHover'))) hoverKept.add(c.i);
       if (c.why === 'script-link') out.scriptLinks = (out.scriptLinks || 0) + 1;
       states.push({ ...st, u: undo, why: c.why, what: `${c.tag}.${c.cls}`.slice(0, 70), seen: Math.round(seen * 1000) / 1000 }); keptKinds.add(kindOf(c));
     }
@@ -2570,7 +2575,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (same) { same.t.push(s.t); continue; }
     data.push({ sig, k: s.k, t: [s.t, ...(s.also || [])], ch, add: s.added, u: s.u, what: s.what, seen: s.seen, ...(s.pin ? { pin: s.pin } : {}), ...(s.re && s.re.length ? { re: s.re } : {}) });
   }
-  const kept = await page.evaluate(([data, permanent, home, leftNew, lists]) => {
+  const kept = await page.evaluate(([data, permanent, home, leftNew, lists, hovUndone]) => {
     const S = window.__pvActs; if (!S) return [];
     // A part a kept press moves that the site has since thrown away goes back where it stood. Tenn Travel's drawer is
     // shared: its menu button moves the menu in, its cart button the cart, and closing the cart after our presses wrote
@@ -2617,6 +2622,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         // PRESERVE_OFF=sharedMenuPanel
         if (n.__pvShown && n.getAttribute('data-pv-hide') === '') n.setAttribute('data-pv-hide', n.__pvShown);
         n.style.setProperty('display', 'none', 'important');
+        // (Put out of sight by its own style since, by a later press: a label box the site uses again each time.)
+        if (n.__pvSeenVis && n.style.visibility === 'hidden') n.style.visibility = 'visible';
         add.push(n.getAttribute('data-pv-at'));
       }
       res.push({ k: d.k, t: d.t, ch: d.ch, add, u: d.u, ...(d.pin ? { pin: d.pin } : {}), ...(d.re ? { re: d.re } : {}) });
@@ -2653,11 +2660,17 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         c.setAttribute('data-pv-hide', c.style.getPropertyValue('display')); if (!own.length) c.setAttribute('data-pv-left', ''); c.style.setProperty('display', 'none', 'important');
       }
     }
+    // What a press only takes back from the hover of its own control (a label under the pointer that goes as the opened
+    // panel covers the button) is the hover's: put back as the panel closed, the label stood there with the pointer
+    // elsewhere (Shopify, 2027-01-02). Class names alone. Other platforms only. PRESERVE_OFF=hoverOwnUndone
+    if (hovUndone) for (const r of res) if (r.k === 'c') for (const h of res) if (h.k === 'h' && h.t.some((t) => r.t.includes(t))) for (const id of Object.keys(r.ch)) {
+      const a = r.ch[id], b = h.ch[id]; if (b && a.c && b.c && Object.keys(a).length === 1 && JSON.stringify([a.c[1], a.c[0]]) === JSON.stringify(b.c)) delete r.ch[id];
+    }
     let el = document.getElementById('preserve-acts-data');
     if (!el) { el = document.createElement('script'); el.type = 'application/x-preserve-acts'; el.id = 'preserve-acts-data'; document.body.appendChild(el); }
     el.textContent = JSON.stringify(res);
     return res.map((r) => ({ k: r.k, triggers: r.t.length, changes: Object.keys(r.ch).length, added: r.add.length, u: r.u }));
-  }, [data, permanent, SHOP && !ruleOff('movedBackHome'), otherPlatform() && !ruleOff('leftNewPart'), SHOP && !ruleOff('listsBesideEachOther')]);
+  }, [data, permanent, SHOP && !ruleOff('movedBackHome'), otherPlatform() && !ruleOff('leftNewPart'), SHOP && !ruleOff('listsBesideEachOther'), otherPlatform() && !ruleOff('hoverOwnUndone')]);
   out.kept = kept.length;
   out.states = kept.map((k, i) => ({ ...k, what: data[i].what, seen: data[i].seen }));
   { const n = await page.evaluate(() => (window.__pvTimerClicksOff ? window.__pvTimerClicksOff() : 0)).catch(() => 0); if (n) out.timerClicks = n; }
