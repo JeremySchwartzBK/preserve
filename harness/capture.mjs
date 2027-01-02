@@ -18,6 +18,7 @@ import { recordHoverScrub } from './hover-scrub.mjs';
 import { recordMenuLevels, actsVars } from './menu-levels.mjs';
 import { recordCompareDrag } from './compare-drag.mjs';
 import { recordRowDots } from './row-dots.mjs';
+import { recordCardColours } from './card-colours.mjs';
 import { recordSwiperCounts } from './swiper-count.mjs';
 import { ruleOff } from './rules.mjs';
 import { turningStops, gatherStops } from './scroll-corners.mjs';
@@ -9134,6 +9135,8 @@ export async function capture(url, outDir, opts = {}) {
     if (otherPlatform() && !ruleOff('swiperCounts')) { const n = await recordSwiperCounts(page); if (n.numbers || n.lines || n.dots || n.error) (info.swiperCounts ||= {})[prof] = n; }
     // The dots under rows the browser scrolls (row-dots.mjs).
     if (otherPlatform() && !ruleOff('rowDots')) (info.rowDots ||= {})[prof] = await recordRowDots(page, { touch: prof === 'mobile' });
+    // The colours on product cards (card-colours.mjs), before the presses, which then pass them over.
+    if (otherPlatform() && !ruleOff('cardColours')) (info.cardColours ||= {})[prof] = await recordCardColours(page, { touch: prof === 'mobile' });
     // Before-and-after pictures (compare-drag.mjs): the line dragged across once.
     if (otherPlatform() && !ruleOff('compareDrag')) (info.compareDrag ||= {})[prof] = await recordCompareDrag(page, { touch: prof === 'mobile' });
     if (process.env.PRESERVE_INTERACT !== '0' && !ruleOff('interactions') && !noPress.has(prof)) (info.interactions ||= {})[prof] = await recordInteractions(page, prof, skipPress[prof] ? { skipSigs: skipPress[prof] } : {}).catch((e) => ({ error: String(e.message).split('\n')[0] }));

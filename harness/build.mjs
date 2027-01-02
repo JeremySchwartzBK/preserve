@@ -4,6 +4,7 @@
 import { HOVER_SCRUB_SCRIPT } from './hover-scrub.mjs';
 import { COMPARE_DRAG_SCRIPT } from './compare-drag.mjs';
 import { ROW_DOTS_SCRIPT } from './row-dots.mjs';
+import { CARD_COLOURS_SCRIPT } from './card-colours.mjs';
 import { ROW_PLACES_SCRIPT } from './row-places.mjs';
 import { POINTER_FIELD_SCRIPT } from './pointer-fields.mjs';
 import { SCROLLER_SCRIPT } from './scrollers.mjs';
@@ -3956,6 +3957,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-cmp]').length) $('body').append(COMPARE_DRAG_SCRIPT);
       if ($('[data-pv-row-at]').length) $('body').append(ROW_PLACES_SCRIPT);
       if ($('[data-pv-rd]').length) $('body').append(ROW_DOTS_SCRIPT);
+      if ($('[data-pv-cc]').length) $('body').append(CARD_COLOURS_SCRIPT);
       if ($('[data-pv-vplay]').length && $('video[data-pv-vbtn]').length) $('body').append(PLAYBTN_SCRIPT);
       if ($('[data-pv-film]').length && $('[data-pv-film-on]').length) $('body').append(FILM_SCRIPT);
       if ($('video[data-pv-vhov]').length) $('body').append(VHOV_SCRIPT);
