@@ -85,7 +85,10 @@ export async function probeHeaderMenus(page, places = {}, lists = {}, behind = {
     await page.mouse.move(x, y, { steps: 5 }); await sleep(800);
     places[t] = (await grid(it)).flatMap((v, k) => (v[0] !== rest[k][0] && v[1] && !rest[k][1] ? [k] : []));
     if (bare && places[t].length) behind[t] = { rest: bare, open: await page.evaluate(layersNow).catch(() => null) };
-    if (seen0 && places[t].length) { const all = (await links(true)).filter(([w]) => !seen0.has(w)); lists[t] = all.map(([w]) => w); spots[t] = Object.fromEntries(all.filter(([, q]) => q)); }
+    if (seen0 && places[t].length) {
+      // (Once they stand still: SoccerMaxx's columns slide in one after the other for over a second.)
+      let got = await links(true); for (let n = 0; n < 6; n++) { await sleep(300); const g = await links(true), same = JSON.stringify(g) === JSON.stringify(got); got = g; if (same) break; }
+      const all = got.filter(([w]) => !seen0.has(w)); lists[t] = all.map(([w]) => w); spots[t] = { ...Object.fromEntries(all.filter(([, q]) => q)), '': [Math.round(x), Math.round(y)] }; }
     // What still stands there once the pointer has left is no menu of this item's: a window that came by itself while it
     // was pointed at (Fiesta Factory's rewards sign-up counted as the menu of three items; 2026-12-30). A menu may take
     // a moment to go. PRESERVE_OFF=menusLeave
@@ -127,15 +130,16 @@ export function mixedHeaderMenus(live, copy) {
 
 // The items whose menu opens with the same links standing elsewhere in it: at least four, and four in ten of the links
 // both sides show, more than 60 pixels from where the live page has them (the whole menu a little higher or lower, for
-// a bar above the header that is left out of the copy, doesn't count; nor does a name that stands there twice).
+// a bar above the header that is left out of the copy, doesn't count; nor does a menu that moved sideways with its
+// own item, where the store has added one before it since, as Glacier did; nor a name that stands there twice).
 // Primitive Skate's Shop menu showed its six spaced columns pushed together in the corner, and Collections one long
 // list for three columns: right links, right place on the page, nothing found (Shopify, 2027-01-02).
 // PRESERVE_OFF=menuLaidOut
 export function shiftedHeaderMenus(live, copy) {
   return Object.entries(live || {}).filter(([t, a]) => {
-    const c = copy?.[t], both = Object.keys(a).filter((w) => c?.[w]); if (both.length < 4) return false;
-    const dy = both.map((w) => c[w][1] - a[w][1]).sort((x, y) => x - y)[both.length >> 1], up = Math.abs(dy) <= 80 ? dy : 0;
-    const off = both.filter((w) => Math.abs(c[w][0] - a[w][0]) > 60 || Math.abs(c[w][1] - a[w][1] - up) > 60).length;
+    const c = copy?.[t], both = Object.keys(a).filter((w) => w && c?.[w]); if (both.length < 4) return false;
+    const dy = both.map((w) => c[w][1] - a[w][1]).sort((x, y) => x - y)[both.length >> 1], up = Math.abs(dy) <= 80 ? dy : 0, along = a[''] && c[''] ? c[''][0] - a[''][0] : 0;
+    const off = both.filter((w) => (Math.abs(c[w][0] - a[w][0]) > 60 && Math.abs(c[w][0] - a[w][0] - along) > 60) || Math.abs(c[w][1] - a[w][1] - up) > 60).length;
     return off >= 4 && off >= both.length * 0.4;
   }).map(([t]) => t);
 }

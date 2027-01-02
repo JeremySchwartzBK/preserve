@@ -129,8 +129,10 @@ try {
     await p.setContent(`<style>body{margin:0;height:3000px}header{padding:${top}px 40px 0;height:70px}.sub{display:none;position:absolute;left:0;top:${top + 50}px;width:1200px;height:300px;background:#cde}header>div:hover .sub{display:block}.c{float:left;width:100px;margin-right:${gap}px}</style><header><div><a href="/s">Shop</a><div class="sub">${[1, 2, 3, 4, 5, 6].map((i) => `<div class="c"><a href="/${i}">Link ${i}</a></div>`).join('')}</div></div></header><main><a href="/m">Page</a></main>`);
     const spots = {}; await probeHeaderMenus(p, {}, {}, {}, spots); await p.close(); return spots; };
   const [wide, tight, higher] = await Promise.all([spread(80, 50), spread(0, 50), spread(80, 10)]);
-  assert.equal(Object.keys(wide.shop || {}).length, 6, JSON.stringify(wide));
+  assert.equal(Object.keys(wide.shop || {}).filter(Boolean).length, 6, JSON.stringify(wide));
   assert.deepEqual([shiftedHeaderMenus(wide, tight), shiftedHeaderMenus(wide, higher), shiftedHeaderMenus(wide, wide), shiftedHeaderMenus(wide, undefined)], [['shop'], [], [], []], JSON.stringify([tight, higher]));
+  const aside = { shop: Object.fromEntries(Object.entries(wide.shop).map(([w, [x, y]]) => [w, [x - 155, y]])) };
+  assert.deepEqual([shiftedHeaderMenus(wide, aside), shiftedHeaderMenus(wide, { shop: { ...aside.shop, '': wide.shop[''] } })], [[], ['shop']], 'a menu that moved with its item is where it belongs');
   assert.ok(/stand in other places/.test(compareBehavior({ ...live, menuSpots: wide }, { ...good, menuSpots: tight }, 'desktop')['menu-misplaced'].at(-1)?.detail));
   console.log('top bar held: ok');
 } finally { await browser.close(); srv.close(); }
