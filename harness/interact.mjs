@@ -449,19 +449,23 @@ export async function recordInteractions(page, prof, opts = {}) {
   // test, 2026-12-26). A click made by script counts as the site's answer to a press when it is made while a
   // real one is being handled (a custom arrow that clicks a hidden one), or is one of ours (see press, below); any other is from a
   // timer and is stopped while the recorder runs. What turns by itself is recorded elsewhere (timed-parts.mjs).
+  // (The site's answer can come a moment later, too: Homebred's search button loads what it needs and then clicks the
+  // opener of its window, some 10 ms on; that click was stopped and its search was left out as "nothing changed"
+  // (Shopify working set, 2027-01-02). One within 150 ms of a real click is let through,
+  // unless the same set of parts was already seen clicking by itself (tabs on a timer). PRESERVE_OFF=clickSoonAfter)
   // Other platforms. PRESERVE_OFF=timerClicks
-  if (otherPlatform() && !ruleOff('timerClicks')) await page.evaluate(() => {
-    if (window.__pvTimerClicksOff) return; let inside = false, n = 0;
+  if (otherPlatform() && !ruleOff('timerClicks')) await page.evaluate((noSoon) => {
+    if (window.__pvTimerClicksOff) return; let inside = false, n = 0, last = -1e9; const selfMade = new WeakSet();
     const T = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'keydown', 'keyup'];
     const real = () => { if (!inside) { inside = true; setTimeout(() => { inside = false; }, 0); } };
     const seen = (e) => { if (e.isTrusted) real(); };
-    const stop = (e) => { const t = performance.now(); if (e.isTrusted) { real(); return; } if (t > (window.__pvTimerClicksUntil || 0) || inside || t - (window.__pvOwnClickAt || -1e9) <= 80) return; e.stopImmediatePropagation(); e.preventDefault(); n++; };
+    const stop = (e) => { const t = performance.now(); if (e.isTrusted) { last = t; real(); return; } if (t > (window.__pvTimerClicksUntil || 0) || inside || (!noSoon && t - last <= 150 && !selfMade.has(e.target.parentNode)) || t - (window.__pvOwnClickAt || -1e9) <= 80) return; if (e.target.parentNode) selfMade.add(e.target.parentNode); e.stopImmediatePropagation(); e.preventDefault(); n++; };
     // (Only while a try is under way: each try pushes this half a minute on, so nothing of ours that clicks by script
     // in a later step is stopped if the recorder ends early.)
     window.__pvTimerClicksUntil = performance.now() + 30000;
     for (const t of T) addEventListener(t, seen, true); addEventListener('click', stop, true);
     window.__pvTimerClicksOff = () => { for (const t of T) removeEventListener(t, seen, true); removeEventListener('click', stop, true); delete window.__pvTimerClicksOff; return n; };
-  }).catch(() => {});
+  }, ruleOff('clickSoonAfter')).catch(() => {});
   // A tab that stops answering altogether (a site's own script running without end: insitro.com's, after its menu
   // links had switched pages in place a few times; custom-built sites, round 1, 2026-12-22) is given up on: every
   // look into the page waited for ever, and the capture stood still until it was stopped at 30 minutes. The capture
