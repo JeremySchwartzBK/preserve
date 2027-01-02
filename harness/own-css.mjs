@@ -552,6 +552,7 @@ async function layoutCss(base, stage, layout, report) {
       if (adopted.length) report.adopted = adopted.length;
     }
     await page.evaluate((on) => { window.__pvMeasuredKept = on; }, otherPlatform() && !ruleOff('measuredKept'));
+    await page.evaluate((on) => { window.__pvHollowVars = on; }, otherPlatform() && !ruleOff('hollowVars'));
     report.collected = await page.evaluate(() => window.__oc.collect());
     // The class names each stand-in carries at the moment its look is read, taken in the same step as the looks. The
     // saved element's names are not the stand-in's: the owner's code moves a name such as "on" from one piece to the

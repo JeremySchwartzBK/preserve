@@ -295,7 +295,12 @@
   const measuredNames = () => { if (measured) return measured; measured = new Map(); if (window.__pvMeasuredKept) try { for (const b of JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []) { const on = b.o === 'b' ? document.body : document.documentElement, v = on.style.getPropertyValue(b.n).trim(); if (b.t === 'e' && /^[\d.]+px$/.test(v) && parseFloat(v) > 0) measured.set(b.n, { on, v }); } } catch { /* none */ } return measured; };
 
   function resolveVars(el, pseudo, v, prop) {
-    let cs = null;
+    let cs = null, map = null;
+    // A variable set to nothing ("--tw-backdrop-sepia: ;") is not one that was never set, though both read as no words at
+    // all: it stands for nothing, like an empty fallback. Tailwind 3 writes every filter as a row of them, so a blur
+    // came out as "blur(4px) unset unset …", which is no value: the page behind Little Cup Coffee's open menu was sharp
+    // in the copy (Shopify, 2027-01-02). Other platforms (own-css.mjs sets the switch). PRESERVE_OFF=hollowVars
+    const hollow = (n) => { if (!window.__pvHollowVars) return false; try { map = map || el.computedStyleMap(); return map.has(n); } catch { return false; } };
     // What is inside a url() is an address, not CSS: a var() there is text the browser never fills in. Framer writes
     // its logos as a mask whose SVG says fill="var(--…)"; filled in, the address broke, the picture failed to load, and
     // the copy's logo was blank (Billow, Framer sites, 2026-12-22). Set aside while the rest is filled in.
@@ -318,7 +323,7 @@
         // An empty fallback ("var(--x,)") stands for nothing at all, and is no fault: Tailwind writes a backdrop filter
         // as a row of them, one per effect, and ramp.com's menu bar lost its blur to "unset" (2026-12-12).
         const before = all[at - 1], after = all[at + m.length];
-        return (before && !/[\s,(/]/.test(before) ? ' ' : '') + (x || (fb != null ? fb.trim() : 'unset')) + (after && !/[\s,)/;]/.test(after) ? ' ' : '');
+        return (before && !/[\s,(/]/.test(before) ? ' ' : '') + (x || (fb != null ? fb.trim() : hollow(n) ? '' : 'unset')) + (after && !/[\s,)/;]/.test(after) ? ' ' : '');
       });
     }
     // A value the variables make into no value at all ("rgb(#0d1e35)" from a colour variable a theme wraps in rgb()):
