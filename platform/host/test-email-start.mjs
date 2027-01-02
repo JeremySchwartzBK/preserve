@@ -1,6 +1,6 @@
 // Starting with just an email and the ready email (src/email-start.js). Run: node test-email-start.mjs
 import assert from 'node:assert/strict';
-import { linkToken, readLinkToken, readyEmail, readyBatchEmail, siteName, startByEmail, readyLink, sendReadyEmails, refineEmail, sendRefineEmails, pagesEmail, sendPagesEmails, ipKey, LINK_DAYS } from './src/email-start.js';
+import { linkToken, readLinkToken, readyEmail, readyBatchEmail, siteName, startByEmail, readyLink, sendReadyEmails, refineEmail, sendRefineEmails, pagesEmail, sendPagesEmails, handbackEmail, sendHandbackEmails, ipKey, LINK_DAYS } from './src/email-start.js';
 
 const S = 'test-secret';
 const tok = await linkToken(S, 'k7f2qx9m', Date.UTC(2026, 11, 22));
@@ -145,5 +145,19 @@ assert.deepEqual(marked, [], 'not marked when the send fails');
   assert.equal(sent2.length, 1); assert.equal(sent2[0].subject, '2 Preserves are ready to review');
   assert.deepEqual(marks.map((x) => x[0] + ' ' + x[1]), ['ready aaaa1111', 'ready bbbb2222', 'failed cccc3333', 'failed dddd4444']);
   assert.equal(new Set(marks.map((x) => x[2])).size, 1, 'one send time for all');
+}
+{
+  const row = { handback_id: 'h1', copy_id: 'k7f2qx9m', email: 'a@b.co', person_name: 'Ana Lee', title: '', url: 'https://oak.com/', notes: [{ issue: 'Menu', change: 'It opens again' }], unfixed: 'The map is a still picture.' };
+  const m = handbackEmail(row, 'https://app.preserve.studio/?ready=x');
+  assert.ok(m.subject === 'Your Preserve of oak.com is ready for another look', 'handback subject: ' + m.subject);
+  assert.ok(m.text.includes('- Menu: It opens again') && m.text.includes('The map is a still picture.') && m.text.includes('The Preserve Team'), 'handback body');
+  assert.ok(m.text.indexOf('mark it and let us know') > m.text.indexOf('Review your Preserve'), 'handback: note after the button');
+  const got = [], marked = [];
+  const box = async (q, ...v) => { const t = q.join('?'); if (t.includes('handback_email_outbox')) return [row]; if (t.includes('mark_handback_emailed')) marked.push(v[0]); return []; };
+  await sendHandbackEmails(env, box, async (u, o) => { got.push({ b: JSON.parse(o.body), h: o.headers }); return new Response('{}'); });
+  assert.ok(got.length === 1 && got[0].h['idempotency-key'] === 'handback-h1' && marked[0] === 'h1', 'handback sent and marked');
+  marked.length = 0;
+  await sendHandbackEmails(env, box, async () => new Response('nope', { status: 500 }));
+  assert.ok(!marked.length, 'handback: not marked when the send fails');
 }
 console.log('email start: all checks pass');
