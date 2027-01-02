@@ -206,12 +206,14 @@ section{height:900px;border-top:1px solid #999}button{width:160px;height:44px}.p
     const rec = await recordInteractions(p, 'desktop'); await p.evaluate(PUT_BACK_TAPS);
     const html = (await p.content()).replace(/<script src="https:\/\/theme\.test\/sh\.js"><\/script>/, ''); await c.close();
     // (And the menu's own X, a small link of the same kind, standing beside the menu.)
-    for (const off of ['', '<script>window.__pvNoShadeStays=1</script>']) for (const at of [[800, 600], [430, 30]]) {
-      const q = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage(); await q.setContent(html.replace('</body>', off + ACT_SCRIPT + '</body>')); await sleep(200);
+    // (What was recorded on Squarespace carries no "np": there the X stays as it was, and only the layer is held.)
+    assert.ok(html.includes('"np":1'));
+    for (const off of ['', '<script>window.__pvNoShadeStays=1</script>', '<!-- squarespace -->']) for (const at of [[800, 600], [430, 30]]) {
+      const q = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage(); await q.setContent((/squarespace/.test(off) ? html.replaceAll(',"np":1', '') : html).replace('</body>', off + ACT_SCRIPT + '</body>')); await sleep(200);
       await q.evaluate(() => scrollTo(0, 700)); await q.click('#b'); await sleep(250);
       const open = await q.evaluate(() => [scrollY, getComputedStyle(document.getElementById('m')).display]); await q.mouse.click(...at); await sleep(300);
       const shut = await q.evaluate(() => [scrollY, getComputedStyle(document.getElementById('m')).display]);
-      assert.deepEqual([open, shut], [[700, 'block'], [off ? 0 : 700, 'none']], 'a press on the layer shuts the menu and leaves the visitor in place: ' + JSON.stringify([at, open, shut, off, rec]));
+      assert.deepEqual([open, shut], [[700, 'block'], [off && !(/squarespace/.test(off) && at[0] === 800) ? 0 : 700, 'none']], 'a press on the layer shuts the menu and leaves the visitor in place: ' + JSON.stringify([at, open, shut, off, rec]));
       await q.context().close();
     }
   }

@@ -2543,7 +2543,7 @@ if(f.length)L.forEach(function(q){if(q[0].own||!q[1].some(function(x){return f.i
 E.forEach(function(e){ob.observe(e,{attributes:true,attributeFilter:['class'],attributeOldValue:true})});ours=function(){ob.takeRecords()}})();
 // (A press that opens more than the hover of the same control does is not over when the pointer leaves: a header button
 // with a label under the pointer and a search panel on a press kept its panel open for good, as nothing closed what was
-// no longer held open; Rosie Ray, Shopify, 2027-01-02. window.__pvNoPressStays switches it off.)
+// no longer held open; Rosie Ray, Shopify, 2027-01-02. Only what was recorded off Squarespace, d.np. window.__pvNoPressStays switches it off.)
 function more(o,d){var l=Object.keys(d.ch).concat(d.add||[]).map(String);return Object.keys(o.ch).concat(o.add||[]).some(function(x){return l.indexOf(String(x))<0})}
 function parts(d){var l=[];d.t.concat(Object.keys(d.ch),d.add||[]).forEach(function(id){var e=at(id);if(e&&l.indexOf(e)<0)l.push(e)});return l}
 function cover(e){var r=e.getBoundingClientRect();return r.width>=innerWidth*0.95&&r.height>=innerHeight*0.95}
@@ -2570,7 +2570,7 @@ if(d.k==='h'){if(!hov)return;var tm;
 function enter(){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&((o.u||{}).set!=null?o.u.set===u.set:!holds(o,t)))set(j,0)});set(i,1)}
 t.addEventListener('mouseenter',function(){clearTimeout(tm);if(d.own)return;if(!d.ask)return enter();clearTimeout(d.wait);d.wait=setTimeout(function(){if(d.own||!t.matches(':hover'))return;d.ask=0;enter()},250)});
 if(u.head)addEventListener('mousemove',function(e){if(!on[i]||e.clientY>t.getBoundingClientRect().bottom||t.contains(e.target))return;if(!parts(d).some(function(p){return !wraps(d,p)&&p.contains(e.target)}))set(i,0,1)},{passive:true});
-if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0})&&(window.__pvNoPressStays||!more(o,d)))on[j]=false})}},120)};
+if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0})&&(window.__pvNoPressStays||!o.np||!more(o,d)))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
 t.addEventListener('click',function(e){e.preventDefault();if(d.own)return;if(!on[i]){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='c'&&((o.u||{}).again||(u.set!=null&&(o.u||{}).set===u.set)))set(j,0,1)});set(i,1);theirs(i)}else if(u.again)set(i,0,1)})}})});
@@ -2593,8 +2593,8 @@ function veil(d,n){if(!n||n.nodeType!==1||!cover(n)||parts(d).indexOf(n)<0)retur
 // (The dark layer behind a menu can be an empty link, "#", which the site's own code keeps from leading anywhere: in the copy
 // it shut the menu and took the visitor to the top of the page, Yellowbox's phone menu, 2027-01-02.
 // window.__pvNoShadeStays before the script leaves the link be. Yellowbox's X is such a link too, a small one: one
-// that names itself a close or a toggle counts as well, 2027-01-02.)
-document.addEventListener('click',function(e){var did=0,a=e.target.closest&&e.target.closest('a[href]'),sh=a&&!window.__pvNoShadeStays&&/^#!?$/.test(a.getAttribute('href').trim())&&(cover(a)||/close|dismiss|toggle/i.test((a.getAttribute('aria-label')||'')+' '+(a.getAttribute('class')||'')));D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&(!inside(d,e.target)||(u.esc&&veil(d,e.target)))){set(i,0,1);did=1}});if(did&&sh)e.preventDefault()},true);
+// that names itself a close or a toggle counts as well, off Squarespace, 2027-01-02.)
+document.addEventListener('click',function(e){var did=0,a=e.target.closest&&e.target.closest('a[href]'),sh=a&&!window.__pvNoShadeStays&&/^#!?$/.test(a.getAttribute('href').trim())&&(cover(a)||D.some(function(d){return d.np})&&/close|dismiss|toggle/i.test((a.getAttribute('aria-label')||'')+' '+(a.getAttribute('class')||'')));D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&(!inside(d,e.target)||(u.esc&&veil(d,e.target)))){set(i,0,1);did=1}});if(did&&sh)e.preventDefault()},true);
 // A button inside what a press added that says it closes ("Close", an x) closes it, whichever way capture found to
 // close it: ramp.com's video window was found to close on Escape, so its own X was never looked for and did nothing.
 // The same for one that was in the page all along, in a part the press changed (a plugin's window frame, filled on

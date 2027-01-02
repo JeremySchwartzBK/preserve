@@ -2595,7 +2595,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (same) { same.t.push(s.t); continue; }
     data.push({ sig, k: s.k, t: [s.t, ...(s.also || [])], ch, add: s.added, u: s.u, what: s.what, seen: s.seen, ...(s.pin ? { pin: s.pin } : {}), ...(s.re && s.re.length ? { re: s.re } : {}) });
   }
-  const kept = await page.evaluate(([data, permanent, home, leftNew, lists, hovUndone]) => {
+  const kept = await page.evaluate(([data, permanent, home, leftNew, lists, hovUndone, np]) => {
     const S = window.__pvActs; if (!S) return [];
     // A part a kept press moves that the site has since thrown away goes back where it stood. Tenn Travel's drawer is
     // shared: its menu button moves the menu in, its cart button the cart, and closing the cart after our presses wrote
@@ -2646,7 +2646,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         if (n.__pvSeenVis && n.style.visibility === 'hidden') n.style.visibility = 'visible';
         add.push(n.getAttribute('data-pv-at'));
       }
-      res.push({ k: d.k, t: d.t, ch: d.ch, add, u: d.u, ...(d.pin ? { pin: d.pin } : {}), ...(d.re ? { re: d.re } : {}) });
+      // (np: recorded on a site that is not Squarespace; the shared player does some things for those only)
+      res.push({ k: d.k, t: d.t, ch: d.ch, add, u: d.u, ...(np ? { np: 1 } : {}), ...(d.pin ? { pin: d.pin } : {}), ...(d.re ? { re: d.re } : {}) });
     }
     // LEFTOVERS: in a holder that kept states fill and that is unseen when the page is saved, another part of the
     // same kind as one a state adds (same tag and class names) is a copy the page drew earlier and kept: it is hidden
@@ -2690,7 +2691,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (!el) { el = document.createElement('script'); el.type = 'application/x-preserve-acts'; el.id = 'preserve-acts-data'; document.body.appendChild(el); }
     el.textContent = JSON.stringify(res);
     return res.map((r) => ({ k: r.k, triggers: r.t.length, changes: Object.keys(r.ch).length, added: r.add.length, u: r.u }));
-  }, [data, permanent, SHOP && !ruleOff('movedBackHome'), otherPlatform() && !ruleOff('leftNewPart'), SHOP && !ruleOff('listsBesideEachOther'), otherPlatform() && !ruleOff('hoverOwnUndone')]);
+  }, [data, permanent, SHOP && !ruleOff('movedBackHome'), otherPlatform() && !ruleOff('leftNewPart'), SHOP && !ruleOff('listsBesideEachOther'), otherPlatform() && !ruleOff('hoverOwnUndone'), otherPlatform()]);
   out.kept = kept.length;
   out.states = kept.map((k, i) => ({ ...k, what: data[i].what, seen: data[i].seen }));
   { const n = await page.evaluate(() => (window.__pvTimerClicksOff ? window.__pvTimerClicksOff() : 0)).catch(() => 0); if (n) out.timerClicks = n; }
