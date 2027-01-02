@@ -1,17 +1,17 @@
 // The colours on product cards (card-colours.mjs): three ways themes do it (the photo's address is changed and a ring
 // drawn; the pointer alone shows another of the card's photos, after the card has got them ready; the photo is taken out
-// and another put in, with another price), a line of sizes that changes no photo, and links to other pages. The page
+// and another put in, with another price), dots whose touch areas lie over one another, a line of sizes that changes no photo, and links to other pages. The page
 // being saved is not pressed, and in the copy (no page script, our player) each colour shows its photo.
 // Usage: node test-card-colours.mjs
 import assert from 'node:assert/strict';
 import http from 'node:http';
 process.env.PRESERVE_PLATFORM = 'shopify';
 const { launch, sleep } = await import('./lib.mjs');
-const { recordCardColours, CARD_COLOURS_SCRIPT } = await import('./card-colours.mjs');
+const { recordCardColours, CARD_COLOURS_SCRIPT, readCardColours, deadColours } = await import('./card-colours.mjs');
 
 const css = `<style>body{margin:0}main{display:flex;flex-wrap:wrap;gap:20px;padding:700px 10px 900px}.card{width:240px;height:380px;position:relative}.ph{position:relative;height:240px}img{width:240px;height:240px;display:block}
 .sw{display:flex;gap:8px;margin:8px 0}.swatch{width:24px;height:24px;border-radius:50%;background:#bbb;border:0;padding:0;display:block}.swatch.on{box-shadow:0 0 0 2px #111}
-.b img{position:absolute;inset:0;opacity:0}.b img.show{opacity:1}.b img.wait{display:none}.late{opacity:0}.promo{position:fixed;inset:0;z-index:99}</style>`;
+.b img{position:absolute;inset:0;opacity:0}.b img.show{opacity:1}.b img.wait{display:none}.c .swatch{position:relative}.c .swatch::after{content:"";position:absolute;inset:0 -14px 0 -20px}.late{opacity:0}.promo{position:fixed;inset:0;z-index:99}</style>`;
 const sw = (n, c = 'swatch', tag = 'button') => `<div class="sw">${Array.from({ length: n }, (_, k) => `<${tag} class="${c}${k ? '' : ' on'}" title="c${k}"></${tag}>`).join('')}</div>`;
 const a = (id, more = '') => `<div class="card a${more}"><a href="/p/${id}"><div class="ph"><img src="/${id}0.svg" srcset="/${id}0.svg 1x"></div></a>${sw(3)}<p>Name</p></div>`;
 const body = a('a') + a('a', ' late')
@@ -43,12 +43,16 @@ try {
     const copy = (await p.content()).replace(js, '').replace('</body>', CARD_COLOURS_SCRIPT + '</body>');
     const c = await cx.newPage(); await c.route(base + 'copy', (r) => r.fulfill({ contentType: 'text/html', body: copy })); await c.goto(base + 'copy');
     assert.deepEqual(await look(c), before, 'the copy opens as the page stood');
-    const go = async (card, k) => { const l = c.locator(card).first().locator('.swatch').nth(k); if (touch) await l.tap(); else await l.click(); await sleep(250); return (await look(c))[await c.evaluate((s) => [...document.querySelectorAll('.card')].indexOf(document.querySelector(s)), card)]; };
+    const go = async (card, k) => { const l = c.locator(card).first().locator('.swatch').nth(k); const o = card === '.c' ? { position: { x: k ? 20 : 2, y: 12 }, force: true } : {}; if (touch) await l.tap(o); else await l.click(o); await sleep(250); return (await look(c))[await c.evaluate((s) => [...document.querySelectorAll('.card')].indexOf(document.querySelector(s)), card)]; };
     assert.equal(await go('.a', 2), '2 001'); assert.equal(await go('.a', 1), '1 010'); assert.equal(await go('.a', 0), '0 100', 'there and back');
     assert.equal(await go('.late', 1).then(() => c.evaluate(() => document.querySelector('.late img').src.slice(-6))), 'a1.svg', 'a card that had not faded in yet');
     assert.equal(await go('.c', 1), '1 01 $12', 'photo, ring and price'); assert.equal(await go('.c', 0), '0 10 $10');
     assert.equal((await go('.b', 1))[0], '1');
     if (!touch) { await c.locator('.b .swatch').nth(0).hover(); await sleep(250); assert.equal((await look(c))[2][0], '0', 'the pointer alone shows it in the copy'); }
+    // The check presses a colour on both pages: fine with our player, a finding without it, and never one the other way round.
+    const read = async (path, html) => { const q = await cx.newPage(); if (html) await q.route(base + path, (r) => r.fulfill({ contentType: 'text/html', body: html })); await q.goto(base + path); const r = await readCardColours(q, { touch }); await q.close(); return r; };
+    const [live, good, dead] = await Promise.all([read(''), read('copy2', copy), read('copy3', copy.replace(CARD_COLOURS_SCRIPT, ''))]);
+    assert.ok(live.some((x) => x.changed), JSON.stringify(live)); assert.deepEqual(deadColours(live, good), [], JSON.stringify([live, good])); assert.ok(deadColours(live, dead).length, JSON.stringify(dead)); assert.deepEqual(deadColours(dead, live), []);
     await cx.close();
   }));
   process.env.PRESERVE_OFF = 'cardColours'; const q = await b.newPage(); await q.goto(base); assert.equal((await recordCardColours(q)).kept, 0, 'the rule off');

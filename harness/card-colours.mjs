@@ -37,6 +37,9 @@ const TOOLS = ([max, PROPS]) => {
     words: (card, P) => [...card.querySelectorAll('*')].filter((e) => !P.contains(e) && !e.children.length && one(e.textContent) && !e.closest('script,style,noscript,template,svg,select') && e.checkVisibility()),
     parts: (c) => [c, ...c.querySelectorAll('*')].slice(0, 8),
     look: (c) => T.parts(c).flatMap((e) => ['', '::before', '::after'].map((p) => { const s = getComputedStyle(e, p || null); return p && (s.content === 'none' || s.content === 'normal') ? null : PROPS.map((k) => (k === 'content' && !p ? '' : s[k])); })),
+    // Where a pointer lands on this dot and on no other: its middle, or a place beside it (on phones each of Spence's dots
+    // has a wide touch area that lies over the middle of the dot before it).
+    spot: (c, box) => { const r = c.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; for (const dx of [0, -4, 4, -8, 8, -12, 12, -16, 16]) { const h = document.elementFromPoint(x + dx, y); if (h && box.contains(h)) return [x + dx, y]; } return null; },
     path: (e, top) => { const o = []; for (; e && e !== top; e = e.parentElement) o.unshift([[...e.parentElement.children].indexOf(e), e.tagName]); return e ? o : null; },
     at: (top, path) => { let e = top; for (const [i, t] of path || []) { e = e.children[i]; if (!e || e.tagName !== t) return null; } return path ? e : null; },
     cards: () => {
@@ -90,9 +93,9 @@ export async function recordCardColours(page, { touch = false, maxCards = 60, bu
         for (let k = 0; k < n; k++) {
           const at = await p.evaluate(async ([i, k]) => {
             const g = window.__pvCC.L[i], c = g.hit[k], spot = () => { const r = c.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-            if (!k) { g.card.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); await new Promise((r) => setTimeout(r, 350)); }
-            let a = spot(); if (a[1] < 90 || a[1] > innerHeight - 60) { c.scrollIntoView({ block: 'center', behavior: 'instant' }); await new Promise((r) => setTimeout(r, 200)); a = spot(); }
-            const hit = document.elementFromPoint(...a); return hit && g.cs[k].contains(hit) ? a : null;
+            if (!k) { g.card.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); await new Promise((r) => setTimeout(r, 350)); }
+            let a = spot(); if (a[1] < 90 || a[1] > innerHeight - 60 || a[0] < 4 || a[0] > innerWidth - 4) { c.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); await new Promise((r) => setTimeout(r, 200)); a = spot(); }
+            return window.__pvCC.spot(c, g.cs[k]);
           }, [i, k]);
           if (!at) break;
           let over = null, o = null;
@@ -128,6 +131,29 @@ export async function recordCardColours(page, { touch = false, maxCards = 60, bu
   out.ms = Date.now() - t0;
   return out;
 }
+
+// The check's side, run on the live page and on the copy alike (check.mjs, gate.mjs): on up to three cards, a colour
+// pressed, and does the photo change? PRESERVE_OFF=cardColoursCheck
+export async function readCardColours(page, { touch = false, tries = 3 } = {}) {
+  await page.evaluate(async () => { const H = Math.min(document.documentElement.scrollHeight, 20000); for (let y = 0; y < H; y += innerHeight * 0.9) { scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 120)); } });
+  await page.evaluate(TOOLS, [60, PROPS]); const out = [], url = page.url();
+  const n = await page.evaluate(() => { const T = window.__pvCC, had = new Set(); T.L = T.cards().filter((g) => T.photo(g.card) && !had.has(g.sig) && had.add(g.sig)); return T.L.length; });
+  for (let i = 0; i < n && out.length < tries; i++) {
+    const sig = await page.evaluate((i) => window.__pvCC.L[i].sig, i); let changed = false, hit = false;
+    for (const k of [1, 0]) {
+      const at = await page.evaluate(async ([i, k]) => { const T = window.__pvCC, g = T.L[i], c = g.hit[k]; g.card.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); { const q = c.getBoundingClientRect(); if (q.top < 90 || q.bottom > innerHeight - 60) c.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); } await new Promise((r) => setTimeout(r, 400)); g.was = T.address(T.photo(g.card)); return T.spot(c, g.cs[k]); }, [i, k]);
+      if (!at) break; hit = true;
+      if (touch) await page.touchscreen.tap(...at); else { await page.mouse.move(...at, { steps: 2 }); await page.mouse.click(...at); await page.waitForTimeout(500); await page.mouse.move(1, 1); }
+      // (The address's own file: the copy's and the live page's are never compared with each other.)
+      for (let t = 0; t < 8 && !changed; t++) { await page.waitForTimeout(250); if (page.url() !== url) return out; changed = await page.evaluate((i) => { const T = window.__pvCC, g = T.L[i], u = T.address(T.photo(g.card)); return !!u && !!g.was && u !== g.was; }, i); }
+      if (changed) break;
+    }
+    if (hit) out.push({ sig, changed });
+  }
+  return out;
+}
+// The cards whose colours change the photo on the live page and do nothing in the copy.
+export const deadColours = (live, copy) => (Array.isArray(live) && Array.isArray(copy) ? live.filter((l) => l.changed && copy.some((c) => c.sig === l.sig && !c.changed)).map((l) => l.sig) : []);
 
 // (On the window, before anything else that listens: a colour is not a control that "does nothing in this replica".)
 export const CARD_COLOURS_SCRIPT = `<script id="preserve-card-colours">(function(){

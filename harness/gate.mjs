@@ -6,6 +6,7 @@
 import { probeFoldRows, foldRowFaults } from './fold-rows.mjs';
 import { deadRows, stuckRows, menuStays, menuDownFault } from './menu-levels.mjs';
 import { topButtonFault } from './top-button.mjs';
+import { deadColours } from './card-colours.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -118,6 +119,7 @@ const BEHAVIOR_TEXT = {
   'row-stays-open': 'a fold-out row of the phone page shuts on a second tap on the live page, and stays open here',
   'menu-row-dead': 'a row of the opened phone menu opens more on the live page, and nothing here',
   'menu-stays-open': 'the close button of the opened phone menu shuts it on the live page, and does nothing here',
+  'card-colours': 'pressing a colour on a product card changes its photo on the live page and does nothing here',
   'top-button': 'the button that goes back to the top is missing, does nothing or stands elsewhere than on the live page',
   'menu-down-page': 'the phone menu opened part way down the page is off the screen, or closing it loses the visitor\u2019s place',
   'top-bar-missing': 'the header shows as the live page opens, and not here',
@@ -537,6 +539,13 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'top', null, prof), probeMenuRow(b, `${base}/${id}/${prof}`, 'top', null, prof)])).catch(() => []); return { live, copy, fault: topButtonFault(live, copy) }; };
         let t = await look(); if (t.fault) t = await look();
         (info.topButton ||= {})[prof] = t; if (t.fault) fail('top-button', L({ gone: 'the button that goes back to the top does not show, which it does on the live page', dead: 'the button that goes back to the top does nothing when pressed', misplaced: 'the button that goes back to the top stands in another place than on the live page' }[t.fault]));
+      }
+      // A colour pressed on up to three product cards of both pages (card-colours.mjs): the photo changes here where it does
+      // there. Seen twice before it holds. PRESERVE_OFF=cardColoursCheck
+      if (otherPlatform() && !ruleOff('cardColoursCheck')) {
+        const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'colours', null, prof), probeMenuRow(b, `${base}/${id}/${prof}`, 'colours', null, prof)])).catch(() => []); return { live, copy, dead: deadColours(live, copy) }; };
+        let t = await look(); if (t.dead.length) t = await look();
+        (info.cardColours ||= {})[prof] = t; if (t.dead.length) fail('card-colours', L('pressing a colour on a product card changes its photo on the live page and does nothing here'));
       }
       // The page's fold-out rows, tapped twice on both pages (fold-rows.mjs): what opens and shuts there does so here. A
       // fault is looked at a second time before it holds. PRESERVE_OFF=foldRowsCheck
