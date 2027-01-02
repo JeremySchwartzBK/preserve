@@ -78,6 +78,7 @@ try {
     const r = await pressMenuDown(p, async () => { await p.locator('#burger').tap(); return true; }); await c.close(); return r; };
   const [fine, above, lost] = await Promise.all([down(long('position:fixed;top:0', '')), down(long('position:absolute;top:-300px', '')), down(long('position:fixed;top:0', 'window.scrollTo(0,0)'))]);
   assert.deepEqual([menuDownFault(fine, fine), menuDownFault(fine, above), menuDownFault(fine, lost), menuDownFault(lost, lost)], [null, 'gone', 'place', null], JSON.stringify([fine, above, lost]));
+  assert.equal(menuDownFault(fine, { ...lost, shut: false }), 'place', 'the place is lost, whatever else shows at the top');
   // A drawer with a second panel beside it, on desktop: each row puts its panel in the last one's place, none folds in, the
   // panel's place is written with a variable of the stylesheet, and a menu shut with a panel open needs a second press to come
   // again (Aglaiaco, 2027-01-01).

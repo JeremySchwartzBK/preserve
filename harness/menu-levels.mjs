@@ -621,7 +621,9 @@ export const menuDownFault = (live, copy) => {
   const still = (r) => r && r.tapped !== null && Math.abs(r.tapped - r.from) < 40;
   if (!still(live) || !live.shut || !(live.seen >= 3) || Math.abs(live.after - live.from) > 40 || !still(copy)) return null;
   if (!(copy.seen >= Math.max(1, live.seen * 0.34))) return 'gone';
-  return copy.shut && Math.abs(copy.after - copy.from) > 40 ? 'place' : null;
+  // (Also where the press brought the page to its top and something else there counts as still open: Yellowbox's closing
+  // went to the top, its announcement bar came back with it, and the check passed it; 2027-01-02. PRESERVE_OFF=menuPlaceAnyway)
+  return (copy.shut || (copy.state === 'pressed' && !ruleOff('menuPlaceAnyway'))) && Math.abs(copy.after - copy.from) > 40 ? 'place' : null;
 };
 
 // A style a press sets can be written with a variable of the theme's stylesheet, which the copy does not carry: Aglaiaco's
