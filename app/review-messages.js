@@ -39,6 +39,7 @@ export const SPOT_MESSAGES = {
   'blank-images': () => 'The image is blank here, but shows on your site.',
   'menu-row-dead': () => 'Part of the opened menu does nothing here, but opens more on your site.',
   'menu-stays-open': () => 'The opened menu can\u2019t be closed here with its close button.',
+  'top-button': () => 'The button that goes back to the top doesn\u2019t behave as it does on the original site.',
   'menu-down-page': () => 'Opened part way down the page, the menu doesn\u2019t behave as it does on the original site.',
   'row-dead': () => 'A row that opens on your site does nothing here.',
   'row-stays-open': () => 'A row that opens here doesn’t close again, but does on your site.',

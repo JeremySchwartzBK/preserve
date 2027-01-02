@@ -66,6 +66,13 @@ for (const [how, off] of [['slow', ''], ['covered', ''], ['slow', 'scrollShowWai
 ${how === 'dead' ? '' : `(u.firstElementChild||u).onclick=function(){var t=setInterval(function(){scrollTo(0,scrollY-${how === 'slow' ? 40 : 400});if(scrollY<1)clearInterval(t)},50)}`}</script>`);
   ups[how + off] = (await scrollShown(p))[0]?.top || 0; await p.close();
 }
+// The check's own comparison of that button (top-button.mjs): missing, dead, standing elsewhere, or as on the live page; a
+// floating button of another name is never pressed.
+const { readTopButton, topButtonFault } = await import('./top-button.mjs');
+const topb = async (style, act, name = 'btn--scroll-top') => { const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await p.setContent(`<!doctype html><style>body{margin:0;height:4000px}button{position:fixed;right:20px;bottom:20px;width:44px;height:44px;${style}}</style><button class="${name}"></button><script>document.querySelector('button').onclick=function(){window.hit=1;${act}}</script>`);
+  const r = await readTopButton(p); r.hit = await p.evaluate(() => window.hit || 0); await p.close(); return r; };
+const up = "scrollTo({top:0,behavior:'smooth'})", [live, dead, low, away, chat] = await Promise.all([topb('', up), topb('', ''), topb('bottom:100px', up), topb('display:none', up), topb('', up, 'chat-bubble')]);
 delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;
 await browser.close();
 assert.ok(got.up, 'the back-to-top button still shows once you scroll down');
@@ -81,4 +88,6 @@ assert.equal(lift['opacity:0'], '90,30', 'it stands where the site lifts it to')
 assert.equal(lift['display:none'], '90,30', 'so does one not drawn at the top');
 assert.equal(lift['opacity:0scrollShowEdge'], '10,30', 'the rule off: it stays low, as before');
 assert.deepEqual(ups, { slow: 1, covered: 1, slowscrollShowWait: 0, dead: 0 }, 'which presses go back to the top: ' + JSON.stringify(ups));
+assert.deepEqual([live, dead, low, away].map((c) => topButtonFault(live, c)), [null, 'dead', 'misplaced', 'gone'], JSON.stringify([live, dead, low, away]));
+assert.ok(chat.state === 'none' && !chat.hit && topButtonFault(chat, away) === null, 'a button of another name is left alone: ' + JSON.stringify(chat));
 console.log('capture-backdrop: ok');

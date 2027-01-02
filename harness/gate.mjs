@@ -5,6 +5,7 @@
 // There is no "close enough" score: every threshold below guards one specific kind of breakage.
 import { probeFoldRows, foldRowFaults } from './fold-rows.mjs';
 import { deadRows, stuckRows, menuStays, menuDownFault } from './menu-levels.mjs';
+import { topButtonFault } from './top-button.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -117,6 +118,7 @@ const BEHAVIOR_TEXT = {
   'row-stays-open': 'a fold-out row of the phone page shuts on a second tap on the live page, and stays open here',
   'menu-row-dead': 'a row of the opened phone menu opens more on the live page, and nothing here',
   'menu-stays-open': 'the close button of the opened phone menu shuts it on the live page, and does nothing here',
+  'top-button': 'the button that goes back to the top is missing, does nothing or stands elsewhere than on the live page',
   'menu-down-page': 'the phone menu opened part way down the page is off the screen, or closing it loses the visitor\u2019s place',
   'top-bar-missing': 'the header shows as the live page opens, and not here',
   'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
@@ -528,6 +530,13 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'down'), probeMenuRow(b, `${base}/${id}/mobile`, 'down')])).catch(() => []); return { live, copy, fault: menuDownFault(live, copy) }; };
         let m = await look(); if (m.fault) m = await look();
         info.menuDown = m; if (m.fault) fail('menu-down-page', L(m.fault === 'gone' ? 'opened part way down the page, the menu does not come on the screen, which it does on the live page' : 'closing the menu part way down the page moves the visitor, which it does not on the live page'));
+      }
+      // The button back to the top, half way down both pages (top-button.mjs): there, in its place, and it works. Seen twice
+      // before it holds. PRESERVE_OFF=topButtonCheck
+      if (otherPlatform() && !ruleOff('topButtonCheck')) {
+        const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'top', null, prof), probeMenuRow(b, `${base}/${id}/${prof}`, 'top', null, prof)])).catch(() => []); return { live, copy, fault: topButtonFault(live, copy) }; };
+        let t = await look(); if (t.fault) t = await look();
+        (info.topButton ||= {})[prof] = t; if (t.fault) fail('top-button', L({ gone: 'the button that goes back to the top does not show, which it does on the live page', dead: 'the button that goes back to the top does nothing when pressed', misplaced: 'the button that goes back to the top stands in another place than on the live page' }[t.fault]));
       }
       // The page's fold-out rows, tapped twice on both pages (fold-rows.mjs): what opens and shuts there does so here. A
       // fault is looked at a second time before it holds. PRESERVE_OFF=foldRowsCheck
