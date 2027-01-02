@@ -54,7 +54,16 @@ export const heldStill = (liveM, copyM) => {
   // rounds running (Webflow held-back set, 2026-12-26). A film playing there on the live page is still held: that
   // is a film the capture should have saved as one. PRESERVE_OFF=frozenFrameMoves
   const still = (k, m) => !ruleOff('frozenFrameMoves') && !m.overVideo && !!copyM[k].byStill;
-  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m) && !film(k, m) && !still(k, m));
+  // Nor the square beside one, when it barely moves: the film in Guests on Earth's add-on row reaches a few lines into
+  // the square above, 2.4% of it, too little for its still picture to count as reaching in, and the quiet section
+  // above was held as frozen in both rounds (Shopify working set, 2027-01-02). The square touching it has to move on
+  // the live page and be that still picture in the copy. Other platforms. PRESERVE_OFF=besideStill
+  const beside = (k, m) => {
+    const c = /^cell:(\d+):(\d+)$/.exec(k); if (!c || !otherPlatform() || ruleOff('besideStill') || m.overVideo || !(m.frac < 0.04)) return false;
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const n = `cell:${+c[1] + dr}:${+c[2] + dc}`; if ((dr || dc) && liveM[n]?.moving && copyM[n]?.byStill) return true; }
+    return false;
+  };
+  return Object.entries(liveM || {}).filter(([k, m]) => m?.moving && (copyM || {})[k] && !stirs(copyM[k]) && !edge(k, m) && !film(k, m) && !still(k, m) && !beside(k, m));
 };
 
 // Thresholds, calibrated on the five hand-checked copies (see gate-calibration in the write-up).
