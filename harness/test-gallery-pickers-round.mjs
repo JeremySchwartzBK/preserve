@@ -90,15 +90,22 @@ function mark(){[sl,d].forEach(function(a){a.forEach(function(x,j){x.classList.t
 function go(k){i=k%5;l.style.transform='translateX(-'+i*400+'px)';l.style.transition='transform 700ms ease';clearTimeout(e);e=setTimeout(function(){l.style.transition='';mark()},700)}
 function play(){clearInterval(t);t=setInterval(function(){go(i+1)},2400)}
 d.forEach(function(x,k){x.onclick=function(){go(k);play()}});l.style.transform='translateX(0px)';mark();play()</script>`;
-const run = async (off) => {
-  process.env.PRESERVE_OFF = off; const p = await b.newPage({ viewport: { width: 900, height: 600 } }); await p.setContent(strip); await p.waitForTimeout(300);
+const run = async (off, strip_ = strip, press = [3, 1, 4]) => {
+  process.env.PRESERVE_OFF = off; const p = await b.newPage({ viewport: { width: 900, height: 600 } }); await p.setContent(strip_); await p.waitForTimeout(300);
   const r = (await recordGalleries(p, { watchMs: 5000, maxSteps: 14, maxMs: 40000 })).find((x) => x.steps);
   const q = await b.newPage({ viewport: { width: 900, height: 600 } }); await q.setContent((await p.content()).replace(/<script id="site">[\s\S]*?<\/script>/, '') + GALLERY_SCRIPT); await q.waitForTimeout(300);
-  const got = []; for (const k of [3, 1, 4]) { await q.click(`.splide__pagination__page:nth-child(${k + 1})`); await q.waitForTimeout(1000); got.push(await q.evaluate(() => Math.round(-document.querySelector('.splide__list').getBoundingClientRect().left / 400))); }
+  const got = []; for (const k of press) { await q.click(`.splide__pagination__page >> nth=${k}`); await q.waitForTimeout(1000); got.push(await q.evaluate(() => Math.round(-document.querySelector('.splide__list').getBoundingClientRect().left / 400))); }
   await p.close(); await q.close(); return [got.join(), r];
 };
 const [got, r] = await run(''); assert.equal(r.steps, 5, JSON.stringify(r)); assert.ok(r.midGlide, JSON.stringify(r)); assert.equal(got, '3,1,4', 'each dot brings its card: ' + JSON.stringify(r));
-const [was, r0] = await run('midGlideStep'); assert.ok(r0.steps > 5 && was !== '3,1,4', 'without the rule, as before: ' + was + JSON.stringify(r0));
+const [was, r0] = await run('midGlideStep,pageDots'); assert.ok(r0.steps > 5 && was !== '3,1,4', 'without the rule, as before: ' + was + JSON.stringify(r0));
+// One dot for a page of cards, on a row that moves on card by card: two dots for five steps (the same store's desktop row,
+// 2027-01-02). A press brings up the first card of the dot's page.
+const paged = strip.replace(/(<div class="splide__pagination">)[\s\S]*?(<\/div><\/div>)/, `$1${[1, 2].map((k) => `<li><button class="splide__pagination__page" aria-label="Go to page ${k}"></button></li>`).join('')}$2`)
+  .replace('[sl,d].forEach(function(a){a.forEach(function(x,j){x.classList.toggle(\'is-active\',j===i)})})', 'sl.forEach(function(x,j){x.classList.toggle(\'is-active\',j===i)});d.forEach(function(x,j){x.classList.toggle(\'is-active\',j===(i>2?1:0))})').replace('go(k);play()', 'go(k*3);play()');
+assert.ok(paged.includes('i>2') && paged.includes('k*3'));
+const [[pg, r1], [pg0]] = [await run('', paged, [1, 0, 1]), await run('pageDots', paged, [1, 0, 1])];
+assert.ok(r1.pageDots, JSON.stringify(r1)); assert.equal(pg, '3,0,3', 'each dot brings the first card of its page: ' + JSON.stringify(r1)); assert.notEqual(pg0, '3,0,3', 'without the rule they do nothing');
 process.env.PRESERVE_OFF = '';
 await b.close();
 }

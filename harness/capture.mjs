@@ -1265,6 +1265,7 @@ export const PACE_INIT = `(() => { if (window.__pvPace) return; const M = new Ma
 export async function recordGalleries(page, opts = {}) {
   await page.evaluate((v) => { window.__pvEndNote = v; }, otherPlatform() && !ruleOff('endNoteOnly'));
   await page.evaluate((v) => { window.__pvDotsByPress = v; }, otherPlatform() && !ruleOff('dotsByPress'));
+  await page.evaluate((v) => { window.__pvPageDots = v; }, otherPlatform() && !ruleOff('pageDots'));
   await page.evaluate((v) => { window.__pvMidGlide = v; }, otherPlatform() && !ruleOff('midGlideStep'));
   await page.evaluate(([a, b, c, d, e]) => { window.__pvPickFrame = e; window.__pvDotsByPlace = d; window.__pvPlainPicks = a; window.__pvMarkOrder = b; window.__pvStatedPace = c; }, [otherPlatform() && !ruleOff('plainPickers'), otherPlatform() && !ruleOff('timerMarked'), otherPlatform() && !ruleOff('statedPace'), otherPlatform() && !ruleOff('dotsByPlace'), otherPlatform() && !ruleOff('pickersInFrame')]).catch(() => {});
   const out = await recordGalleriesInPage(page, opts);
@@ -2364,6 +2365,23 @@ async function recordGalleriesInPage(page, { watchMs = 9000, maxSteps = 30, maxM
           // store again, 2026-12-28; rule pickByMark).
           const byCur = (s) => { if (!wordsBeside) return -1; const c = curOf(s), C = states.map(curOf), n = new Set(C).size;
             if (!c || n < 2 || n !== (round || states.length)) return -1; const k = C.findIndex((x, i) => x === c && i >= (res.join || 0)); return k >= 0 ? k : C.indexOf(c); };
+        // Fewer dots than steps: one dot for a whole page of a row that moves on card by card. B2B Lifelikes' row shows six
+        // of its seven cards on the desktop and has two dots, which matched no count and did nothing in the copy. The
+        // site's own mark on them says in every recorded step which page that step is on, and a press brings up the page's
+        // first card (Shopify working set, 2027-01-02). Other platforms. PRESERVE_OFF=pageDots
+        if (!picks && window.__pvPageDots) {
+          const from = res.join || 0, on = (v) => !!v && (/aria-(current|selected)=(true|page|step)/.test(v[2]) || v[0].split(/\s+/).some((t) => /(^|[-_])(active|current|selected)$/i.test(t)));
+          // (Each dot may sit in a list item of its own.)
+          const lines = [...rows.values()], alone = new Map(); for (const l of lines) if (l.length === 1) { const h = l[0].parentElement.parentElement; alone.set(h, [...(alone.get(h) || []), l[0]]); }
+          for (const row of [...lines, ...alone.values()]) {
+            if (row.length < 2 || row.length >= states.length - from) continue;
+            const own = row.map((b) => els.map((e, i) => (e === b || b.contains(e) || (e.contains(b) && row.filter((q) => e.contains(q)).length === 1) ? i : -1)).filter((i) => i >= 0));
+            const says = states.slice(from).map((x) => { const w = own.map((is, k) => (is.some((j) => on(x[j])) ? k : -1)).filter((k) => k >= 0); return w.length === 1 ? w[0] : -1; }), N = says.length;
+            const first = says.map((k, i) => [k, i + from]).filter(([k], i) => k !== says[(i + N - 1) % N]);
+            if (says.includes(-1) || first.length !== row.length || new Set(first.map((f) => f[0])).size !== row.length) continue;
+            pickAt = row.map((_, k) => first.find((f) => f[0] === k)[1]); row.forEach((b, k) => b.setAttribute('data-pv-gal-pick', `${id}:${k}`)); res.pick = pickAt; res.pageDots = 1; break;
+          }
+        }
         if (picks) {
           const x0 = scrollX, y0 = scrollY, at = [];
           // (One that plays by itself and changes in stages is given the same rest after a press as after a step: read
