@@ -4198,6 +4198,12 @@ export function putRest() {
 // 2026-11-13): an owner script shows them, so the copy, saved at the top of the page, kept them hidden for good. Find
 // fixed pieces hidden at the top that show further down, note how far down they show and whether clicking one takes
 // the page back to the top, for our stand-in (build.mjs SCROLL_SHOW_SCRIPT).
+// A store's "prove you are human" code comes in once one of its forms is touched, which our presses do. Its invisible
+// kind shows a visitor nothing, but leaves a field for its answer, and a theme that styles every such field drew it as an
+// empty white box, 120 px tall, in Steeltown Garage's newsletter form (Shopify working set, 2027-01-02). Emptied again, as
+// it is before anyone touches the form. PRESERVE_OFF=quietCaptchas
+export const quietCaptchas = () => { let n = 0; for (const e of document.querySelectorAll('.h-captcha[data-size="invisible"], .g-recaptcha[data-size="invisible"]')) if (e.childElementCount && e.querySelector('textarea[name$="captcha-response"]')) { e.replaceChildren(); n++; } return n; };
+
 export async function scrollShown(page) {
   const vis = () => page.evaluate(() => {
     const out = {};
@@ -4266,11 +4272,15 @@ export async function scrollShown(page) {
     }
     if (at < 40) found[k].top = 1;
   }
-  await page.evaluate((found) => {
-    for (const [k, f] of Object.entries(found)) { const e = document.querySelector(`[data-preserve-ss="${k}"]`); if (e) e.setAttribute('data-pv-scrollshow', JSON.stringify(f)); }
+  await page.evaluate(([found, leaving]) => {
+    for (const [k, f] of Object.entries(found)) { const e = document.querySelector(`[data-preserve-ss="${k}"]`); if (!e) continue; e.setAttribute('data-pv-scrollshow', JSON.stringify(f));
+      // One that leaves as the page opens (Steeltown Garage's shrinks to nothing) had that saved as its way in: the copy
+      // played it, the part stayed away for good, and how it comes and goes was not recorded either, as a part with an
+      // entrance is passed over there (Shopify working set, 2027-01-02). PRESERVE_OFF=leavingOpening
+      if (leaving) try { const o = JSON.parse(e.getAttribute('data-pv-reveal') || 'null'), out = (k) => +k.opacity === 0 || /scale(3d)?\(0(,|\))|matrix\(0, 0, 0, 0/.test(k.transform || ''); if (o && o.f <= -2 && o.a.some((x) => out(x.k[x.k.length - 1]) && !out(x.k[0]))) e.removeAttribute('data-pv-reveal'); } catch {} }
     document.querySelectorAll('[data-preserve-ss]').forEach((e) => e.removeAttribute('data-preserve-ss'));
     scrollTo(0, 0);
-  }, found);
+  }, [found, otherPlatform() && !ruleOff('leavingOpening')]);
   await sleep(600);
   return Object.values(found);
 }
@@ -9281,6 +9291,7 @@ export async function capture(url, outDir, opts = {}) {
     // 2026-12-27). Other platforms. PRESERVE_OFF=swiperFirstBeforeWidths
     if (otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperFirstBeforeWidths')) await page.evaluate((off) => { window.__pvNoSwMarks = off; }, ruleOff('swiperMarksAgree')).then(() => page.evaluate(swipersToFirst)).catch(() => 0);
     if (otherPlatform() && !ruleOff('widthWaiters')) (info.widthWaiters ||= {})[prof] = await widthWaiters(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+    if (otherPlatform() && !ruleOff('quietCaptchas')) await page.evaluate(quietCaptchas).catch(() => 0);   // (so the widths are read without it too)
     if (!ruleOff('widthSizes')) (info.widthSizes ||= {})[prof] = await widthSizes(page, prof).catch((e) => ({ error: String(e.message).split('\n')[0] }));
     if (galNoted) { const k = await page.evaluate(dropRebuiltGalleries).catch(() => 0); if (k) (info.galleriesRebuilt ||= {})[prof] = k; }
     if (!ruleOff('keepMarks')) (info.keepMarks ||= {})[prof + 'Widths'] = await page.evaluate(restoreMarks, [!ruleOff('redrawKeepsNew'), !ruleOff('marksOverCopies')]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
@@ -9364,6 +9375,7 @@ export async function capture(url, outDir, opts = {}) {
     if (otherPlatform() && !ruleOff('swiperFirstSlide')) { const sf = await page.evaluate(swipersToFirst).catch(() => 0); if (sf) (info.swipersToFirst ||= {})[prof] = sf; }
     if (info.rowPlaces?.[prof]) info.rowPlaces[prof].kept = await markRowPlaces(page);
     if (otherPlatform() && !ruleOff('hoverMarksOff')) { const hm = await hoverMarksOff(page).catch(() => 0); if (hm) (info.hoverMarksOff ||= {})[prof] = hm; }
+    if (otherPlatform() && !ruleOff('quietCaptchas')) { const qc = await page.evaluate(quietCaptchas).catch(() => 0); if (qc) (info.quietCaptchas ||= {})[prof] = qc; }
     fs.writeFileSync(path.join(outDir, `rendered-${prof}.html`), await page.evaluate(`(() => { try { (${PUT_BACK_TAPS})(); } catch {} ${!ruleOff('scriptRunAnims') ? `try { (${noteScriptRun})(); } catch {}` : ''} for (const h of Object.values(window.__pvHome || {})) { try { h(); } catch {} } ${otherPlatform() && !ruleOff('loadMarksAgain') ? `try { (${loadMarksAgain})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('frameLoadMarks') ? `try { (${frameLoadMarks})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperFirstSlide') && !ruleOff('swiperMarksAgree') ? `try { (${swiperMarksAtStart})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('galleryOneMark') ? `try { (${galleryOneMark})(); } catch {}` : ''} ${!ruleOff('galleryArrowsRest') && !ruleOff('galleryArrowsLate') ? `try { (${putArrowsRest})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('openingsAtEnd') && !ruleOff('openingsInlineEnd') ? `try { (${openingsAtEnd})(${JSON.stringify([ruleOff('introJsMove'), true, !ruleOff('openingsNotTimed')])}); } catch {}` : ''} ${otherPlatform() ? `try { (${keepInParagraphs})(); } catch {}` : ''} ${otherPlatform() && !ruleOff('swiperSeenArrow') ? 'window.__pvSeenArrow = 1;' : ''}${otherPlatform() && !ruleOff('nativeSwiperRow') ? ' window.__pvNativeRow = 1;' : ''}${otherPlatform() && !ruleOff('swiperTogether') ? ' window.__pvSwTogether = 1;' : ''}${otherPlatform() && !ruleOff('swiperInsides') ? ' window.__pvSwInsides = 1;' : ''}${!ruleOff('swiperSharedArrows') ? ' window.__pvSharedArrows = 1;' : ''}${!ruleOff('swiperGroups') ? ' window.__pvSwGroup = 1;' : ''}${otherPlatform() && !ruleOff('swiperGapText') ? ' window.__pvSwGapText = 1;' : ''}${otherPlatform() && !ruleOff('swiperFits') ? ' window.__pvSwFits = 1;' : ''}${otherPlatform() && !ruleOff('swiperPairs') ? ' window.__pvSwPairs = 1;' : ''} try { (${HOVER_MARKS_OFF})(); } catch {} return (${snapshotDom})(); })()`));
     // Reference shots with marketing overlays hidden, to compare copies against.
     await addStyle(page, OVERLAY_HIDE_CSS);

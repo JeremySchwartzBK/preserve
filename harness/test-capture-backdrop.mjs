@@ -29,6 +29,22 @@ const got = await page.evaluate(() => ({
   b1: [document.getElementById('b1').getAttribute('data-pv-scrollshow'), document.getElementById('b1').getAttribute('data-pv-scroll')],
   b2: [document.getElementById('b2').getAttribute('data-pv-scrollshow'), document.getElementById('b2').getAttribute('data-pv-scroll')],
 }));
+process.env.PRESERVE_PLATFORM = 'shopify';
+// One whose way OUT as the page opened was saved as its opening loses that (Steeltown Garage, 2027-01-02); one that comes in
+// keeps its own. And an invisible captcha's answer field, drawn as a white box by the theme, is emptied; a visible one stays.
+const { quietCaptchas } = await import('./capture.mjs');
+const opens = {};
+for (const off of ['', 'leavingOpening']) {
+  if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+  const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const rv = (from, to) => JSON.stringify({ a: [{ k: [{ offset: 0, ...from }, { offset: 1, ...to }], d: 300 }], f: -3, st: 34 });
+  await p.setContent(`<!doctype html><style>body{margin:0;height:5000px}button{position:fixed;right:20px;width:40px;height:40px;opacity:0}[data-on] button{opacity:1}</style><button id="gone" style="bottom:20px" data-pv-reveal='${rv({ transform: 'none' }, { transform: 'scale(0)' })}'></button><button id="comes" style="bottom:80px" data-pv-reveal='${rv({ opacity: '0' }, { opacity: '1' })}'></button>
+<div class="h-captcha" data-size="invisible" id="q"><iframe></iframe><textarea name="h-captcha-response"></textarea></div><div class="h-captcha" id="v"><iframe></iframe><textarea name="h-captcha-response"></textarea></div>
+<script>addEventListener('scroll',function(){document.body.toggleAttribute('data-on',scrollY>100)})</script>`);
+  await scrollShown(p); const n = await p.evaluate(quietCaptchas);
+  opens[off] = await p.evaluate((n) => [...['gone', 'comes'].map((i) => +document.getElementById(i).hasAttribute('data-pv-reveal')), ...['gone', 'comes'].map((i) => +document.getElementById(i).hasAttribute('data-pv-scrollshow')), n, document.getElementById('q').childElementCount, document.getElementById('v').childElementCount].join(), n); await p.close();
+}
+delete process.env.PRESERVE_OFF;
 // One that waits under the window's edge and rises as it shows, twice as tall (Skinolift, 2027-01-01), does so in the copy.
 const { SCROLL_SHOW_SCRIPT } = await import('./build.mjs');
 process.env.PRESERVE_PLATFORM = 'shopify';
@@ -82,6 +98,7 @@ for (const k of ['b1', 'b2']) {
   const pts = JSON.parse(got[k][1]);
   assert.ok(pts.some((p) => p[2] < 0.05) && pts.some((p) => p[2] > 0.95), `${k}: it goes from hidden to shown (${got[k][1]})`);
 }
+assert.deepEqual(opens, { '': '0,1,1,1,1,0,2', leavingOpening: '1,1,1,1,1,0,2' }, JSON.stringify(opens));
 assert.deepEqual(rise[0], ['830,50,0', '680,100,1', '830,50,0'], 'it rises into the window and goes back: ' + rise[0].join(' | '));
 assert.equal(rise[1][1], '830,50,1', 'the rule off: it stays under the edge, as before: ' + rise[1].join(' | '));
 assert.equal(lift['opacity:0'], '90,30', 'it stands where the site lifts it to');
