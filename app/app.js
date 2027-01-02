@@ -630,14 +630,11 @@ const LAYOUT_NAME = { desktop: 'Desktop', mobile: 'Phone' };
 // Adobe serves once Adobe Fonts is connected (the lapse fallback is in the help guide and Terms), and a font already
 // covered by a licensed file the studio uploaded earlier (the Preserve simply uses it).
 // A Preserve started under the Terms of Use (c.terms, schema-terms.sql; Jeremy 2026-12-30) asks nothing about the fonts
-// the owner added to their site: the terms cover them, and the Preserve simply keeps them. The Fonts step then lists
-// only Adobe fonts that still need something, plus the site's fonts once "Use a substitute font" is pressed (or one
-// already uses its substitute), so it can be switched back. Preserves started before keep the per-font question.
+// the owner added to their site: the terms cover them, and the Preserve simply keeps them, with no way to switch them
+// to a substitute (Jeremy, 2027-01-02). The Fonts step then lists only Adobe fonts that still need something.
+// Preserves started before keep the per-font question.
 const blanket = (c) => !!(c?.whole || c)?.terms;
-const ownFontsShown = (c) => !blanket(c) || view.subsFor === c.id || (c.fonts || []).some((f) => f.holder !== 'platform' && f.decision === 'lookalike');
-const fontsShown = (c) => (c.fonts || []).filter((f) => !adobeHas(f) && !(f.covered && !f.decision) && (f.holder === 'platform' || ownFontsShown(c)));
-// The site's own fonts a Preserve under the terms keeps, with the small way to use a substitute instead.
-const ownFonts = (c) => (c.fonts || []).filter((f) => f.holder !== 'platform' && f.look && f.decision !== 'upload' && !(f.covered && !f.decision));
+const fontsShown = (c) => (c.fonts || []).filter((f) => !adobeHas(f) && !(f.covered && !f.decision) && (f.holder === 'platform' || !blanket(c)));
 const fontsToCheck = (c) => unanswered(c);
 // Adobe fonts still waiting for "Connect account" or "Use substitute" (or, if the connection broke, "I don't have an
 // Adobe account"): the Fonts step shows those buttons until one is chosen (fontGroups).
@@ -1194,7 +1191,6 @@ function panel(c, review) {
         <ul class="pins findings">${gone.map((p) => `<li><span class="pbody">${esc(fText(p))}</span>
           <span class="row wrap"><button class="chip on" data-verdict="not-a-problem" data-fid="${p.id}" title="Press to ask about it again">Not an issue</button></span></li>`).join('')}</ul></details>` : ''}
       ${otherN ? `<p class="fine"><button class="link" data-l2="${other}">${cap(count(otherN, 'more issue'))} on ${other === 'mobile' ? 'Phone' : 'Desktop'} view</button></p>` : ''}
-      ${blanket(c) && ownFonts(c).length && !ownFontsShown(c) ? '<p class="fine">Rather not use one of your site’s fonts? <button class="link" id="subsfor">Use a substitute font</button></p>' : ''}
       <div class="stack"><button class="btn wide" data-t2="tour">Next: Create Tour</button>
       ${c.manualReviewAt ? `<p class="fine">${WITH_TEAM}</p>`
         : manual ? `<button class="btn wide secondary" id="manual">Request Manual Review</button>
@@ -1305,8 +1301,6 @@ function panel(c, review) {
   P.querySelectorAll('[data-down]').forEach((b) => (b.onclick = () => reorder(b.dataset.down, 1)));
   P.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => { const p = (c.whole || c).pins.find((x) => String(x.id) === b.dataset.edit); noteDialog('tour', p, async (v) => { markSaved({ id: p.id }); await store.updatePin(id, p.id, { body: v.body, meta: { ...p.meta, title: v.title } }); toast(p.meta?.intro ? 'Intro card saved' : 'Tour stop saved'); }); }));
   P.querySelectorAll('[data-t2]').forEach((b) => (b.onclick = () => { view.tab = b.dataset.t2; view.pinFor = null; sendMode(); copyPage(id); }));
-  // The small way to use a substitute for one of the site's fonts (Preserves under the terms): the Fonts step, with them.
-  if ($('#subsfor')) $('#subsfor').onclick = () => { view.subsFor = id; view.tab = 'fonts'; view.pinFor = null; sendMode(); copyPage(id); };
   on('#acc', () => oneAtATime(() => accept(id)));
   on('#unacc', () => oneAtATime(() => unacceptCopy(id)));
   P.querySelectorAll('[data-font]').forEach((b) => (b.onclick = () => store.setFont(id, b.dataset.fid, b.dataset.font)));
@@ -1392,9 +1386,7 @@ function fontGroups(c) {
     : none ? '<div class="row wrap"><button class="chip" data-adobeno="0">I have an Adobe account</button></div>'
     : adobe ? '<div class="row wrap"><button class="chip" data-adobeno="1">I don’t have an Adobe account</button></div>'
     : '<div class="row wrap"><button class="btn small" data-adobe="1">Connect account</button><button class="btn small secondary" data-adobeno="1">Use substitute</button></div>';
-  const licLine = blanket(c) ? '<b>Your site’s fonts</b>: Your Preserve uses these fonts as your site does. To use a substitute instead, select it.'
-    : '<b>Licensed fonts</b>: Confirm you have the right to use these fonts or select the substitute.';
-  return (lic.length ? `<p class="fgroup">${licLine}</p>${lic.map((f) => fontRow(c, f)).join('')}` : '')
+  return (lic.length ? `<p class="fgroup"><b>Licensed fonts</b>: Confirm you have the right to use these fonts or select the substitute.</p>${lic.map((f) => fontRow(c, f)).join('')}` : '')
     + (ado.length ? `<p class="fgroup"><b>Adobe Fonts</b>: ${adoLine}</p>${choice}${ado.map((f) => fontRow(c, f, real)).join('')}` : '');
 }
 function fontRow(c, f, adobeShown = false) {
@@ -1404,8 +1396,6 @@ function fontRow(c, f, adobeShown = false) {
   // Fonts whose file was uploaded on this Preserve before uploads were dropped (2026-11-23) keep using it.
   const actions = adobeFont ? ''
     : f.decision === 'upload' ? `<span class="fine">Using your file ${esc(f.file)}.</span>${chip('lookalike', 'Use substitute')}`
-    // Under the terms a font with no choice is kept, so "Keep font" shows as picked (set_font_choice 'keep' is the same).
-    : blanket(c) ? `<button class="chip ${f.decision !== 'lookalike' ? 'on' : ''}" data-font="keep" data-fid="${f.id}">Keep font</button>${chip('lookalike', 'Use substitute')}`
     : `${chip('keep', 'I have the rights')}${chip('lookalike', 'Use substitute')}`;
   // "The quick brown fox" in both fonts (Jeremy, 2026-11-16): a picture of it drawn by the live site in the original
   // (capture.mjs foxPicture; Adobe files can't be shipped, pictures can), and the same words set here in the lookalike,
@@ -1426,7 +1416,7 @@ function fontRow(c, f, adobeShown = false) {
   }
   // The second row is always the lookalike, so there's something to compare (Jeremy, 2026-11-16).
   const second = f.decision === 'upload' || !alt ? '' : `<span class="fl">${look ? `In your Preserve: ${esc(f.look)}` : `Substitute: ${esc(f.look)}`}</span>${alt}`;
-  return `<div class="font ${!adobeFont && !f.decision && !blanket(c) ? 'todo' : ''}"><div class="row spread"><b>${esc(f.name)}</b><button class="link" data-showfont="${f.id}">${view.fontShown === f.id ? 'Hide on page' : 'Show on page'}</button></div>
+  return `<div class="font ${!adobeFont && !f.decision ? 'todo' : ''}"><div class="row spread"><b>${esc(f.name)}</b><button class="link" data-showfont="${f.id}">${view.fontShown === f.id ? 'Hide on page' : 'Show on page'}</button></div>
     <div class="fsamples ${f.fox ? 'fox' : ''}"><span class="fl">${look ? 'On your site' : 'On your site and in your Preserve'}</span>${site}
       ${second}</div>
     ${actions ? `<div class="row wrap">${actions}</div>` : ''}
@@ -1851,7 +1841,7 @@ function fontSection(b, ar) {
         <option value="other"${sel === 'other' ? ' selected' : ''}>Another free font</option></select>
       ${sel === 'other' ? `<div class="row"><input type="text" data-bfname="${role}" value="${esc(cur?.family || '')}" placeholder="A Google Fonts name, like Fraunces" maxlength="80" spellcheck="false" aria-label="${label}: a free font’s name"></div>` : ''}
       ${pick?.adobe && !(adobe && adobe.state !== 'disconnected') ? `<p class="fine bad">${esc(found.family)} comes from Adobe Fonts. <a href="#/settings" data-jump="adobe">Connect Adobe Fonts</a> to use it${found.substitute ? `, or use ${esc(found.substitute)} instead` : ''}.</p>` : ''}
-      ${pick?.upload && store.terms?.() ? (found.substitute ? `<p class="fine">Rather not use it? <button class="link" data-bfsub="${role}">Use ${esc(found.substitute)} instead</button></p>` : '')
+      ${pick?.upload && store.terms?.() ? ''
         : pick?.upload ? `<label class="check"><input type="checkbox" data-bfrights="${role}" ${cur?.rights ? 'checked' : ''}> I have the rights to use ${esc(found.family)} on the web</label>${found.substitute ? `<p class="fine">Not sure? <button class="link" data-bfsub="${role}">Use ${esc(found.substitute)} instead</button></p>` : ''}` : ''}
       ${!list.length && found?.family ? `<p class="fine">Your site uses ${esc(found.family)}, which we can’t serve. Pick a free font instead.</p>` : ''}
     </div>`;

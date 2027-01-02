@@ -366,7 +366,7 @@
   {"name": "New embed codes start from the studio's default frame, with My brand color", "file": "test-app-embed-default.mjs", "secs": 12},
   {"name": "The brand reader finds a page's background, text, colorful button, shape, fonts and icons", "file": "test-brand-audit.mjs", "secs": 6},
   {"name": "Account settings offers the site's fonts, their closest free fonts or any free font, and asks for the rights to the studio's own", "file": "test-app-brand-fonts.mjs", "secs": 30},
-  {"name": "Under the Terms of Use, review keeps the site's own fonts without asking, Accept doesn't wait for them, and a small link offers a substitute; the start screen has the terms line", "file": "test-app-font-terms.mjs", "secs": 25},
+  {"name": "Under the Terms of Use, review keeps the site's own fonts without asking, Accept doesn't wait for them, with no switch to a substitute; the start screen has the terms line", "file": "test-app-font-terms.mjs", "secs": 25},
   {"name": "Dashboard link, View on accepted cards, typing kept through redraws, system fonts matched, the area bar can be dragged", "file": "test-app-small-changes.mjs", "secs": 25},
   {"name": "The review's page tabs follow a link inside the Preserve; pins go on the page on screen", "file": "test-app-page-follow.mjs", "secs": 15},
   {"name": "Our own scrolling lands at once on a page with smooth scrolling", "file": "test-capture-jump.mjs", "secs": 5},

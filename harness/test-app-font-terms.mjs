@@ -1,6 +1,6 @@
 // Fonts covered by the Terms of Use (Jeremy, 2026-12-30): a Preserve started under the terms doesn't ask "I have the
 // rights" for each of the site's own fonts. They are kept, Accept doesn't wait for them, and the Fonts step lists only
-// Adobe fonts that need something, with a small "Use a substitute font" on Look and Feel. Every start screen has the
+// Adobe fonts that need something. There is no way to switch them to a substitute (Jeremy, 2027-01-02). Every start screen has the
 // terms line. Preserves started before the terms (and the app while they're off) ask per font as before.
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -61,23 +61,8 @@ await tab('talent');
 assert.doesNotMatch(await panel(), /finish the Fonts step/, 'Accept doesn’t wait for the site’s fonts');
 assert.equal(await page.locator('#acc').isDisabled(), false, 'Accept is open');
 await tab('check');
-assert.equal(await page.locator('#subsfor').count(), 1, 'Look and Feel: the small substitute option');
-if (shots) { await page.locator('#subsfor').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${shots}/3-look-and-feel-substitute-link.png` }); }
-await page.locator('#subsfor').click(); await sleep(700);
-const f2 = await panel();
-assert.match(f2, /Your site’s fonts: Your Preserve uses these fonts as your site does/, 'the site’s fonts, said plainly');
-assert.match(f2, /Malamocco/, 'listed once asked for');
-assert.equal(await page.locator('.font .chip.on[data-font="keep"]').count(), 2, 'kept by default');
-assert.equal(await page.locator('.font.todo').count(), 0, 'nothing marked to do');
-await page.locator('[data-fid="malamocco"][data-font="lookalike"]').click(); await sleep(600);
-if (shots) await page.screenshot({ path: `${shots}/4-fonts-step-substitute-picked.png` });
-assert.equal(await page.evaluate((id) => JSON.parse(localStorage.getItem('preserve-demo-v6')).copies.find((c) => c.id === id).fonts.find((f) => f.id === 'malamocco').decision, ID), 'lookalike', 'the substitute is saved');
-// Leaving and coming back: a font on its substitute keeps the list there, so it can be switched back.
-await page.evaluate(() => { location.hash = '#/'; }); await sleep(500);
-await page.evaluate(() => { location.hash = '#/new'; }); await sleep(300);
-await open();
-await tab('fonts');
-assert.match(await panel(), /Malamocco/, 'a font on its substitute stays listed');
+assert.doesNotMatch(await panel(), /substitute/i, 'Look and Feel: no way to switch the site’s fonts (Jeremy, 2027-01-02)');
+if (shots) await page.screenshot({ path: `${shots}/3-look-and-feel.png` });
 assert.deepEqual(errors, [], 'no page errors');
 console.log('app font terms: ok');
 await browser.close(); srv.close();
