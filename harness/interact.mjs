@@ -1663,7 +1663,11 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // A press whose doing is to take the visitor somewhere else on the page (a banner's "scroll down" arrow, wired up
     // by the site's own script): nothing opens, so nothing was kept and the control did nothing in the copy (four
     // sightings on one site, 2026-12-14). Where the page comes to rest is kept with the control (pressScroll).
-    const pins = c.k === 'c' && otherPlatform() && !ruleOff('pinKeepsPlace') ? await page.evaluate(() => getComputedStyle(document.body).position === 'fixed').catch(() => false) : false;   // (see "pin" below)
+    const pins = c.k === 'c' && otherPlatform() && !ruleOff('pinKeepsPlace') ? await page.evaluate((box) => { window.__pvPinBox = null; if (getComputedStyle(document.body).position === 'fixed') return 1;
+      // (Or the box that holds the whole page is fixed, and the page under it has no length left: Premiata's. 2027-01-02, PRESERVE_OFF=pinBox)
+      if (!box || document.documentElement.scrollHeight > innerHeight + 4) return 0;
+      for (const e of document.querySelectorAll('body>*,body>*>*')) if (getComputedStyle(e).position === 'fixed' && e.scrollHeight > innerHeight * 1.5 && e.getBoundingClientRect().width > innerWidth * 0.9 && e.querySelector('main,section,footer,[role=main]')) { window.__pvPinBox = e; return 2; }
+      return 0; }, !ruleOff('pinBox')).catch(() => 0) : 0;   // (see "pin" below)
     let went = c.k === 'c' && !ruleOff('pressScroll') ? await page.evaluate(pressScroll, [c.i, sy0, p.y]).catch(() => false) : false;
     // An older Squarespace template's "scroll down" arrow takes presses only while the page stands at the top: brought
     // into view for the press, the page has scrolled, the site has put the arrow away, and the press landed on what
@@ -1862,6 +1866,12 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // A part the sweep saw change is tried once more: an owner's script that works its cards out again every four
     // seconds took the effect off just as the picture was taken (2026-12-29). PRESERVE_OFF=sweepNearest
     else if (!s.n && !s.added && c.why === 'sweep' && !c.again && !ruleOff('sweepNearest')) { c.again = true; order.push(c); }
+    // A header link's menu that said nothing, or that came while something else on the page was taken out (a reviews row an
+    // add-on draws late), is tried once more at the end: Primitive Skate's Shop menu was kept in one copy and left out of
+    // the next as "replaces part of the page", and a menu missing from the header is the first thing a visitor finds
+    // (Shopify, 2027-01-02). Other platforms only. PRESERVE_OFF=menuTwice
+    else if (c.k === 'h' && !c.twice && otherPlatform() && !ruleOff('menuTwice') && (s.removed || (!s.n && !s.added)) && await page.evaluate((i) => { const e = document.querySelector(`[data-preserve-ic~="${i}"]`);
+      return !!e && !!e.closest('header,nav,[role=navigation],[class*=header i],[id*=header i]') && (e.matches('[aria-haspopup],[aria-expanded],[class*=sub-menu i],[class*=submenu i],[class*=dropdown i],[class*=mega i],[class*=has-child i]') || !!e.querySelector('[aria-haspopup],[aria-expanded]')); }, c.i).catch(() => false)) { c.twice = true; order.push(c); }
     else if (!s.n && !s.added) { skip('nothing changed'); }
     else if (seen < 0.0015) { skip('nothing visible changed'); }
     // One that takes elements out of the page (swaps them for others) is not something our stand-in can play: the page
@@ -2313,8 +2323,8 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         // with the page at the top, the copy pinned it there, and closing the menu part way down left the visitor at the top
         // (Little Big Bikes, Shopify, 2027-01-01). Said with the state; the player works the place out at each press.
         // PRESERVE_OFF=pinKeepsPlace
-        const pin = pinPlace && window.__pvLast.ch.some(([e, d]) => (e === document.body || e === document.documentElement) && (d.class || d.style));
-        return { t: id(t), k: kind, ch, sc, added, tags, close, also, own, re, ...(feet ? { feet } : {}), ...(pin ? { pin: 1 } : {}), set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
+        const pin = pinPlace && window.__pvLast.ch.some(([e, d]) => (e === document.body || e === document.documentElement || e === window.__pvPinBox) && (d.class || d.style)) ? pinPlace : 0;
+        return { t: id(t), k: kind, ch, sc, added, tags, close, also, own, re, ...(feet ? { feet } : {}), ...(pin ? { pin } : {}), set: rs ? t.getAttribute('data-preserve-grp') : null, rest: rs ? id(rs) : null };
       }, [c.i, c.k, c.why, undo.sib === undefined ? null : undo.sib, !ruleOff('pressMoves'), SHOP && !ruleOff('movesToPage'), otherPlatform() && !ruleOff('pressStrips'), otherPlatform() && !ruleOff('barHeadLeft'), pins]);
       if (!st) { skip('trigger replaced'); keep = false; }
     }
@@ -2483,7 +2493,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     if (s.mv) for (const id in s.mv) if (ch[id] && ch[id].s) ch[id].m = s.mv[id];
     const same = data.find((x) => x.sig === sig && !s.added.length);
     if (same) { same.t.push(s.t); continue; }
-    data.push({ sig, k: s.k, t: [s.t, ...(s.also || [])], ch, add: s.added, u: s.u, what: s.what, seen: s.seen, ...(s.pin ? { pin: 1 } : {}), ...(s.re && s.re.length ? { re: s.re } : {}) });
+    data.push({ sig, k: s.k, t: [s.t, ...(s.also || [])], ch, add: s.added, u: s.u, what: s.what, seen: s.seen, ...(s.pin ? { pin: s.pin } : {}), ...(s.re && s.re.length ? { re: s.re } : {}) });
   }
   const kept = await page.evaluate(([data, permanent, home, leftNew]) => {
     const S = window.__pvActs; if (!S) return [];
@@ -2534,7 +2544,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         n.style.setProperty('display', 'none', 'important');
         add.push(n.getAttribute('data-pv-at'));
       }
-      res.push({ k: d.k, t: d.t, ch: d.ch, add, u: d.u, ...(d.pin ? { pin: 1 } : {}), ...(d.re ? { re: d.re } : {}) });
+      res.push({ k: d.k, t: d.t, ch: d.ch, add, u: d.u, ...(d.pin ? { pin: d.pin } : {}), ...(d.re ? { re: d.re } : {}) });
     }
     // LEFTOVERS: in a holder that kept states fill and that is unseen when the page is saved, another part of the
     // same kind as one a state adds (same tag and class names) is a copy the page drew earlier and kept: it is hidden

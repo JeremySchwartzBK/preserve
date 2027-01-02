@@ -237,6 +237,25 @@ section{height:900px;border-top:1px solid #999}button{width:160px;height:44px}.p
     else assert.deepEqual([open, shut], [[0, -640, 'fixed', '-700px'], [700, -640, 'static', '']], 'the page is held where it stood and comes back there: ' + JSON.stringify([open, shut, rec]));
     await q.context().close();
   }
+  // The same where the site fixes the box around its whole page, not the body: the page has no length left while the menu
+  // is open, and the visitor comes back to their place as it shuts (Premiata, 2027-01-02; pinBox).
+  const BOXED = PIN.replace('<body>', '<body><div id="all">').replace('<script src', '</div><script src').replace('body.held{position:fixed;width:100%}', '.held #all{position:fixed;inset:0;overflow:hidden}');
+  const BOXJS = PINJS.replace(" if (y) B.style.top = -y + 'px';", '').replace("B = document.body", "B = document.body, A = document.getElementById('all')").replace("B.classList.add('held');", "B.classList.add('held'); A.style.left = '0px';").replace("B.classList.remove('held');", "B.classList.remove('held'); A.style.left = '';");
+  for (const off of ['', 'pinBox']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: BOXED }));
+    await c.route('https://theme.test/pin.js', (r) => r.fulfill({ contentType: 'text/javascript', body: BOXJS }));
+    await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(400);
+    const rec = await recordInteractions(p, 'desktop'); await p.evaluate(PUT_BACK_TAPS);
+    const html = (await p.content()).replace(/<script src="https:\/\/theme\.test\/pin\.js"><\/script>/, '').replace('</body>', ACT_SCRIPT + '</body>'); await c.close();
+    const q = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage(); await q.setContent(html); await sleep(200);
+    await q.evaluate(() => scrollTo(0, 700)); await sleep(150);
+    await q.click('#b'); await sleep(250); const open = await q.evaluate(() => [scrollY, getComputedStyle(document.getElementById('all')).position]); await q.click('#b'); await sleep(250); const shut = await q.evaluate(() => scrollY);
+    assert.deepEqual([open, shut], [[0, 'fixed'], off ? 0 : 700], (off || 'on') + ': the place comes back as the menu shuts: ' + JSON.stringify(rec));
+    await q.context().close();
+  }
   // A window an earlier step left half open is shut by the first press on the page, which puts the page back where it
   // was then: the menu button does not scroll the page, the arrow under it does (Guests on Earth, 2026-12-29).
   const LEFT = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}button{display:block;width:60px;height:60px;margin-bottom:200px}#m{display:none;position:fixed;top:70px;left:0;width:300px;height:500px;background:#dde}#m.open{display:block}section{height:900px;border-top:1px solid #999}</style></head><body>

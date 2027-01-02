@@ -2405,6 +2405,7 @@ function fplay(i,v){var L=[];parts(D[i]).forEach(function(e){var l=e.matches&&e.
 clearTimeout(D[i].__pvFt);if(!v){L.forEach(function(m){if(m.__pvFp){m.__pvFp=0;try{m.pause()}catch(x){}}});return}
 if(calm||window.__pvStill)return;D[i].__pvFt=setTimeout(function(){if(!on[i])return;L.forEach(function(m){if(!fseen(m))return;m.__pvFp=1;try{m.currentTime=0}catch(x){}var p=m.play();if(p&&p.catch)p.catch(function(){})})},600)}
 // A state that pins the page (d.pin, interact.mjs): held where the visitor stands, and back there as it closes.
+// (2: the site pins the box around its whole page instead, which only needs the way back.)
 // (The scroll place is read only for such a state: reading it settles the styles half way through a change, and a menu's
 // dimmer started its fade over on the way from one header link to the next.)
 var pinned=null;function pin0(){return getComputedStyle(document.body).position==='fixed'}
@@ -2422,7 +2423,7 @@ if(c.w){var q=c.w[v?1:0];if(q!=null&&e.textContent!==q&&!e.childElementCount)e.t
 if(c.m&&first)glide(e,c.m[v?1:0]);
 if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(n==='open'&&e.showModal&&e.hasAttribute('data-pv-modal')){modal(e,y!=null);continue}if(n==='preserve-pop'){pop(e,y!=null);if(y!=null)e.setAttribute(n,'');else e.removeAttribute(n);continue}if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}
 if(c.x)try{e.scrollTo({left:c.xf?c.xf[v?1:0]*(e.scrollWidth-e.clientWidth):c.x[v?2:0],top:c.x[v?3:1],behavior:first&&!calm&&!window.__pvStill?'smooth':'instant'})}catch(x){}}
-if(d.pin)pin(v,pw,py);
+if(d.pin===2){if(v){if(py>0)d.py=py}else if(d.py){var bk=d.py;d.py=0;window.scrollTo({left:0,top:bk,behavior:'instant'})}}else if(d.pin)pin(v,pw,py);
 // A film the press started live in the window it opened (data-pv-fplay, interact.mjs) starts once that window
 // shows, from its beginning, and stops when the window closes.
 if(d.k==='c')fplay(i,v);

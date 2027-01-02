@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
 import { ACT_SCRIPT } from './build.mjs';
+import { LISTEN_INIT, recordInteractions } from './interact.mjs';
 
 const acts = [
   { k: 'h', t: ['a'], ch: { bar: { c: [['open'], []] }, panel: { a: { 'data-state': ['closed', 'open'] } } }, add: [], u: { leave: true } },
@@ -33,6 +34,22 @@ try {
   await page.mouse.move(190, 30, { steps: 4 });
   await page.waitForTimeout(400);
   assert.deepEqual(await look(), ['closed', ''], 'the next link of the bar closes the menu');
+  // A header menu that came while an add-on took its own box out of the page is tried once more, and kept (Primitive
+  // Skate's Shop menu, Shopify, 2027-01-02; interact.mjs menuTwice).
+  const SITE = `<!doctype html><html><head><style>body{margin:0;height:3000px}li{display:inline-block;width:120px;height:50px}.sub{display:none;position:absolute;top:50px;left:0;width:700px;height:300px;background:#dde}.open .sub{display:block}</style></head><body><header><ul style="margin:0;padding:0">
+<li class="has-sub-menu" id="m"><a href="/all">Shop</a><div class="sub"><a href="/a">Decks</a><a href="/b">Shirts</a></div></li><li><a href="/news">News</a></li></ul></header><div id="late"><p>Loading the reviews our visitors wrote about these boards</p></div><script src="https://theme.test/m.js"></script></body></html>`;
+  const JS = `document.addEventListener('DOMContentLoaded', function () { var m = document.getElementById('m'); m.addEventListener('mouseenter', function () { m.classList.add('open'); var l = document.getElementById('late'); if (l && !window.was) { window.was = 1; l.firstChild.remove(); } }); m.addEventListener('mouseleave', function () { m.classList.remove('open'); }); });`;
+  process.env.PRESERVE_PLATFORM = 'shopify';
+  for (const off of ['', 'menuTwice']) {
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: SITE }));
+    await c.route('https://theme.test/m.js', (r) => r.fulfill({ contentType: 'text/javascript', body: JS }));
+    await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://site.test/'); await p.waitForTimeout(400);
+    const rec = await recordInteractions(p, 'desktop');
+    assert.equal(rec.states.some((s) => /has-sub-menu/.test(s.what)), !off, (off || 'on') + ': ' + JSON.stringify(rec)); await c.close();
+  }
 } finally { await browser.close(); }
 console.log('acts hover next link: ok');
 process.exit(0);
