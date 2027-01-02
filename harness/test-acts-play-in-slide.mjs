@@ -51,6 +51,14 @@ try {
   const inView = await run(false, right), slid = await run(false, right, true);
   assert.ok(inView.some((w) => /opens/.test(w)), 'the opening is left where it stands and the slide brought in: ' + JSON.stringify(inView));
   assert.ok(!slid.some((w) => /opens/.test(w)), 'without the rule the slide goes from under the press: ' + JSON.stringify(slid));
+  // A row that snaps to its cards and has moved on by one: the first card's button is at the card's far side, and scrolling
+  // just far enough to show it is undone by the snap (Puntaloca's "Quick shop", 2027-01-01).
+  const snap = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}.row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;width:900px;height:220px}.card{position:relative;flex:0 0 450px;height:200px;scroll-snap-align:start;background:#ddd}.opens{position:absolute;right:10px;bottom:10px;width:40px;height:40px}.win{display:none;position:fixed;inset:0;background:#123;z-index:9}</style></head><body>
+<div class="row"><div class="card"><button class="opens" aria-haspopup="true">+</button></div><div class="card"></div><div class="card"></div><div class="card"></div></div><div class="win"><button class="shut" aria-label="Close">x</button></div><div style="height:900px"></div>
+<script>var w=document.querySelector('.win');document.querySelector('.opens').addEventListener('click',function(){w.style.display='block'});document.querySelector('.shut').addEventListener('click',function(){w.style.display='none'});document.querySelector('.row').scrollLeft=450</script></body></html>`;
+  const [back, gone] = [await run(false, snap), await run(false, snap, false, 'pressRowAside')];
+  assert.ok(back.some((w) => /opens/.test(w)), 'its card is lined up and the press kept: ' + JSON.stringify(back));
+  assert.ok(!gone.some((w) => /opens/.test(w)), 'without the rule it is passed over: ' + JSON.stringify(gone));
   // The film window covers its button and is a dialog over a dimmed page with the film's frame in it: it is the press's
   // own, not a late pop-up. Hidden as one, the site took it for still open and the other films opened nothing (Little
   // Big Bikes, 2026-12-27).

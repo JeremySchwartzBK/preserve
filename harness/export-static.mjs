@@ -6,7 +6,7 @@
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
 import { firstScreenImages, ownSizedPictures } from './first-screen.mjs';
 import { BOX_FILM_FIT } from './box-films.mjs';
-import { sizesWithFiles, useShownPictures, srcsetParts, pageLinksIn, dropSidewaysSizes } from './shown-picture.mjs';
+import { sizesAhead, sizesWithFiles, webAddress, useShownPictures, srcsetParts, pageLinksIn, dropSidewaysSizes } from './shown-picture.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -640,13 +640,22 @@ for (const layout of ['desktop', 'mobile']) {
   $('meta[property^="og:"], meta[name^="twitter:"], meta[itemprop]').remove();
   // A picture whose own address we have no file for is shown from the file that was on screen (shown-picture.mjs).
   const saved = async (u) => !noFile(await ref(u, pageUrl), u);
+  // Other platforms only for now. PRESERVE_OFF=sizesAhead
+  if (otherPlatform() && !ruleOff('sizesAhead')) await sizesAhead($('[srcset], [imagesrcset]').toArray().flatMap((e) => [$(e).attr('srcset'), $(e).attr('imagesrcset')].filter(Boolean)), (u) => ref(u, pageUrl));
+  // Which sizes the capture fetched itself (see sizesWithFiles). Other platforms. PRESERVE_OFF=trueSizes
+  let held = null;
+  if (otherPlatform() && !ruleOff('trueSizes')) try {
+    const m = JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8')), bare = (x) => x.replace(/^https?:/, '');
+    const got = new Set(Object.entries(m).filter(([, e]) => e && (!e.status || e.status === 200)).map(([x]) => bare(x)));
+    held = (u) => got.has(bare(webAddress(u, VARIANT, sourceOrigin)));
+  } catch {}
   await useShownPictures($, saved);
   for (const el of $('*').toArray()) {
     for (const [a, v] of Object.entries(el.attribs || {})) {
-      if (a === 'srcset' || a === 'imagesrcset') { const r = await srcset(await sizesWithFiles(v, saved), pageUrl); if (r) $(el).attr(a, r); else $(el).removeAttr(a); }
+      if (a === 'srcset' || a === 'imagesrcset') { const r = await srcset(await sizesWithFiles(v, saved, held), pageUrl); if (r) $(el).attr(a, r); else $(el).removeAttr(a); }
       else if (a === 'style' && v.includes('url(')) $(el).attr(a, await localizeCss(v, pageUrl));
       else if (a === 'src' && el.tagName === 'iframe') continue; // frames are photographed above, never saved as files
-      else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || /^data-pv-tpsrc-\d+$/.test(a) || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
+      else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || /^data-pv-(tp|cc)src-\d+$/.test(a) || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
       else if (a === 'data-pv-lottie') continue; // ours: the animation's file, taken up below (lottieFile)
       // Leftover pointers for Squarespace's loaders (data-src, data-image...) do nothing without its scripts.
       // (An attribute that holds settings beside an address keeps the settings. PRESERVE_OFF=dataAttrKeepRest)

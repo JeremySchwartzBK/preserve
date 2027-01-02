@@ -48,5 +48,16 @@ try {
     await p.evaluate(putSpacers);
     assert.deepEqual(await p.evaluate(() => [sp.style.height, sp.hasAttribute('data-pv-ws'), kept.style.height, words.style.height]), off ? ['78px', true, '30px', '30px'] : ['0px', false, '30px', '30px'], 'the empty box takes no room at the top' + (off ? ' (rule off: as before)' : ''));
   }
+  // The bar still held by the window as the page is saved (that store's phone page, 2027-01-01): the box keeps its
+  // place, or the page begins under the bar. And once the bar is let go the box goes, as above.
+  for (const off of [false, true]) {
+    await p.setContent('<!doctype html><body style="margin:0;height:4000px"><div class="site-header"><div><div id="bar" style="height:70px;width:100%">Shop</div></div><div id="sp"></div></div><main id="m">Film</main></body>');
+    await p.evaluate((off) => { delete window.__pvNoSpacers; if (off) window.__pvNoSpHeld = 1; else delete window.__pvNoSpHeld; }, off);
+    await p.evaluate(noteRest);
+    await p.evaluate(() => { bar.style.position = 'fixed'; bar.style.top = '0'; sp.style.height = '70px'; });
+    await p.evaluate(putSpacers);
+    assert.equal(await p.evaluate(() => m.getBoundingClientRect().top), off ? 0 : 70, 'the page begins under the bar, not behind it' + (off ? ' (rule off: behind it, as before)' : ''));
+    if (!off) { await p.evaluate(() => { bar.style.position = ''; }); await p.evaluate(putSpacers); assert.equal(await p.evaluate(() => sp.style.height), '0px', 'the bar let go, the box goes'); }
+  }
   console.log('header rest: ok');
 } finally { await b.close(); }

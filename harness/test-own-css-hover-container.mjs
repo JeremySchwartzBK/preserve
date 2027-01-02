@@ -52,5 +52,18 @@ try {
   await page.setContent(`<style>a{color:red} .m .l:where(:hover) .k{color:blue} .m:where(:has(.l:hover)) .k{color:gray}</style><div class="m" data-pz=1><p class="l" data-pz=2><a class="k" data-pz=3>a</a></p><p class="l" data-pz=4><a class="k" data-pz=5>b</a></p></div>`);
   const colours = async (old) => { await page.evaluate((o) => { delete window.__oc; window.__ocWhereLast = o; }, old); await page.addScriptTag({ content: ENGINE }); await page.evaluate(() => window.__oc.hoverTargets(400)); return [(await at(3, 3)).color, (await at(3, 5)).color]; };
   assert.deepEqual([await colours(false), await colours(true)], [['blue', 'gray'], ['gray', 'gray']]);
+  // A field being typed in (field-focus.mjs): a frame the site takes off, a line it draws, a label that makes way, the box
+  // round it, and a field in a shut menu; the page is left as it was (Little Amps' search box, 2027-01-01).
+  const { fieldFocus } = await import('./field-focus.mjs');
+  await page.setContent(`<style>input{transition:all 1s;box-shadow:none} #a:focus-visible{outline:none} #b:focus{outline:2px solid red;outline-offset:3px;box-shadow:0 0 0 1px blue} #b:focus ~ label{font-size:9px}
+label{font-size:16px} .w:focus-within{background:rgb(1,2,3)} .w:focus-within::after{opacity:1} .w::after{content:"";opacity:0} .shut{display:none}</style>
+<div data-pz=1><input id="a" data-pz=2></div><div class="w" data-pz=3><input id="b" data-pz=4><label data-pz=5>Name</label></div><div class="shut" data-pz=6><input id="a" data-pz=7></div><input type="checkbox" data-pz=8>`);
+  const left = await page.evaluate(() => document.documentElement.outerHTML), cdp = await page.context().newCDPSession(page);
+  await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
+  const f = await fieldFocus(page, cdp, (await cdp.send('DOM.getDocument', { depth: 0 })).root.nodeId);
+  assert.deepEqual(f.map((r) => `${r.x} ${r.how} ${r.sub}${r.ps} ${r.d.map(([k, v]) => `${k}:${v}`).join(';')}`), ['2 self 2 outline-style:none',
+    '4 self 4 outline-style:solid;outline-width:2px;outline-color:rgb(255, 0, 0);outline-offset:3px;box-shadow:rgb(0, 0, 255) 0px 0px 0px 1px', '4 after 5 font-size:9px',
+    '4 within 3 background-color:rgb(1, 2, 3)', '4 within 3::after opacity:1', '7 self 7 outline-style:none']);
+  assert.equal(await page.evaluate(() => document.documentElement.outerHTML), left, 'the page is left as it was');
   console.log('own-css hover container: ok');
 } finally { await b.close(); }

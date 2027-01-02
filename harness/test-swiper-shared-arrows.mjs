@@ -70,6 +70,28 @@ for (const on of [true, false]) {
   }
   await page.close();
 }
+// Photos and words as two slideshows, tied by a listener of the theme's own, the words of the slides that are not up held
+// out of sight by its script and let in at each turn (Koiyu's hero, 2027-01-01): seen over a few turns, a swipe on
+// either takes both along and every slide has its words.
+{
+  const { noteSwipers } = await import('./capture.mjs');
+  const fade = (id, inner) => `<div class="swiper swiper-initialized" id="${id}" style="width:600px;overflow:hidden"><div class="swiper-wrapper" style="display:flex">${[0, 1, 2].map((j) => `<div class="swiper-slide${j ? '' : ' swiper-slide-active'}" data-swiper-slide-index="${j}" style="flex:0 0 600px;height:150px;opacity:${j ? 0 : 1};transform:translate3d(${-600 * j}px,0,0)">${inner(j)}</div>`).join('')}</div></div>`;
+  const site = `<!doctype html><body style="margin:0"><section>${fade('pics', (j) => `<div class="pic" style="height:150px;background:hsl(${j * 90},50%,60%);transform:scale(${j ? 1.08 : 1})"></div>`)}${fade('words', (j) => `<p class="w" style="opacity:${j ? 0 : 1};transform:translateY(${j ? 40 : 0}px)">Words ${j}</p>`)}</section>
+<script id="site">const S=['pics','words'].map((id)=>{const el=document.getElementById(id),H=[],w={el,realIndex:0,activeIndex:0,slides:[...el.querySelectorAll('.swiper-slide')],params:{effect:'fade',speed:100,loop:true,slidesPerView:1,spaceBetween:0,autoplay:id==='words'?{enabled:true,delay:900}:{enabled:false}},on:(n,f)=>H.push([n,f]),to(i){if(w.realIndex===i)return;w.realIndex=w.activeIndex=i;w.slides.forEach((e,j)=>{e.style.opacity=j===i?1:0;e.classList.toggle('swiper-slide-active',j===i)});
+H.forEach(([n,f])=>f());S.forEach((o)=>o.to(i));const t=w.slides[i].querySelector('.w,.pic'),W=t.className==='w',K=W?{opacity:[0,1],transform:['translateY(40px)','translateY(0px)']}:{transform:['scale(1.08)','scale(1)']};t.animate(K,{duration:W?300:500,delay:W?50:0,easing:'ease-out'});t.style.transform=W?'translateY(0px)':'scale(1)';if(W)t.style.opacity=1;
+w.slides.forEach((e,j)=>{const q=e.querySelector('.w');if(q&&j!==i){q.style.opacity=0;q.style.transform='translateY(40px)'}const c=e.querySelector('.pic');if(c&&j===(i+1)%3)c.style.transform='scale(1.08)'})}};return el.swiper=w});setInterval(()=>S[1].to((S[1].realIndex+1)%3),900)</script></body>`;
+  const made = async (on) => { const p = await browser.newPage({ viewport: { width: 700, height: 400 } }); await p.setContent(site); await p.evaluate(noteSwipers, { timed: true }); await p.waitForTimeout(4300);
+    await p.evaluate(`(() => { window.__pvSwPairs = 1; ${on ? 'window.__pvSwTogether = window.__pvSwInsides = 1;' : ''} (${snapshotDom})(); })()`); const h = (await p.content()).replace(/<script id="site">[\s\S]*?<\/script>/, '').replace('</body>', SLIDER_SCRIPT + '</body>'); await p.close(); return h; };
+  const [yes, no] = await Promise.all([made(true), made(false)]);
+  const play = async (h) => { const p = await browser.newPage({ viewport: { width: 700, height: 400 } }); await p.setContent(h.replace(/&quot;autoplay&quot;:[1-9]\d*/g, '&quot;autoplay&quot;:0')); await p.waitForTimeout(200); const out = [];
+    const look = () => p.evaluate(() => { const up = ['pics', 'words'].map((id) => [...document.querySelectorAll('#' + id + ' .swiper-slide')].findIndex((e) => e.style.opacity === '1')), w = document.querySelectorAll('.w')[up[1]], c = document.querySelectorAll('.pic')[up[0]]; return [up[0] === up[1], +getComputedStyle(w).opacity, c.getBoundingClientRect().width]; });
+    for (const y of [200, 80, 200]) { await p.mouse.move(450, y); await p.mouse.down(); await p.mouse.move(200, y, { steps: 5 }); await p.mouse.up(); await p.waitForTimeout(800); out.push(await look()); } await p.close(); return out; };
+  const [good, bad] = await Promise.all([play(yes), play(no)]);
+  assert.deepEqual(good, Array(3).fill([true, 1, 600]), 'both go together, with words and the photo at its size: ' + JSON.stringify(good));
+  assert.ok(bad.some((x) => !x[0]) && bad.some((x) => x[1] === 0), 'the rules off: apart, and slides without words: ' + JSON.stringify(bad));
+  const marks = await (async () => [...yes.matchAll(/data-pv-swin="([^"]*)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"'))))();
+  assert.ok(marks.length === 6 && marks.some((m) => m[1] === 300 && Math.abs(m[0] - 50) <= 40 && m[2] === 'ease-out') && marks.some((m) => m[1] === 500), 'in the site\'s own time: ' + JSON.stringify(marks));
+}
 await browser.close();
 console.log('swiper shared arrows: ok');
 process.exit(0);

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { launch } from './lib.mjs';
+import { REPEAT_SHEETS_OFF } from './own-css.mjs';
 
 const ENGINE = fs.readFileSync(new URL('./own-css-engine.js', import.meta.url), 'utf8');
 const b = await launch();
@@ -61,6 +62,15 @@ assert.equal(get(10, 'top'), '5px', 'escaped brackets are not an attribute test'
 // A longhand overruled by a later shorthand of another name ("gap" over "column-gap") is not written out; one written after it is.
 assert.equal(get(11, 'column-gap'), undefined, 'the overruled column-gap is gone'); assert.ok(/^0(px)?$/.test(get(11, 'gap') || ''), 'gap stays: ' + get(11, 'gap'));
 assert.equal(get(12, 'row-gap'), '7px', 'a longhand after the shorthand stays');
+// The same styles written out again further down are read once, the last time; a layered sheet is left alone, as its
+// first copy sets the order of the layers (Shopify's repeated section styles, 2027-01-01).
+{
+  const p = await b.newPage();
+  await p.setContent('<style>.a{color:red}</style><style>.a{color:blue}</style><style>.a{color:red}</style><style>@layer x{.b{color:red}}</style><style>@layer y{.b{color:blue}}</style><style>@layer x{.b{color:red}}</style><p class="a">a</p><p class="b">b</p>');
+  const look = () => p.evaluate(() => ['.a', '.b'].map((s) => getComputedStyle(document.querySelector(s)).color).join(' '));
+  const was = await look(); assert.equal(await p.evaluate(REPEAT_SHEETS_OFF), 1); assert.equal(await look(), was);
+  assert.deepEqual(await p.evaluate(() => [...document.styleSheets].map((s) => s.cssRules.length)), [0, 1, 1, 1, 1, 1]);
+}
 await b.close();
 // A variable whose name holds escaped signs (Webflow's "\\<deleted\\|variable-…\\>") is read like any other.
 assert.equal(get(13, 'padding-top'), '32px', 'a variable with escaped signs in its name gives its value: ' + get(13, 'padding-top'));

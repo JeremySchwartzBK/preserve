@@ -227,7 +227,10 @@ export async function applyThrottle(page, profile) {
 
 // A bar of announcements by its name, but not one with a menu of links in it, nor a part inside such a one (below).
 // (A <nav> alone says little: Hikeep's yellow sale bar is one, with social icons beside its message.)
-const MENU_IN = ':has([data-navigation] a[href], [class*="navigation__link"] a[href], [class*="bar__links"] a[href])';
+// (Nor one that holds the store's cart: Little Cup Coffee's red strip has the currency on its left and the cart on its right,
+// and on the desktop they stand nowhere else; Shopify working set, 2027-01-02. PRESERVE_OFF=barWithCart)
+const CART_IN = (process.env.PRESERVE_OFF || '').split(',').includes('barWithCart') ? '' : ', a[href$="/cart"]';
+const MENU_IN = ':has([data-navigation] a[href], [class*="navigation__link"] a[href], [class*="bar__links"] a[href]' + CART_IN + ')';
 const noMenu = (sel) => ((process.env.PRESERVE_OFF || '').split(',').includes('barWithMenu') ? sel : `${sel}:not(${MENU_IN}):not([id*="announcement"]${MENU_IN} *)`);
 // Elements Squarespace uses for marketing overlays (announcement bar, promo popup, cookie banner).
 export const OVERLAY_SELECTORS = [
@@ -323,7 +326,11 @@ export const OVERLAY_SELECTORS = [
     // Its window-sized pop-up is named above for every platform, and a form pinned over the page is marked by
     // markPromos; a form in the page's flow stays. PRESERVE_OFF=klaviyoInlineStays)
     '[class*="omnisend-form"]', '[id*="omnisend"]', ...((process.env.PRESERVE_OFF || '').split(',').includes('klaviyoInlineStays') ? ['.needsclick.kl-private-reset-css-Xuajs1', '[class*="klaviyo-form"]'] : []), '[id^="alia-root"]', '[id^="privy"]', '[class*="privy-"]', '[id^="attentive_overlay"]', '#attentive_creative', '[id^="justuno"]', '[class*="ju_"]',
-    '#shopify-pc__banner', '.shopify-pc__banner__dialog', '#shopify-chat', 'inbox-online-store-chat', '#gorgias-chat-container', '#tidio-chat', '[id*="smile-ui"]', '#locale-popup', '[class*="geolocation"]', 'localization-popup',
+    '#shopify-pc__banner', '.shopify-pc__banner__dialog', '#shopify-chat', 'inbox-online-store-chat', '#gorgias-chat-container', '#tidio-chat', '[id*="smile-ui"]', '#locale-popup',
+    // (Not a country button that stands in the site's own header or footer: EcoStrong's small flag beside the account icon
+    // is an add-on's, "orbe_geolocation_..." in its class, and was gone from the copy and hidden in every live picture it
+    // was compared with; Shopify working set, 2027-01-01. PRESERVE_OFF=countryButton)
+    ...((process.env.PRESERVE_OFF || '').split(',').includes('countryButton') ? ['[class*="geolocation"]'] : ['[class*="geolocation"]:not(header *):not(footer *)', '[class*="geolocation"][role="dialog"]']), 'localization-popup',
     'iframe[src*="referralcorner"]', 'iframe[src*="smile.io"]', '#smile-ui-lite-container', 'iframe[src*="rivo"]', '[id*="gw-"][class*="floating"]', '.cc-popup', '[class*="age_modal"]', '[class*="age-verif"]', '[id*="age-verif"]', '[class*="wheelio"]', '[class*="scratch"][class*="popup"]', '[id*="popup"][role="dialog"]',
   ] : []),
 ];

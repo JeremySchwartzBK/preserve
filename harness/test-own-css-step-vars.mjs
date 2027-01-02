@@ -55,6 +55,13 @@ const rowPage = `<!doctype html><html><head><meta name="viewport" content="width
 .strip[data-state]{transition:transform .1s;transform:translateX(var(--pos))}.card{width:300px;height:200px;background:#246}</style></head><body>
 <div class="row" data-first="true" style="--pos: 0%; --cols: 3" data-pv-gal="${rowGal}" data-pv-gi="0"><div class="strip" data-pv-gi="1">${[0, 1, 2].map((j) => `<div class="card" data-pv-gi="${j + 2}"${j ? ' inert' : ''}>card ${j}</div>`).join('')}</div></div>
 <button data-pv-gal-next="0">next</button><div style="height:1500px"></div>${GALLERY_SCRIPT}</body></html>`;
+// What the pointer does to the current dot belongs to the mark, which moves on with the slideshow: the ring round Robags'
+// current dot came on the first one only (2027-01-01). Three links that are no dots keep theirs.
+const dots = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>.d{display:inline-block;width:9px;height:9px;background:#000}.d-active:hover{box-shadow:0 0 0 7px red}.d:hover{opacity:.5}a.on:hover{color:red}</style></head><body><p><i class="d d-active"></i><i class="d"></i><i class="d"></i></p><p><a href="/a" class="l on">Home</a><a href="/b" class="l">About</a></p><div style="height:1500px"></div></body></html>`;
+const rings = async (off) => ((await run(off, dots)).css.match(/[^{}]*:hover\{[^}]*box-shadow:[^}]*7px[^}]*\}/g) || []).map((x) => x.trim());
+const byMark = await rings(), byDot = await rings('hoverOfMark');
+assert.ok(byMark.length && byMark.every((x) => x.split('{')[0].split(',').every((q) => /\.d-active:hover/.test(q))), 'the ring goes by the mark: ' + byMark); assert.ok(byDot.length && !byDot.some((x) => /d-active/.test(x)), 'the rule off: by the dot, as before: ' + byDot);
+delete process.env.PRESERVE_OFF;
 const { launch } = await import('./lib.mjs');
 const browser = await launch();
 for (const off of [false, true]) {
@@ -101,6 +108,23 @@ for (const off of [false, true]) {
   assert.deepEqual(await at(390), [743, 743], 'the width it was made at'); assert.deepEqual(await at(360), off ? [743, 743] : [747, 747], off ? 'the rule off: the other phone\'s header, as before' : 'a narrower phone with a lower header');
 }
 delete process.env.PRESERVE_OFF; await b2.close();
+// A row that says "at_end" after every move, in a slideshow that says it is at its end at the last slide only: the "next"
+// arrow goes at the last slide, not from the first press on (Homebred, 2027-01-01).
+const endStep = (k) => [['show', '', `data-at-end=${k === 2}`], ['strip', `transform: translateX(${-k * 300}px);`, `data-move=${k ? 'at_end' : 'at_start'}`], ...[0, 1, 2].map(() => ['card', '', ''])];
+const endPage = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}.show{overflow:hidden;width:300px}.strip{display:flex;width:900px}.card{width:300px;height:200px;background:#246}.show[data-at-end="true"] .arrow{opacity:.1}</style></head><body>
+<div class="show" data-at-end="false" data-pv-gal="${JSON.stringify({ id: 0, auto: 0, fin: 1, steps: [0, 1, 2].map(endStep) }).replace(/"/g, '&quot;')}" data-pv-gi="0"><div class="strip" data-move="at_start" style="transform: translateX(0px);" data-pv-gi="1">${[0, 1, 2].map((j) => `<div class="card" data-pv-gi="${j + 2}">card ${j}</div>`).join('')}</div><div class="nav"><button class="arrow" data-pv-gal-next="0">next</button></div></div><div style="height:1500px"></div>${GALLERY_SCRIPT}</body></html>`;
+const b3 = await launch();
+for (const off of [false, true]) {
+  if (off) process.env.PRESERVE_OFF = 'stepMarksBoth'; else delete process.env.PRESERVE_OFF;
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pvstepe-')); fs.mkdirSync(path.join(stage, 'a'));
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), endPage);
+  await ownCss(stage);
+  const p = await b3.newPage(); await p.goto('file://' + path.join(stage, 'desktop.html')); await p.waitForTimeout(300);
+  const look = () => p.evaluate(() => +getComputedStyle(document.querySelector('button')).opacity), seen = [await look()];
+  for (let i = 0; i < 2; i++) { await p.click('button'); await p.waitForTimeout(900); seen.push(await look()); }
+  await p.close(); assert.deepEqual(seen, off ? [1, 0.1, 0.1] : [1, 1, 0.1], `the arrow goes at the last slide${off ? ' (rule off: from the first press)' : ''}`);
+}
+delete process.env.PRESERVE_OFF; await b3.close();
 const { asStepVar } = await import('./own-css.mjs');
 assert.equal(asStepVar('translate(-33.33333333%)', [['g', '--pos', '-33.33333333333333%'], ['g', '--h', '467px']]), 'translate(var(--pos))');
 assert.equal(asStepVar('0px 467px', [['g', '--a', '467px'], ['g', '--b', '467px']]), '0px 467px', 'two variables hold it: left as it is');

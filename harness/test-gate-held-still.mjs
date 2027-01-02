@@ -20,14 +20,21 @@ if (process.env.PV_T_CHILD) {
   // little higher there) is not held; one the copy has no playing film near still is.
   const live3 = { 'cell:2:0': { moving: true, frac: 0.106, overVideo: true, at }, 'cell:3:0': { moving: true, frac: 0.244, byVideo: true, at }, 'cell:4:0': { moving: true, frac: 0.1, overVideo: true, at } };
   const copy3 = { 'cell:2:0': { moving: false, frac: 0.002, byVideo: true, at }, 'cell:3:0': { moving: false, frac: 0.004, byVideo: true, at }, 'cell:4:0': { moving: false, frac: 0, at } };
-  console.log(JSON.stringify([heldStill(live, copy).map(([k]) => k), heldStill(live2, copy2).map(([k]) => k), heldStill(live3, copy3).map(([k]) => k)]));
+  // A square barely moving because an add-on's film reaches a few lines into it, next to the square where the copy keeps
+  // that add-on as a still picture, is not held; one that moves more, and one with no such square beside it, are.
+  const live4 = { 'cell:3:0': { moving: true, frac: 0.024, at }, 'cell:4:0': { moving: true, frac: 0.9, at }, 'cell:4:1': { moving: true, frac: 0.2, at }, 'cell:9:0': { moving: true, frac: 0.024, at } };
+  const copy4 = { 'cell:3:0': { moving: false, frac: 0, at }, 'cell:4:0': { moving: false, frac: 0, byStill: true, at }, 'cell:4:1': { moving: false, frac: 0, at }, 'cell:9:0': { moving: false, frac: 0, at } };
+  console.log(JSON.stringify([heldStill(live, copy).map(([k]) => k), heldStill(live2, copy2).map(([k]) => k), heldStill(live3, copy3).map(([k]) => k), heldStill(live4, copy4).map(([k]) => k)]));
   process.exit(0);
 }
-const run = (off) => JSON.parse(execFileSync(process.execPath, [new URL(import.meta.url).pathname], { env: { ...process.env, PV_T_CHILD: '1', PRESERVE_OFF: off }, encoding: 'utf8' }).trim().split('\n').pop());
+const run = (off, platform) => JSON.parse(execFileSync(process.execPath, [new URL(import.meta.url).pathname], { env: { ...process.env, PV_T_CHILD: '1', PRESERVE_OFF: off, ...(platform ? { PRESERVE_PLATFORM: platform } : {}) }, encoding: 'utf8' }).trim().split('\n').pop());
 assert.deepEqual(run('')[0], ['b', 'c'], 'a part that moves less in the copy is not held; one that does not move, or barely flickers, is');
 assert.deepEqual(run('stillMeansStill')[0], ['a', 'b', 'c'], 'with the rule off the old reading comes back');
 assert.deepEqual(run('')[1], ['cell:1:3', 'cell:5:0', 'cell:2:2'], 'the rim of something the copy moves next door is not held; the rest is');
 assert.deepEqual(run('edgeOfMotion')[1], ['cell:1:2', 'cell:1:3', 'cell:5:0', 'cell:2:2'], 'with that rule off it is held as before');
 assert.deepEqual(run('')[2], ['cell:4:0'], 'a square the playing film reaches into in the copy is not held; a film gone still is');
 assert.deepEqual(run('filmReachesIn')[2], ['cell:2:0', 'cell:3:0', 'cell:4:0'], 'with that rule off it is held as before');
+assert.deepEqual(run('', 'shopify')[3], ['cell:4:1', 'cell:9:0'], "the edge of an add-on's film beside its still picture is not held; the rest is");
+assert.deepEqual(run('besideStill', 'shopify')[3], ['cell:3:0', 'cell:4:1', 'cell:9:0'], 'with that rule off it is held as before');
+assert.deepEqual(run('')[3], ['cell:3:0', 'cell:4:1', 'cell:9:0'], 'nor does it change a Squarespace check');
 console.log('ok: only parts that really stay still are held as frozen');
