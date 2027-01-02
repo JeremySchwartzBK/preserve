@@ -5,9 +5,11 @@
 // Usage: node ci-run.mjs <part> <of> [--quick]   run that part
 //        node ci-run.mjs --plan <of> [--quick]   print which tests land in which part
 //        node ci-run.mjs --listed        fail if a test-*.mjs file here is run by nothing
-// --quick is what a pull request runs (Jeremy 2026-12-26, to cut test time): every test except the slow ones, listed at
-// SLOW_SECS or more, which run in the nightly full run on main and in every deploy. A slow test still runs on a pull
-// request that changes its own file. If the changed files can't be read, everything runs.
+// --quick is what a pull request runs (to cut test time: Jeremy 2026-12-26, trimmed again 2027-01-02 ahead of the move
+// to paid Ubicloud runners): every test whose own file the pull request changes, plus a fixed sample of about one test
+// in SMOKE_EVERY (by file name, slow ones left out), so a change that breaks something broad still shows. The whole list
+// runs in the nightly full run on main and in every deploy, so nothing goes live untested. If the changed files can't
+// be read, everything runs.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -26,9 +28,18 @@ function changedFiles() {
   return r.status === 0 ? new Set(r.stdout.split('\n').filter(Boolean).map((f) => path.basename(f))) : null;
 }
 
+export const SMOKE_EVERY = 15;
+
+// The sample every pull request runs: every SMOKE_EVERY-th test by file name, leaving out slow ones.
+export function smokeSet(list) {
+  const byFile = [...list].sort((a, b) => a.file.localeCompare(b.file) || a.name.localeCompare(b.name));
+  return new Set(byFile.filter((t, i) => i % SMOKE_EVERY === 0 && (t.secs || 20) < SLOW_SECS));
+}
+
 export function quickList(list, changed) {
   if (!changed) return list;
-  return list.filter((t) => (t.secs || 20) < SLOW_SECS || changed.has(t.file));
+  const smoke = smokeSet(list);
+  return list.filter((t) => smoke.has(t) || changed.has(t.file));
 }
 
 export function plan(of, list = tests) {
@@ -43,7 +54,7 @@ export function plan(of, list = tests) {
 const quick = process.argv.includes('--quick');
 const [a, b] = process.argv.slice(2).filter((x) => x !== '--quick');
 const list = quick ? quickList(tests, changedFiles()) : tests;
-if (quick && a !== '--listed') console.log(`Quick run: ${list.length} of ${tests.length} tests (tests listed at ${SLOW_SECS} s or more run nightly)`);
+if (quick && a !== '--listed') console.log(`Quick run: ${list.length} of ${tests.length} tests (the ones this change touches plus a fixed sample; all of them run nightly and before every deploy)`);
 if (a === '--listed') {
   const yml = fs.readFileSync(path.join(HERE, '..', '.github', 'workflows', 'test.yml'), 'utf8');
   const listed = new Set(tests.map((t) => t.file));

@@ -194,12 +194,13 @@ jobs:
   # every test in its part even after one fails, so one run shows everything that is broken.
   # Seven parts since 2026-12-24: with five, the list had grown to 580 tests and one part ran past its 75 minutes with
   # nothing failing, on a pull request and on main. The seconds in the list were brought up to what GitHub's machines
-  # really take (one test was down as 120 s and took 765). When the plan (node ci-run.mjs --plan 7) shows a part near
+  # really take (one test was down as 120 s and took 765). When the plan (node ci-run.mjs --plan 10) shows a part near
   # 55 minutes, add a part here, in the matrix, the name and the Tests step.
   # Pinned to Ubuntu 24.04: Playwright can't install Chromium on ubuntu-latest (26.04) yet.
-  # A pull request runs the quick list in 7 parts (about 42 minutes each): every test except those listed at 115 s or
-  # more (SLOW_SECS in ci-run.mjs, about 50 tests and a third of the time), unless the pull request changes that test's
-  # own file. The nightly, by-hand and deploy runs take the whole list in 10 parts (about 46 minutes each).
+  # A pull request runs the quick list in 3 parts: the tests whose own files it changes, plus a fixed sample of about
+  # one test in 15 (SMOKE_EVERY in ci-run.mjs, about 27 minutes in all). Trimmed 2027-01-02, when the tests moved to
+  # paid Ubicloud runners. The nightly, by-hand and deploy runs take the whole list in 10 parts (about 46 minutes each),
+  # so everything is tested before it goes live.
   # A draft pull request skips them: while a thread is still pushing, each push cancelled the run before it, and those
   # cancelled runs were about 16,700 minutes in the week to 2026-12-26. Mark the pull request ready to run them.
   browser-part:
@@ -209,8 +210,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(github.event_name == 'pull_request' && '[1,2,3,4,5,6,7]' || '[1,2,3,4,5,6,7,8,9,10]') }}
-    name: browser (part ${{ matrix.part }} of ${{ github.event_name == 'pull_request' && 7 || 10 }})
+        part: ${{ fromJSON(github.event_name == 'pull_request' && '[1,2,3]' || '[1,2,3,4,5,6,7,8,9,10]') }}
+    name: browser (part ${{ matrix.part }} of ${{ github.event_name == 'pull_request' && 3 || 10 }})
     steps:
       - uses: actions/checkout@v4
         with:
@@ -223,7 +224,7 @@ jobs:
         run: npm ci --ignore-scripts && npx playwright install --with-deps chromium
       - name: Tests
         working-directory: harness
-        run: node ci-run.mjs ${{ matrix.part }} ${{ github.event_name == 'pull_request' && '7 --quick' || '10' }}
+        run: node ci-run.mjs ${{ matrix.part }} ${{ github.event_name == 'pull_request' && '3 --quick' || '10' }}
   # The Worker that serves Preserves to visitors, on a local stand-in for Cloudflare and with a real browser. These
   # tests existed but nothing ran them until 2026-12-04; test-local.mjs serves platform/worker/fixtures/copy.
   viewer:
