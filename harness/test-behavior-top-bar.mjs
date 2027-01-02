@@ -113,6 +113,15 @@ try {
   const stray = (l, c) => compareBehavior({ ...live, menuPlaces: l }, { ...good, menuPlaces: c }, 'desktop')['menu-misplaced'];
   assert.ok(/guide/.test(stray({ guide: [30, 31] }, { guide: [0, 1] })[0]?.detail));
   assert.deepEqual([stray({ guide: [30, 31] }, { guide: [31, 36] }), stray({ guide: [30, 31] }, {}), stray(undefined, { guide: [0, 1] })], [[], [], []], 'overlapping, missing or not looked at: nothing said');
+  // One that opens in the right place with another menu's list beside its own is found as well (Primitive Skate).
+  const { mixedHeaderMenus } = await import('./header-menus.mjs');
+  const listed = async (mix) => { const p = await browser.newPage({ viewport: { width: 1440, height: 900 } }), ul = (k) => `<div class="l${k}">${[1, 2, 3, 4].map((i) => `<a href="/${k}${i}">${k} link ${i}</a><br>`).join('')}</div>`;
+    await p.setContent(`<style>body{margin:0;height:3000px}header{display:flex;gap:40px;height:70px;align-items:center;padding:0 40px}.sub{display:none;position:absolute;left:0;top:70px;width:1200px;background:#cde}header>div:hover .sub{display:block}</style><header><div><a href="/s">Shop</a><div class="sub">${ul('shop')}<p style="height:200px">.</p></div></div><div><a href="/c">Collections</a><div class="sub">${mix ? ul('shop') : ''}${ul('coll')}<p style="height:200px">.</p></div></div></header><main><a href="/m">Page</a></main>`);
+    const lists = {}; await probeHeaderMenus(p, {}, lists); await p.close(); return lists; };
+  const [own, mix] = await Promise.all([listed(false), listed(true)]);
+  assert.ok(own.shop?.length === 4 && own.collections?.length === 4, JSON.stringify(own));
+  assert.deepEqual([mixedHeaderMenus(own, mix), mixedHeaderMenus(own, own), mixedHeaderMenus(mix, own), mixedHeaderMenus(undefined, mix)], [['collections'], [], [], []], JSON.stringify(mix));
+  assert.ok(/collections/.test(compareBehavior({ ...live, menuLists: own }, { ...good, menuLists: mix }, 'desktop')['dropdown-broken'][0]?.detail));
   console.log('top bar held: ok');
 } finally { await browser.close(); srv.close(); }
 process.exit(0);

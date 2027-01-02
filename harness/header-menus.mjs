@@ -10,7 +10,7 @@ export const MENU_POINTS = 2;
 
 // { words of the item: points of the window that a part of the header newly covers while it is hovered }, and in
 // "places" which of the points those are.
-export async function probeHeaderMenus(page, places = {}) {
+export async function probeHeaderMenus(page, places = {}, lists = {}) {
   await page.evaluate(() => scrollTo(0, 0)); await page.mouse.move(700, 885); await sleep(900);
   const items = await page.evaluate(([max, most, saidFirst]) => {
     const out = [], said = new Set();
@@ -44,12 +44,19 @@ export async function probeHeaderMenus(page, places = {}) {
     }
     return out;
   }, it);
+  // The links in sight (see mixedHeaderMenus): their words, those on top of whatever else stands there.
+  const links = () => page.evaluate(() => [...new Set([...document.querySelectorAll('a[href]')].slice(0, 3000).filter((e) => {
+    const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 6 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth || e.closest('main,#MainContent,footer') || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const h = document.elementFromPoint(r.left + Math.min(r.width / 2, 30), r.top + r.height / 2); return !!h && (e.contains(h) || h.contains(e));
+  }).map((e) => (e.innerText || '').trim().replace(/\s+/g, ' ').toLowerCase().slice(0, 40)).filter(Boolean))].slice(0, 200)).catch(() => []);
+  const seen0 = ruleOff('menuOwnList') ? null : new Set(await links());
   let rest = await grid(); const out = {};
   for (const [t, x, y] of items) {
     await page.mouse.move(700, 885); await sleep(350);
     const it = near ? [x, y] : null; if (it) rest = [...rest.slice(0, 42), ...(await grid(it)).slice(42)];
     await page.mouse.move(x, y, { steps: 5 }); await sleep(800);
     places[t] = (await grid(it)).flatMap((v, k) => (v[0] !== rest[k][0] && v[1] && !rest[k][1] ? [k] : []));
+    if (seen0 && places[t].length) lists[t] = (await links()).filter((w) => !seen0.has(w));
     // What still stands there once the pointer has left is no menu of this item's: a window that came by itself while it
     // was pointed at (Fiesta Factory's rewards sign-up counted as the menu of three items; 2026-12-30). A menu may take
     // a moment to go. PRESERVE_OFF=menusLeave
@@ -78,4 +85,11 @@ export function lostHeaderMenus(live, copy) {
 // asked (Shopify, 2026-12-28). PRESERVE_OFF=headerMenuPlace
 export function strayHeaderMenus(live, copy) {
   return Object.entries(live || {}).filter(([t, a]) => a.length >= MENU_POINTS && copy?.[t]?.length >= MENU_POINTS && !a.some((k) => copy[t].includes(k))).map(([t]) => t);
+}
+
+// The items whose menu shows another item's list in the copy: at least three links that on the live page stand in
+// another menu and not in this one. Primitive Skate's "Collections" came up with the whole Shop list above its own, and
+// the check passed it, as both menus opened in the right place (Shopify, 2027-01-02). PRESERVE_OFF=menuOwnList
+export function mixedHeaderMenus(live, copy) {
+  return Object.entries(live || {}).filter(([t, own]) => own.length && (copy?.[t] || []).filter((w) => !own.includes(w) && Object.entries(live).some(([u, l]) => u !== t && l.includes(w))).length >= 3).map(([t]) => t);
 }

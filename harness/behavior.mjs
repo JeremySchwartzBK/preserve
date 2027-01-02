@@ -21,7 +21,7 @@ import { ruleOff } from './rules.mjs';
 import { probeScrollArrows } from './scrollers.mjs';
 import { ANCHOR } from './check.mjs';
 import { recordCompareDrag } from './compare-drag.mjs';
-import { probeHeaderMenus, lostHeaderMenus, strayHeaderMenus } from './header-menus.mjs';
+import { probeHeaderMenus, lostHeaderMenus, strayHeaderMenus, mixedHeaderMenus } from './header-menus.mjs';
 
 // Video players and Squarespace's video backgrounds (the resize check leaves the same ones out).
 export const VIDEO_SELECTOR = 'video, .video-player, .sqs-video-background, .sqs-video-background-native, .ps-video-background, .ps-video-background-native, [data-config-video], [data-config-native-video], [data-config-video-background]';
@@ -669,7 +669,7 @@ export async function probeBehavior(browser, url, profileName, { isCopy = false 
     // a copy that passed, its section being mostly still when dragged from side to side (Shopify working set,
     // 2026-12-27). Platforms other than Squarespace. PRESERVE_OFF=compareDragCheck
     if (otherPlatform() && !ruleOff('compareDragCheck')) out.compare = (await recordCompareDrag(page, { touch: profileName === 'mobile' })).units;
-    if (otherPlatform() && profileName === 'desktop' && !ruleOff('headerMenuCheck')) { const places = {}; out.menus = await probeHeaderMenus(page, places).catch(() => null); if (!ruleOff('headerMenuPlace')) out.menuPlaces = places; }
+    if (otherPlatform() && profileName === 'desktop' && !ruleOff('headerMenuCheck')) { const places = {}, lists = {}; out.menus = await probeHeaderMenus(page, places, lists).catch(() => null); out.menuLists = lists; if (!ruleOff('headerMenuPlace')) out.menuPlaces = places; }
     await page.evaluate(() => document.getElementById('pv-vid-hide')?.remove()).catch(() => 0);
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
   finally { await ctx.close(); }
@@ -756,6 +756,8 @@ export function compareBehavior(live, copy, layout) {
     if (shut.length) lost['dropdown-broken'].push({ at: { blockId: 'el:header' }, detail: `hovering ${shut.slice(0, 5).map((t) => `“${t}”`).join(', ')} opens a menu on the live page, not in the copy` }); }
   { const stray = strayHeaderMenus(live.menuPlaces, copy.menuPlaces);
     if (stray.length) lost['menu-misplaced'].push({ at: { blockId: 'el:header' }, detail: `the menu under ${stray.slice(0, 5).map((t) => `“${t}”`).join(', ')} opens in another place than on the live page` }); }
+  { const mixed = mixedHeaderMenus(live.menuLists, copy.menuLists);
+    if (mixed.length) lost['dropdown-broken'].push({ at: { blockId: 'el:header' }, detail: `the menu under ${mixed.slice(0, 5).map((t) => `\u201c${t}\u201d`).join(', ')} shows another menu's links as well, on the live page only its own` }); }
   for (const [k, n] of Object.entries(live.compare || {})) if (n && copy.compare?.[k] < n && !lost['drag-lost'].some((x) => x.detail.startsWith(k + ' '))) lost['drag-lost'].push({ at: at(k), detail: `${k} has a before-and-after picture whose line can be dragged on the live page, not in the copy` });
   for (const [k, n] of Object.entries(live.arrows || {})) if (n > 0 && !(copy.arrows?.[k] > 0)) lost['arrows-lost'].push({ at: at(k), detail: `the arrows beside a row in ${k} scroll it on the live page, not in the copy` });
   for (const [k, s] of Object.entries(live.scroll || {})) {
