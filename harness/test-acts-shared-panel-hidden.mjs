@@ -28,14 +28,15 @@ function closeMenu(b){ b.setAttribute('aria-expanded', 'false'); hd.removeAttrib
 const browser = await launch();
 // Two header menus sharing one panel, each putting its own list in place of the last, where one list is in the panel
 // before anything is pressed (Primitive Skate, Shopify, 2027-01-02): each menu shows its own list and only that one,
-// whether the panel is shut by display or by its height, and whether the page keeps its lists or draws them anew.
+// whether the panel is shut by display or by its height (and a mark the
+// page sets on a list only while it draws it makes no other kind of list of it), and whether the page keeps its lists or draws them anew.
 // Rules for other platforms: run in a process of its own (the platform is read once, on import).
 if (process.env.PV_TEST_LISTS) {
   try {
     for (const [tall, cached] of [[0, 1], [1, 0]]) {
       const shut = tall ? '#p{height:0;overflow:hidden;position:absolute;top:50px;left:0;width:700px;background:#dde}#p.open{height:auto}' : '#p{display:none;position:absolute;top:50px;left:0;width:700px;background:#dde}#p.open{display:block}';
       const site = `<!doctype html><html><head><style>body{margin:0;height:3000px}li{display:inline-block;width:120px;height:50px}${shut}</style></head><body><header><ul style="margin:0;padding:0"><li class="has-sub-menu" id="shop"><a href="/all">Shop</a></li><li class="has-sub-menu" id="coll"><a href="/c">Collections</a></li></ul><div id="p"></div></header><p style="margin-top:300px">Page</p><script src="https://theme.test/m.js"></script></body></html>`;
-      const js = `var p=document.getElementById('p'),C={};function make(k){if(${cached}&&C[k])return C[k];var d=document.createElement('div');d.className='content';d.dataset.k=k;d.innerHTML=[1,2,3,4,5,6].map(function(i){return '<a href="/'+k+i+'">A link of '+k+' '+i+'</a><br>'}).join('');return C[k]=d}
+      const js = `var p=document.getElementById('p'),C={};function make(k){if(${cached}&&C[k])return C[k];var d=document.createElement('div');d.className='content measuring';setTimeout(function(){d.classList.remove('measuring')},40);d.dataset.k=k;d.innerHTML=[1,2,3,4,5,6].map(function(i){return '<a href="/'+k+i+'">A link of '+k+' '+i+'</a><br>'}).join('');return C[k]=d}
 ['shop','coll'].forEach(function(k){var m=document.getElementById(k);m.addEventListener('mouseenter',function(){p.replaceChildren(make(k));p.className='open'});m.addEventListener('mouseleave',function(){p.className=''})});p.replaceChildren(make('shop'));`;
       const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
       await ctx.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: site }));

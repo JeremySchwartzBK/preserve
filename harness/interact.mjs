@@ -2603,13 +2603,16 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       // The strip was empty as the page opened; in the copy the menu came up with that button over its last row
       // (Shopify working set, 2026-12-28). Not Squarespace. PRESERVE_OFF=leftNewPart)
       const stray = (c) => leftNew && window.__pvBase && window.__pvBaseSig && !window.__pvBase.has(c) && !c.hasAttribute('data-pv-at') && !c.querySelector('[data-pv-at]') && !window.__pvBaseSig.has(c.tagName + '.' + (c.getAttribute('class') || ''));
+      // (Or the same list but for a mark the page sets on it as it draws it, and takes off again: "measuring" on
+      // Primitive Skate's, whose Shop list was hidden in every menu as a leftover.)
+      const cls = (e) => [...e.classList], like = (c) => lists && c.classList.length > 0 && [...p.children].some((m) => mine.has(m) && m.tagName === c.tagName && m.classList.length > 0 && (cls(c).every((x) => m.classList.contains(x)) || cls(m).every((x) => c.classList.contains(x))));
       for (const c of p.children) {
-        if (mine.has(c) || c.hasAttribute('data-pv-hide') || !(kinds.has(kind(c)) || stray(c))) continue;
+        if (mine.has(c) || c.hasAttribute('data-pv-hide') || !(kinds.has(kind(c)) || like(c) || stray(c))) continue;
         // A list of this kind that stood open in a kept menu is that menu's own, in the page already when the menu was
         // tried: it goes with that menu, and out of sight in the others. Primitive Skate's Collections menu came up
         // with the Shop list above its own, and in a panel hidden when shut the Shop menu would come up empty
         // (Shopify, 2027-01-02). Other platforms only. PRESERVE_OFF=listsBesideEachOther
-        const own = lists && kinds.has(kind(c)) ? res.filter((r) => { const on = r.k === 'h' && !r.add.some((a) => c.parentElement.querySelector(`:scope > [data-pv-at="${a}"]`)) && document.querySelector(`[data-pv-at="${r.t[0]}"]`)?.__pvOn; return on && (on.has(c) || [...on].some((x) => kind(x) === kind(c) && x.textContent === c.textContent)); }) : [];
+        const own = lists && (kinds.has(kind(c)) || like(c)) ? res.filter((r) => { const on = r.k === 'h' && !r.add.some((a) => c.parentElement.querySelector(`:scope > [data-pv-at="${a}"]`)) && document.querySelector(`[data-pv-at="${r.t[0]}"]`)?.__pvOn; return on && (on.has(c) || [...on].some((x) => x.tagName === c.tagName && x.textContent === c.textContent)); }) : [];
         if (own.length) { if (!c.hasAttribute('data-pv-at')) c.setAttribute('data-pv-at', String(S.n++)); const a = c.getAttribute('data-pv-at'); for (const r of own) { delete r.ch[a]; r.add.push(a); } for (const r of res) if (!own.includes(r) && r.ch[a] && Object.keys(r.ch[a]).length === 1 && r.ch[a].s) delete r.ch[a]; }
         c.setAttribute('data-pv-hide', c.style.getPropertyValue('display')); if (!own.length) c.setAttribute('data-pv-left', ''); c.style.setProperty('display', 'none', 'important');
       }
