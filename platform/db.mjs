@@ -5,6 +5,8 @@
 //   node db.mjs status             which files are loaded, which changed since, which never were
 //   node db.mjs apply <file>...    run the files (each in one transaction with its record; all or nothing per file)
 //   node db.mjs record <file>...   write the record without running (only for files loaded before this tool existed)
+//   node db.mjs check              for a go-live: fails unless every file is loaded as it stands in the code, apart from
+//                                  the ones schema-not-live.txt names as deliberately not loaded yet
 //
 // Which database: SUPABASE_PROJECT_REF=<ref> (through Supabase's management API; SUPABASE_ACCESS_TOKEN when not behind
 // the proxy), or PGHOST/PGUSER/PGDATABASE for a local Postgres (psql). apply and record need --yes, and print the
@@ -17,6 +19,18 @@ import { execFileSync } from 'node:child_process';
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 export const order = () => fs.readFileSync(path.join(HERE, 'schema-order.txt'), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
 export const fingerprint = (file) => crypto.createHash('sha256').update(fs.readFileSync(path.join(HERE, file))).digest('hex');
+// Files that are in the code but deliberately not loaded in production yet (one per line, with the reason after #).
+export const notLive = () => { try { return fs.readFileSync(path.join(HERE, 'schema-not-live.txt'), 'utf8').split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean); } catch { return []; } };
+// What a go-live must stop for. A file on the not-live list that IS loaded is also a fault: the list is out of date.
+export function checkOf(rows, held) {
+  const faults = [];
+  for (const r of rows) {
+    if (held.includes(r.file)) { if (r.state !== 'no record') faults.push(`${r.file}: listed in schema-not-live.txt, but the database has it (${r.state}); take it off the list`); }
+    else if (r.state === 'no record') faults.push(`${r.file}: in the code, never loaded in this database`);
+    else if (r.state !== 'loaded') faults.push(`${r.file}: edited since it was loaded`);
+  }
+  return faults;
+}
 const lit = (s) => `'${String(s).replace(/'/g, "''")}'`;
 
 const RECORD_TABLE = `create table if not exists schema_applied (
@@ -68,11 +82,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(db.name);
     for (const r of rows) console.log(`  ${r.file.padEnd(28)} ${r.state}${r.at ? `  (${String(r.at).slice(0, 16).replace('T', ' ')})` : ''}`);
     process.exit(rows.every((r) => r.state === 'loaded') ? 0 : 2);
+  } else if (cmd === 'check') {
+    const held = notLive(), unknown = held.filter((f) => !order().includes(f));
+    const faults = [...unknown.map((f) => `${f}: in schema-not-live.txt but not in schema-order.txt`), ...checkOf(statusOf(order(), await readApplied(db)), held)];
+    console.log(db.name);
+    for (const f of faults) console.log(`  ${f}`);
+    console.log(faults.length ? `Not ready for a go-live: ${faults.length} database file${faults.length === 1 ? '' : 's'} out of step.` : `Database in step with the code (${held.length} file${held.length === 1 ? '' : 's'} deliberately not loaded).`);
+    process.exit(faults.length ? 2 : 0);
   } else if ((cmd === 'apply' || cmd === 'record') && files.length) {
     const unknown = files.filter((f) => !order().includes(f));
     if (unknown.length) { console.error(`Not in schema-order.txt: ${unknown.join(', ')}`); process.exit(1); }
     console.log(`${cmd} on ${db.name}: ${files.join(', ')}`);
     if (!rest.includes('--yes')) { console.error('Nothing done. Add --yes to go ahead.'); process.exit(1); }
     for (const f of order().filter((x) => files.includes(x))) { await (cmd === 'apply' ? applyFile : recordFile)(db, f); console.log(`  ${f} ${cmd === 'apply' ? 'applied' : 'recorded'}`); }
-  } else { console.error('Usage: node db.mjs status | apply <file>... --yes | record <file>... --yes'); process.exit(1); }
+  } else { console.error('Usage: node db.mjs status | check | apply <file>... --yes | record <file>... --yes'); process.exit(1); }
 }

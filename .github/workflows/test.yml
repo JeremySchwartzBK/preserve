@@ -55,6 +55,9 @@ jobs:
       - name: Deleting a Preserve removes its files
         working-directory: platform
         run: node test-delete-files.mjs
+      - name: Accepted Preserves get a second copy
+        working-directory: platform
+        run: node test-backup.mjs
       - name: Private review links
         working-directory: platform
         run: node test-review-links.mjs
