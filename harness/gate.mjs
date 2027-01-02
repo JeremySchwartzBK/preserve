@@ -7,7 +7,7 @@ import { probeFoldRows, foldRowFaults } from './fold-rows.mjs';
 import { deadRows, stuckRows, menuStays, menuDownFault } from './menu-levels.mjs';
 import { bareBehind } from './header-menus.mjs';
 import { topButtonFault } from './top-button.mjs';
-import { searchDead } from './search-button.mjs';
+import { searchDead, filmBarShows } from './search-button.mjs';
 import { deadColours } from './card-colours.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -131,6 +131,7 @@ const BEHAVIOR_TEXT = {
   'menu-row-dead': 'a row of the opened phone menu opens more on the live page, and nothing here',
   'menu-stays-open': 'the close button of the opened phone menu shuts it on the live page, and does nothing here',
   'card-colours': 'pressing a colour on a product card changes its photo on the live page and does nothing here',
+  'film-bar': 'a film shows its player bar from the start, which it does not on the live page',
   'search-dead': 'the search button in the header opens nothing, which it does on the live page',
   'top-button': 'the button that goes back to the top is missing, does nothing or stands elsewhere than on the live page',
   'menu-backdrop': 'an open menu darkens or blurs the page behind it on the live page and not here',
@@ -558,9 +559,9 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
       // The header's search button pressed on both pages (search-button.mjs): a box to search in comes into view here where it
       // does there. Seen twice before it holds. PRESERVE_OFF=searchButtonCheck
       if (otherPlatform() && !ruleOff('searchButtonCheck')) {
-        const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'search', null, prof), probeMenuRow(b, `${base}/${id}/${prof}`, 'search', null, prof)])).catch(() => []); return { live, copy, dead: searchDead(live, copy) }; };
-        let t = await look(); if (t.dead) t = await look();
-        (info.searchButton ||= {})[prof] = t; if (t.dead) fail('search-dead', L('the search button in the header opens its search box on the live page and does nothing here'));
+        const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'search', null, prof), probeMenuRow(b, `${base}/${id}/${prof}`, 'search', null, prof)])).catch(() => []); return { live, copy, dead: searchDead(live, copy), bar: !ruleOff('filmBarCheck') && filmBarShows(live?.films, copy?.films) }; };
+        let t = await look(); if (t.dead || t.bar) t = await look();
+        (info.searchButton ||= {})[prof] = t; if (t.bar) fail('film-bar', L('a film shows its player bar from the start, which it does not on the live page')); if (t.dead) fail('search-dead', L('the search button in the header opens its search box on the live page and does nothing here'));
       }
       // A colour pressed on up to three product cards of both pages (card-colours.mjs): the photo changes here where it does
       // there. Seen twice before it holds. PRESERVE_OFF=cardColoursCheck

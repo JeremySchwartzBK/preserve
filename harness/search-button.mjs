@@ -5,6 +5,16 @@
 const boxShown = (page) => page.evaluate(() => [...document.querySelectorAll('input[type="search"],input[name="q"],input[role="combobox"]')].some((e) => {
   const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 8 && r.right > 10 && r.left < innerWidth - 10 && r.bottom > 0 && r.top < innerHeight && e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
 }));
+// And, before anything is pressed or pointed at, how many of the page's films stand there with the browser's player bar.
+// Aruwant's desktop film showed the bar at rest in the copy only, and the copy passed (2027-01-02).
+// (Down the page and back first: some themes only put a film there once it comes near. No pointer, which may bring a bar.)
+export const readFilmBars = (page) => page.evaluate(async () => { const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let y = 0, k = 0; y < document.documentElement.scrollHeight && k < 14; y += innerHeight, k++) { scrollTo({ top: y, behavior: 'instant' }); await nap(200); }
+  scrollTo({ top: 0, behavior: 'instant' }); await nap(500);
+  const f = [...document.querySelectorAll('video')].filter((v) => { const r = v.getBoundingClientRect(); return r.width >= 120 && r.height >= 80 && v.checkVisibility({ opacityProperty: true, visibilityProperty: true }); });
+  return { films: f.length, bars: f.filter((v) => v.hasAttribute('controls')).length }; }).catch(() => null);
+// Judged only where both pages show the same number of films and none of the live ones has the bar.
+export const filmBarShows = (live, copy) => !!live?.films && live.films === copy?.films && !live.bars && copy.bars > 0;
 export async function readSearchButton(page) {
   await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
   const at = await page.evaluate(() => {
@@ -24,5 +34,6 @@ export async function readSearchButton(page) {
   for (let i = 0; i < 10; i++) { await page.waitForTimeout(300); if (page.url().split('#')[0] !== was) return { state: 'leaves' }; if (await boxShown(page).catch(() => false)) return { state: 'opens' }; }
   return { state: 'nothing' };
 }
+export async function readSearchAndFilms(page) { const films = await readFilmBars(page); return { ...await readSearchButton(page), films }; }
 // Judged only where the live button brings a box into view and the copy has a button that brings none.
 export const searchDead = (live, copy) => live?.state === 'opens' && copy?.state === 'nothing';

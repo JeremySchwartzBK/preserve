@@ -40,6 +40,7 @@ export const SPOT_MESSAGES = {
   'menu-row-dead': () => 'Part of the opened menu does nothing here, but opens more on your site.',
   'menu-stays-open': () => 'The opened menu can\u2019t be closed here with its close button.',
   'card-colours': () => 'Choosing a color on a product doesn\u2019t change its photo as it does on the original site.',
+  'film-bar': () => 'The video shows its player controls from the start here, but not on your site.',
   'search-dead': () => 'The search button doesn\u2019t open anything here, but does on your site.',
   'top-button': () => 'The button that goes back to the top doesn\u2019t behave as it does on the original site.',
   'menu-down-page': () => 'Opened part way down the page, the menu doesn\u2019t behave as it does on the original site.',

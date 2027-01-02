@@ -96,6 +96,10 @@ const find = async (act, head = '<a href="/search">Search</a>') => { const p = a
   await p.goto('https://shop.test/'); const r = (await readSearchButton(p)).state; await p.close(); return r; };
 const shows = "e.preventDefault();document.getElementById('box').style.display='block'";
 const finds = await Promise.all([find(shows), find('e.preventDefault()'), find(''), find(shows, '<button class="header__searchToggle">o</button>'), find(shows, '<a href="/pages/research">Research</a>')]);
+// And of the player bar on films at rest (Aruwant): shown in the copy only; shown on both; another number of films.
+const { readFilmBars, filmBarShows } = await import('./search-button.mjs');
+const film = async (...a) => { const p = await browser.newPage({ viewport: { width: 1280, height: 800 } }); await p.setContent(a.map((x) => `<video ${x} style="width:400px;height:200px"></video>`).join('')); const r = await readFilmBars(p); await p.close(); return r; };
+const [bare, bar] = await Promise.all([film(''), film('controls')]);
 delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;
 await browser.close();
 assert.ok(got.up, 'the back-to-top button still shows once you scroll down');
@@ -117,4 +121,5 @@ assert.deepEqual([live, dead, low, away].map((c) => topButtonFault(live, c)), [n
 assert.ok(chat.state === 'none' && !chat.hit && topButtonFault(chat, away) === null, 'a button of another name is left alone: ' + JSON.stringify(chat));
 assert.deepEqual(finds, ['opens', 'nothing', 'leaves', 'opens', 'none'], JSON.stringify(finds));
 assert.ok(searchDead({ state: 'opens' }, { state: 'nothing' }) && !searchDead({ state: 'leaves' }, { state: 'nothing' }) && !searchDead({ state: 'opens' }, { state: 'opens' }));
+assert.deepEqual([filmBarShows(bare, bar), filmBarShows(bar, bar), filmBarShows(bare, bare), filmBarShows(bar, bare), filmBarShows(null, bar), filmBarShows(bare, { films: 2, bars: 1 })], [true, false, false, false, false, false], JSON.stringify([bare, bar]));
 console.log('capture-backdrop: ok');
