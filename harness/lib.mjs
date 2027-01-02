@@ -227,7 +227,10 @@ export async function applyThrottle(page, profile) {
 
 // A bar of announcements by its name, but not one with a menu of links in it, nor a part inside such a one (below).
 // (A <nav> alone says little: Hikeep's yellow sale bar is one, with social icons beside its message.)
-const MENU_IN = ':has([data-navigation] a[href], [class*="navigation__link"] a[href], [class*="bar__links"] a[href])';
+// (Nor one that holds the store's cart: Little Cup Coffee's red strip has the currency on its left and the cart on its right,
+// and on the desktop they stand nowhere else; Shopify working set, 2027-01-02. PRESERVE_OFF=barWithCart)
+const CART_IN = (process.env.PRESERVE_OFF || '').split(',').includes('barWithCart') ? '' : ', a[href$="/cart"]';
+const MENU_IN = ':has([data-navigation] a[href], [class*="navigation__link"] a[href], [class*="bar__links"] a[href]' + CART_IN + ')';
 const noMenu = (sel) => ((process.env.PRESERVE_OFF || '').split(',').includes('barWithMenu') ? sel : `${sel}:not(${MENU_IN}):not([id*="announcement"]${MENU_IN} *)`);
 // Elements Squarespace uses for marketing overlays (announcement bar, promo popup, cookie banner).
 export const OVERLAY_SELECTORS = [
