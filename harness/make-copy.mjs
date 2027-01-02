@@ -69,6 +69,13 @@ const CHECK_CAP_MIN = +process.env.PRESERVE_CHECK_CAP_MIN || 60;
 const CAPBUILD_CAP_MIN = +process.env.PRESERVE_CAPBUILD_CAP_MIN || 45;
 // How many pages of one copy are checked at the same time (1 = one after another, as before).
 const CHECK_TOGETHER = Math.max(1, +process.env.PRESERVE_CHECK_TOGETHER || 3);
+// How long the stylesheet step may take: twenty minutes, and more for a very large page, whose every reading takes that
+// much longer (Milu Party Store and Sonari, 11,000 to 15,000 parts a layout, ran out of the twenty; Shopify held-back
+// stores, 2026-12-30). A minute more for each 500 parts past 8,000 on the larger layout, forty minutes at most.
+function ownCssRoom(stage) {
+  let n = 0; for (const l of ['desktop', 'mobile']) try { n = Math.max(n, (fs.readFileSync(path.join(stage, `${l}.html`), 'utf8').match(/<[a-z]/gi) || []).length); } catch { /* one layout only */ }
+  return Math.min(40, 20 + Math.max(0, Math.ceil((n - 8000) / 500))) * 60e3;
+}
 // And how much memory has to be free (GB) before another page's check starts beside one that is running: a film page's
 // check took 4 GB on its own (2026-12-30), three of those are more than the runner's 12, and once memory is gone every
 // check crashes or hangs. 0 = never wait.
@@ -177,7 +184,7 @@ async function pageTask(p) {
   fs.rmSync(p.stage, { recursive: true, force: true });
   p.exportReport = await step('export', async () => { const o = await run('node', ['export-static.mjs', p.siteDir, path.basename(p.stage), path.dirname(p.stage)], 15 * 60e3); const r = JSON.parse(o.slice(o.indexOf('{'))); fs.writeFileSync(path.join(p.siteDir, 'export-report.json'), JSON.stringify(r, null, 1)); return r; });
   // Our own stylesheet in place of Squarespace's: what each element displays, no Squarespace code or naming.
-  if (OWN_CSS) p.ownCssReport = await step('own-stylesheet', async () => { const o = await run('node', ['own-css.mjs', p.stage], 20 * 60e3); const r = JSON.parse(o.slice(o.indexOf('{'))); fs.writeFileSync(path.join(p.siteDir, 'own-css-report.json'), JSON.stringify(r, null, 1)); return r; });
+  if (OWN_CSS) p.ownCssReport = await step('own-stylesheet', async () => { const o = await run('node', ['own-css.mjs', p.stage], ownCssRoom(p.stage)); const r = JSON.parse(o.slice(o.indexOf('{'))); fs.writeFileSync(path.join(p.siteDir, 'own-css-report.json'), JSON.stringify(r, null, 1)); return r; });
 }
 
 // 5-6. Once per copy: shrink fonts to the characters any page uses, strip Squarespace leftovers,

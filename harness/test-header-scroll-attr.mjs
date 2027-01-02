@@ -24,5 +24,14 @@ try {
   assert.deepEqual(await look(0), ['inactive', 'rgba(0, 0, 0, 0)'], 'top of the page: as it arrived');
   assert.deepEqual(await look(600), ['active', 'rgb(0, 0, 0)'], 'scrolled: the solid bar');
   assert.deepEqual(await look(10), ['inactive', 'rgba(0, 0, 0, 0)'], 'back at the top: see-through again');
+  // Names the site's code puts on the page's root as it leaves the top (Fiesta Factory, 2026-12-30: "nav-bar-hidden" on
+  // <html> folds the bar of menus away), and on the copy's root by our stand-in. Not one that comes with time.
+  const root = (code, at = '') => page(code).replace('<html', '<html class="js"' + at).replace('</style>', 'nav{height:40px}.nav-bar-hidden nav{height:0;overflow:hidden}</style>').replace('<a>logo</a>', '<a>logo</a><nav>Menus</nav>');
+  await p.setContent(root(`<script>addEventListener('scroll',function(){document.documentElement.classList.toggle('nav-bar-hidden',scrollY>90)})</script>`));
+  assert.deepEqual((await headerScroll(p)).marks, ['nav-bar-hidden@91']);
+  assert.equal(await p.getAttribute('html', 'data-pv-hscroll'), '[["nav-bar-hidden",91]]');
+  await p.setContent(root(HEADER_SCROLL_SCRIPT, ` data-pv-hscroll='[["nav-bar-hidden",91]]'`));
+  const nav = async (y) => { await p.evaluate((y) => scrollTo(0, y), y); await p.waitForTimeout(80); return p.evaluate(() => document.querySelector('nav').offsetHeight); };
+  assert.deepEqual([await nav(0), await nav(400), await nav(0)], [40, 0, 40], 'the bar of menus folds away and comes back');
   console.log('header scroll attr: ok');
 } finally { await b.close(); }

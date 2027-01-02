@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import * as cheerio from 'cheerio';
 import { launch } from './lib.mjs';
-import { timedPartsArm, timedParts, TP_SKIP, TPARTS_SCRIPT } from './timed-parts.mjs';
+import { timedPartsArm, timedParts, TP_SKIP, tpSkip, TPARTS_SCRIPT } from './timed-parts.mjs';
 import { settleTimedParts, drivesTimedParts } from './build.mjs';
 
 // Every part is put on one agreed stop, the saved one here. That a row in order opens on its first slide instead is
@@ -84,6 +84,14 @@ try {
   // While our tools read the copy it stays put.
   const r = await b.newPage(); await r.addInitScript(() => { window.__pvStill = true; }); await r.goto(base + '/copy', { waitUntil: 'load' }); await r.waitForTimeout(1200);
   assert.equal(await r.evaluate(() => document.querySelector('.word').textContent), 'Two', 'still while read by our tools');
-} finally { await b.close(); srv.close(); }
+} finally { // A slideshow's dots that the site keeps beside its box (Robags, 2026-12-30) are no such parts.
+  for (const off of ['', 'timedNotDots']) {
+    process.env.PRESERVE_PLATFORM = 'shopify'; process.env.PRESERVE_OFF = off;
+    const q = await b.newPage(); await q.setContent(live.replace('<p id="clock">', '<div class="swiper-pagination">' + [0, 1, 2].map((i) => `<span class="swiper-pagination-bullet${i ? '' : ' on'}" style="width:9px;height:9px;display:inline-block;background:#000"></span>`).join('') + '</div><p id="clock">').replace('</body>', "<script>var d=0,B=document.querySelectorAll('.swiper-pagination-bullet');setInterval(function(){B[d].classList.remove('on');d=(d+1)%3;B[d].classList.add('on')},1000)</script></body>"));
+    await q.evaluate(timedPartsArm, tpSkip()); await q.waitForTimeout(3200); await timedParts(q, { quietMs: 3000, maxMs: 20000 });
+    assert.equal(await q.evaluate(() => document.querySelectorAll('.swiper-pagination-bullet[data-pv-tp]').length), off ? 3 : 0, `the dots stay the slideshow's ${off}`);
+    await q.close(); delete process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_OFF;
+  }
+  await b.close(); srv.close(); }
 console.log('ok: parts changed on a timer go round in the copy');
 process.exit(0);

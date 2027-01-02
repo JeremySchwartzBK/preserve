@@ -24,6 +24,10 @@ import { otherPlatform } from './lib.mjs';
 
 // Inside these a player of ours, or the part's own kind, already moves things on a timer.
 export const TP_SKIP = 'svg, video, iframe, canvas, .swiper, .swiper-container, .w-slider, .slick-slider, .splide, .flickity-enabled, .glide, .keen-slider, .owl-carousel, [data-pv-gal], [data-pv-swiper], [data-pv-scr], [data-pv-cycle], [data-pv-tick], [data-pv-lottie], [data-pv-htrack], [aria-roledescription="carousel"]';
+// (A slideshow's dots are its own wherever the site keeps them. Robags' stand beside the slideshow's box, not in it: taken
+// for parts that change by themselves, they were put on another stop than the slideshow, and in the copy every dot had a
+// ring but the one for the slide on show; Shopify held-back stores, 2026-12-30. PRESERVE_OFF=timedNotDots)
+export const tpSkip = () => TP_SKIP + (otherPlatform() && !ruleOff('timedNotDots') ? ', .swiper-pagination-bullet' : '');
 
 export function timedPartsArm(skip) {
   if (window.__pvTP) return;
@@ -249,7 +253,7 @@ export async function timedParts(page, { quietMs = 8000, maxMs = 50000, moreMs =
     const head = done[0], rest = done.slice(1).map((r) => ({ n: r.n, dt: r.dt, cur: r.cur }));
     document.documentElement.setAttribute('data-pv-tparts', JSON.stringify({ n: head.n, dt: head.dt, cur: head.cur, ...(rest.length ? { more: rest } : {}) }));
     return { ...(place ? { place: 'tabs' } : {}), found: done.length, stops: head.n, dt: head.dt, parts: done.reduce((t, r) => t + r.parts, 0), words: done.reduce((t, r) => t + r.words, 0), pictures: done.reduce((t, r) => t + r.pictures, 0), ...(done.some((r) => r.fills) ? { fills: done.reduce((t, r) => t + (r.fills || 0), 0) } : {}), cur: head.cur, ...(why ? { left: why } : {}), ...(rest.length ? { rounds: done.map((r) => ({ stops: r.n, dt: r.dt, parts: r.parts })) } : {}) };
-  }, [quietMs, maxMs, TP_SKIP, several, moreMs, long, tabPlaces, fills, ownTimes]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
+  }, [quietMs, maxMs, tpSkip(), several, moreMs, long, tabPlaces, fills, ownTimes]).catch((e) => ({ error: String(e.message).split('\n')[0] }));
 }
 
 // Where the parts of a recorded round show in the copy, in page coordinates: the live page is at whichever stop it has

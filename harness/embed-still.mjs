@@ -108,3 +108,11 @@ export async function liveShot(page, el, file) {
   fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, shot); fs.writeFileSync(file + '.json', JSON.stringify({ words }));
   return path.basename(file);
 }
+// A music player's own frame (Spotify, SoundCloud), which the copy keeps as a picture of itself; also where our
+// capture's copy of the frame's page stands under our own address (/frozen-opt/x/<host>/...).
+export const MUSIC_PLAYER = /^(?:https?:\/\/[^/]+\/[\w-]+\/x\/|https?:\/\/)(?:open\.spotify\.com\/embed|w\.soundcloud\.com\/player)/i;
+// The player's own address for such a path in our copy; null for anything else.
+export function playerAddress(path, variant) {
+  const at = `/${variant}/x/`; if (!path.startsWith(at)) return null;
+  const u = `https://${path.slice(at.length)}`; return MUSIC_PLAYER.test(u) ? u : null;
+}

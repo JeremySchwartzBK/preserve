@@ -10,18 +10,19 @@ const { launch, sleep } = await import('./lib.mjs');
 const { scrollReveals } = await import('./capture.mjs');
 
 const live = `<!doctype html><style>body{margin:0;font:14px sans-serif}.gap{height:1600px}.sub{overflow:hidden;white-space:nowrap}</style>
-<div class="gap"></div><div class="sub" id="s" style="opacity:0;width:0px;height:16px">Our approach</div><div class="gap"></div>
-<script>new IntersectionObserver(function(es){es.forEach(function(x){if(!x.isIntersecting||x.target.__go)return;var e=x.target;e.__go=1;var t0=performance.now();
+<div class="gap"></div><div class="sub" id="s" style="opacity:0;width:0px;height:16px">Our approach</div><i id="d" style="display:block;width:24px;height:24px;background:#c33;transform:scale(0)"></i><div class="gap"></div>
+<script>new IntersectionObserver(function(es){es.forEach(function(x){var e=x.target;if(!x.isIntersecting||e.__go)return;e.__go=1;e.animate({transform:['scale(0)','scale(1)']},{duration:600,delay:150,fill:'both'}).finished.then(function(){e.style.transform='scale(1)'})})}).observe(document.getElementById('d'));
+new IntersectionObserver(function(es){es.forEach(function(x){if(!x.isIntersecting||x.target.__go)return;var e=x.target;e.__go=1;var t0=performance.now();
 (function f(){var p=Math.min(1,(performance.now()-t0)/800);e.style.width=(120*p).toFixed(2)+'px';e.style.opacity=String(p);if(p<1)requestAnimationFrame(f);else{e.style.width='';}})()})},{threshold:0}).observe(document.getElementById('s'));</script>`;
 const srv = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(live); }).listen(0);
 await new Promise((o) => srv.once('listening', o));
 const browser = await launch();
-const run = async (off) => {
-  if (off) process.env.PRESERVE_OFF = 'revealShutToo'; else delete process.env.PRESERVE_OFF;
+const run = async (off, id = 's') => {
+  if (off) process.env.PRESERVE_OFF = 'revealShutToo,revealScaleNone'; else delete process.env.PRESERVE_OFF;
   const page = await browser.newPage({ viewport: { width: 400, height: 800 } });
   await page.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: 'load' }); await sleep(300);
   await scrollReveals(page);
-  const r = JSON.parse(await page.evaluate(() => document.getElementById('s').getAttribute('data-pv-reveal')) || 'null');
+  const r = JSON.parse(await page.evaluate((id) => document.getElementById(id).getAttribute('data-pv-reveal'), id) || 'null');
   await page.close(); return r;
 };
 try {
@@ -32,6 +33,10 @@ try {
   assert.ok(parseFloat(k[k.length - 1].opacity) > 0.95, 'and ends shown: ' + JSON.stringify(k[k.length - 1]));
   const off = await run(true);
   assert.equal(off, null, 'switched off, it is passed over');
+  // A dot its own style shrinks to nothing (Cober Collective's lookbook, 2026-12-30).
+  const dot = await run(false, 'd');
+  assert.ok(dot, 'the dot is kept as an entrance'); assert.match(JSON.stringify(dot.a[0].k[0]), /scale\(0|matrix\(0/, 'it grows from nothing: ' + JSON.stringify(dot));
+  assert.equal(await run(true, 'd'), null, 'switched off, it is passed over');
   console.log('reveal shut grows: ok');
 } finally { await browser.close(); srv.close(); }
 process.exit(0);

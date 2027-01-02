@@ -17,6 +17,7 @@ import { PNG } from 'pngjs';
 import { intoView, PROFILES, sleep, markPromos, hideOverlays, copyOnly, addStyle, gotoSteady, parkPointer, otherPlatform } from './lib.mjs';
 import { ANCHOR } from './check.mjs';
 import { ruleOff } from './rules.mjs';
+import { MUSIC_PLAYER } from './embed-still.mjs';
 
 const MAX_CLICKS = 12;          // controls pressed per page and layout, top to bottom, at most two of a kind per part
 const PX = 48;                  // a pixel counts as changed past this sum of channel differences (behavior.mjs's)
@@ -36,6 +37,12 @@ export const markedOne = (e, named) => {
     const set = [...(x.parentElement?.children || [])].filter((q) => q.tagName === x.tagName && q.getBoundingClientRect().width > 0);
     if (set.length < 2) continue;
     const lit = set.filter((q) => on(q) || (d && [...q.querySelectorAll(e.tagName)].some(on)));
+    // The one that looks lit counts before the one named so: a row's player in the copy moves the look and leaves the
+    // name where it was saved (Fiesta Factory's dots, right in every press and reported; 2026-12-30).
+    if (lit.length === 1 && set.length > 2) {
+      const look = (q) => { const c = getComputedStyle(q), r = q.getBoundingClientRect(); return [c.backgroundColor, c.opacity, c.borderTopColor, c.color, Math.round(r.width / 2), Math.round(r.height / 2)].join('|'); }, L = set.map(look);
+      const odd = set.filter((q, i) => L.filter((y) => y === L[i]).length === 1); if (odd.length === 1 && new Set(L).size === 2) lit[0] = odd[0];
+    }
     if (lit.length === 1) return named ? set.map((q) => (q.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 20)).join('/').slice(0, 120) || `${set.length} of them` : lit[0] === x ? 1 : 0;
   }
   return null;
@@ -72,7 +79,7 @@ function changed(a, b, r) {
 }
 // Share of the part that is bare background: the colour of its corners, where a slide's picture doesn't reach. A row
 // whose pictures shrink to strips while it moves shows far more of it mid-move than the live row does.
-function bare(a, r) {
+function bare(a, r, grounds = null) {
   const px = (x, y) => { const i = (Math.min(a.height - 1, Math.max(0, y)) * a.width + Math.min(a.width - 1, Math.max(0, x))) * 4; return [a.data[i], a.data[i + 1], a.data[i + 2]]; };
   const cs = [px(r.x + 2, r.y + 2), px(r.x + r.w - 3, r.y + 2), px(r.x + 2, r.y + r.h - 3), px(r.x + r.w - 3, r.y + r.h - 3)];
   const bg = [0, 1, 2].map((k) => cs.map((c) => c[k]).sort((p, q) => p - q)[1]);
@@ -81,6 +88,10 @@ function bare(a, r) {
   // to share a corner's colour is not a gap. Primitive Skate's hero read "62% bare mid-move" for a dark slide arriving
   // beside a photograph, in a copy that glides just as the live page does. PRESERVE_OFF=bareCornersAgree
   if (!ruleOff('bareCornersAgree') && cs.filter((c) => Math.abs(c[0] - bg[0]) + Math.abs(c[1] - bg[1]) + Math.abs(c[2] - bg[2]) <= PX).length < 3) return 0;
+  // And it is a colour the page paints there itself: a slide whose picture is black to its edges fills three corners as it
+  // glides through, and Burnside's hero read "41% bare mid-move" in a copy that shows every picture all the way
+  // (Shopify held-back stores, 2026-12-30). PRESERVE_OFF=gapOwnGround
+  if (grounds && !grounds.some((g) => Math.abs(g[0] - bg[0]) + Math.abs(g[1] - bg[1]) + Math.abs(g[2] - bg[2]) <= PX)) return 0;
   let n = 0, c = 0;
   for (let y = Math.max(0, r.y); y < Math.min(a.height, r.y + r.h); y += 3)
     for (let x = Math.max(0, r.x); x < Math.min(a.width, r.x + r.w); x += 3) {
@@ -305,6 +316,9 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
       let fkey = 'page';
       if (f !== page.mainFrame()) {
         const fe = await f.frameElement().catch(() => null); if (!fe) continue;
+        // (A music player is kept as a picture of itself, by design: its own buttons are not looked for in the copy.
+        // Little Amps' Spotify list, Shopify, 2026-12-30. PRESERVE_OFF=playerStills)
+        if (otherPlatform() && !ruleOff('playerStills') && MUSIC_PLAYER.test(f.url())) continue;
         const vis = await fe.boundingBox().catch(() => null); if (!vis || vis.width < 100 || vis.height < 60) continue;
         fkey = await fe.evaluate((e) => (window.__preserveAnchor ? window.__preserveAnchor(e).blockId : 'frame')).catch(() => 'frame');
         await f.evaluate(`window.BUYX = ${BUY}`).catch(() => {});
@@ -510,7 +524,13 @@ export async function probeControls(browser, url, prof, { isCopy = false } = {})
         if (did.length > 1) words = +(did.filter(Boolean).length >= 2);
       }
       const after = changed(b, pics.at(-1), box), moved = Math.max(...pics.map((q) => changed(b, q, box)));
-      const gap = Math.max(...pics.slice(0, -1).map((q) => bare(q, box))) - Math.max(bare(b, box), bare(pics.at(-1), box));
+      // The colours the page paints behind and in the part: of what lies at its middle and near its edges, and all that holds it.
+      const grounds = otherPlatform() && !ruleOff('gapOwnGround') && Math.max(...pics.slice(0, -1).map((q) => bare(q, box))) >= GAP_MORE ? await c.frame.evaluate((b) => {
+        const out = new Set(['255,255,255']); let any = 0;
+        for (const [fx, fy] of [[0.5, 0.5], [0.05, 0.5], [0.95, 0.5], [0.5, 0.05], [0.5, 0.95]]) for (const e of document.elementsFromPoint((b.x + b.w * fx) / b.k, (b.y + b.h * fy) / b.k)) { any++; for (let x = e; x; x = x.parentElement) { const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/.exec(getComputedStyle(x).backgroundColor); if (m && +(m[4] ?? 1) > 0.05) out.add(m.slice(1, 4).join()); } }
+        return any ? [...out].map((x) => x.split(',').map(Number)) : null;
+      }, { ...box, k: b.width / (page.viewportSize()?.width || b.width) }).catch(() => null) : null;
+      const gap = Math.max(...pics.slice(0, -1).map((q) => bare(q, box, grounds))) - Math.max(bare(b, box), bare(pics.at(-1), box));
       // A press that starts the copy's stand-in player (build.mjs EMBED_SCRIPT: a Wistia, YouTube or Vimeo frame put in
       // the film's box) has worked, though the check, which lets the copy reach nothing outside it, sees only the
       // still behind an empty frame: Guardian Direct's ten story films play in the copy by hand, and the copy was held

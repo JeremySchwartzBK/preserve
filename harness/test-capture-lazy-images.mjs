@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { chromium } from 'playwright';
-import { loadLazyImages, loadMarksAgain } from './capture.mjs';
+import { loadLazyImages, loadMarksAgain, frameLoadMarks } from './capture.mjs';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const asked = [];
@@ -33,5 +33,12 @@ const marks = await p.evaluate(`(() => {
   a.className = b.className = 'is-loading'; a.parentElement.className = 'is-loading';
   return [(${loadMarksAgain})(), a.className, a.parentElement.className, b.className]; })()`);
 assert.deepEqual(marks, [1, '', '', 'is-loading']);
+// A picture never asked for (in a shut menu) keeps its frame "loading": the frame takes the word of its like that has
+// loaded (Cober, 2026-12-30). One of another kind, one with no file and a spinner with no picture stay as they are.
+const frames = await p.evaluate(`(() => {
+  document.body.innerHTML = '<div class="media main loaded"><img class="m loaded" src="/p1.png"></div><div class="shut" style="display:none"><div class="media main loading"><img class="m" loading="lazy" src="/p-later.png"></div><div class="media main loading"><img class="m"></div></div><div class="card loading"><img src="/p2.png"></div><div class="media main loading">wait</div>';
+  Object.defineProperty(document.querySelector('img'), 'naturalWidth', { value: 40 }); Object.defineProperty(document.querySelector('img'), 'complete', { value: true });
+  const n = (${frameLoadMarks})(); return [n, ...[...document.querySelectorAll('.shut div, body > .card, body > .main:last-child')].map((e) => e.className + '|' + (e.querySelector('img')?.className ?? '-'))]; })()`);
+assert.deepEqual(frames, [1, 'media main loaded|m loaded', 'media main loading|m', 'card loading|', 'media main loading|-']);
 await browser.close(); srv.close();
 console.log('capture-lazy-images: ok');

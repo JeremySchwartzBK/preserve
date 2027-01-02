@@ -285,6 +285,15 @@
     return out;
   }
 
+  // Heights the copy measures again for itself (build.mjs MEASURED_VARS_SCRIPT): a rule that uses one names it, and holds
+  // the number at the width we measured in to fall back on. With the number alone, "the window less the header" was 9 px
+  // short on a narrower phone, whose header is lower (Skinolift's first photo, 2026-12-30). The name is one of ours,
+  // which the script sets at other widths only: the theme's own is measured again whenever the header changes, and the
+  // page would move with it. Only where the part reads the page's own value. Other platforms (own-css.mjs sets the
+  // switch). PRESERVE_OFF=measuredKept
+  let measured = null;
+  const measuredNames = () => { if (measured) return measured; measured = new Map(); if (window.__pvMeasuredKept) try { for (const b of JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []) { const on = b.o === 'b' ? document.body : document.documentElement, v = on.style.getPropertyValue(b.n).trim(); if (b.t === 'e' && /^[\d.]+px$/.test(v) && parseFloat(v) > 0) measured.set(b.n, { on, v }); } } catch { /* none */ } return measured; };
+
   function resolveVars(el, pseudo, v, prop) {
     let cs = null;
     // What is inside a url() is an address, not CSS: a var() there is text the browser never fills in. Framer writes
@@ -301,6 +310,8 @@
       v = v.replace(/var\(\s*(--(?:[\w-]|[^\x00-\x7f]|\\[0-9a-fA-F]{1,6}\s?|\\[^\n])+)\s*(?:,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*))?\)/, (m, n, fb, at, all) => {
         cs = cs || getComputedStyle(el, pseudo || null);
         const x = cs.getPropertyValue(n.replace(/\\([0-9a-fA-F]{1,6})\s?|\\([^\n])/g, (_, h, c) => (h ? String.fromCodePoint(parseInt(h, 16)) : c))).trim();
+        const from = prop && !prop.startsWith('--') && measuredNames().get(n);
+        if (from && x && from.on.style.getPropertyValue(n).trim() === x) { urls.push(`var(--pvm${n.slice(1)}, ${from.v})`); return `\u0000${urls.length - 1}\u0000`; }
         // A value stays a word of its own. Webflow's stylesheets are written without the space ("var(--yellow)99%"),
         // and the value run into its neighbour ("#fecb0099%") is no value at all: the browser threw the whole
         // declaration away, and a section lost its background (Innovators Uncensored, Webflow round 0, 2026-12-10).

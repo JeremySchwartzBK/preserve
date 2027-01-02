@@ -48,6 +48,28 @@ const run = async (on) => {
   assert.ok(x1[0] === x0[0], 'and the first row does not move, as before: ' + JSON.stringify([x0, x1]));
   await page.close();
 }
+// Two slideshows the site tied together (Swiper's "controller"; Robags' hero, bag in front and wall behind, 2026-12-30):
+// a press, a drag and the first one's timer take the other along; one that is taken along plays no timer of its own.
+for (const on of [true, false]) {
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  const one = (id) => `<div class="swiper swiper-initialized" id="${id}" style="margin:20px;width:600px;overflow:hidden"><div class="swiper-wrapper" style="display:flex">${[1, 2, 3, 4].map((j) => `<div class="swiper-slide${j === 1 ? ' swiper-slide-active' : ''}" style="flex:0 0 600px;height:150px">${id}${j}</div>`).join('')}</div></div>`;
+  await page.setContent(`<!doctype html><body style="margin:0"><div id="n" class="swiper-button-next" style="width:40px;height:40px">&gt;</div>${one('a')}${one('b')}</body>`);
+  await page.evaluate((on) => { const [a, b] = ['a', 'b'].map((id) => { const el = document.getElementById(id); return (el.swiper = { el, params: { effect: 'slide', speed: id === 'a' ? 300 : 50, loop: false, slidesPerView: 1, spaceBetween: 0, autoplay: id === 'a' ? { enabled: true, delay: 2500 } : { enabled: false } }, navigation: id === 'a' ? { nextEl: document.getElementById('n') } : {} }); });
+    a.controller = { control: b }; b.controller = { control: [a] }; b.el.__pvSwSelf = 2800; if (on) window.__pvSwPairs = 1; }, on);
+  await page.evaluate(`(${snapshotDom})()`);
+  const cfg = await page.evaluate(() => ['a', 'b'].map((id) => { const c = JSON.parse(document.getElementById(id).getAttribute('data-pv-swiper')); return [c.ctl || null, c.autoplay]; }));
+  assert.deepEqual(cfg, on ? [[[1], 2500], [[0], 0]] : [[null, 2500], [null, 2750]], 'who takes whom along, and who has the timer');
+  await page.setContent((await page.content()).replace('</body>', SLIDER_SCRIPT + '</body>')); await page.waitForTimeout(200);
+  const at = () => page.evaluate(() => ['a', 'b'].map((id) => Math.round((20 - document.querySelector('#' + id + ' .swiper-slide').getBoundingClientRect().left) / 6) / 100));
+  const press = async () => { await page.mouse.click(20, 20); await page.waitForTimeout(450); };
+  await press(); assert.deepEqual(await at(), on ? [1, 1] : [1, 0], 'a press on the first one\'s arrow');
+  if (on) {
+    await page.mouse.move(500, 300); await page.mouse.down(); for (const x of [450, 400, 350]) await page.mouse.move(x, 300); const mid = await at(); assert.ok(Math.abs(mid[0] - 1.25) < 0.03 && mid[0] === mid[1], 'both go along with a drag on the second: ' + mid);
+    await page.waitForTimeout(350); await page.mouse.up(); await page.waitForTimeout(500); assert.deepEqual(await at(), [2, 2], 'and come to rest together');
+    await page.waitForFunction(() => document.querySelector('#a .swiper-slide').getBoundingClientRect().left < -1700, null, { timeout: 6000 }); await page.waitForTimeout(100); assert.deepEqual(await at(), [3, 3], 'the timer takes both on');
+  }
+  await page.close();
+}
 await browser.close();
 console.log('swiper shared arrows: ok');
 process.exit(0);

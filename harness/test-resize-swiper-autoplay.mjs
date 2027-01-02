@@ -37,5 +37,18 @@ const scr = await run('scr', '{"id":0,"auto":5500,"autoBy":"n:1"}', 'data-pv-scr
 assert.ok(scr.firstScreen.pct < 3 && scr.slideshowsLeftOut === 1, `a row that steps along by itself is left out: ${JSON.stringify(scr.firstScreen)}`);
 const scr0 = await run('scr0', '{"id":0,"drag":1}', 'data-pv-scr');
 assert.ok(scr0.firstScreen.pct > 50, `a row that only moves when asked is compared as before: ${JSON.stringify(scr0.firstScreen)}`);
+// Slides of different heights: live stands on a short one, the copy on one 220 px taller, and all below moves by it, at 360
+// wide further than the comparison lines up by itself (Dos Foxes, 2026-12-30).
+{ const cols = ['#c33', '#3a6', '#48f', '#fc0', '#222', '#a3c', '#0aa', '#f80'];
+  const tall = (h, attr) => `<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:0}</style><div style="height:${h}px;background:#888" ${attr}></div>${Array.from({ length: 16 }, (_, i) => `<div style="height:${60 + (i * 37) % 90}px;background:${cols[(i * 5 + (i >> 3)) % 8]}"></div>`).join('')}`;
+  const gal = (h2) => `data-pv-gal='${JSON.stringify({ id: 1, auto: 8000, steps: [[['v', 'height: 420px; left: 0px;', '', 0]], [['v', `height: ${h2}px; left: 0px;`, '', 0]]] })}'`;
+  fs.mkdirSync(path.join(dir, 'live3')); fs.writeFileSync(path.join(dir, 'live3', 'index.html'), tall(200, ''));
+  const at = async (name, h2, off) => {
+    fs.mkdirSync(path.join(dir, name)); for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, name, l + '.html'), tall(420, gal(h2)));
+    const srv = await serve(dir), base = `http://127.0.0.1:${srv.address().port}`; process.env.PRESERVE_PLATFORM = 'shopify'; if (off) process.env.PRESERVE_OFF = off;
+    const r = (await resizeCheck(`${base}/live3/index.html`, `${base}/${name}`, path.join(dir, 'out-' + name), { widths: { mobile: [360] } })).mobile[0];
+    delete process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_OFF; srv.close(); return r.fullPage.pct; };
+  const ok = await at('tall', 200), off = await at('talloff', 200, 'widthsSlideHeights'), same = await at('tallsame', 420);
+  assert.ok(ok < 8, `the slides' own heights are allowed for: ${ok}`); assert.ok(off > 15, `that rule off: ${off}`); assert.ok(same > 15, `slides all as tall: the difference counts: ${same}`); }
 console.log('resize swiper autoplay: ok');
 process.exit(0);

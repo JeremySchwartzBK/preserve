@@ -328,6 +328,10 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
       }
       // Dragging it sideways (mouse; phones swipe the same way): the picture must change.
       {
+        // The part is brought back before the drag if the page has moved meanwhile: Dos Foxes' row had gone up past the
+        // window but for 60 px of its foot, where three prices are all there is, two of them the same, and a drag that
+        // turned the row read as doing nothing (Shopify held-back stores, 2026-12-30). Other platforms. PRESERVE_OFF=dragInView
+        if (otherPlatform() && !ruleOff('dragInView') && await page.evaluate((i) => { const e = document.querySelector(`[data-pv-g="${i}"]`); if (!e) return false; const r = e.getBoundingClientRect(), on = Math.min(innerHeight, r.bottom) - Math.max(0, r.top); if (on >= Math.min(r.height, innerHeight) * 0.6) return false; e.scrollIntoView({ block: 'center', behavior: 'instant' }); return true; }, g.i).catch(() => false)) await sleep(1000);
         const box = await page.evaluate((i) => { const r = document.querySelector(`[data-pv-g="${i}"]`)?.getBoundingClientRect(); return r && r.width > 200 ? { x: r.left + r.width / 2, y: Math.max(20, Math.min(innerHeight - 20, r.top + r.height / 2)), w: Math.min(r.width, innerWidth) } : null; }, g.i);
         r.drag = 'n/a';
         if (box) {

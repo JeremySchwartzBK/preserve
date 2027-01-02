@@ -17,7 +17,7 @@ import { intoView, PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStill
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
-import { providerStill, blankShot, playerRefuses, fillsItsBox, heldOutOfFlow, stillHtml, BOT_WORDS, frameWords, sheetsLost, otherWords } from './embed-still.mjs';
+import { providerStill, blankShot, playerRefuses, fillsItsBox, heldOutOfFlow, stillHtml, BOT_WORDS, frameWords, sheetsLost, otherWords, playerAddress } from './embed-still.mjs';
 import { ruleOff } from './rules.mjs';
 import { MUX_SEL, muxBase, findMuxFilms, videoUrl } from './video.mjs';
 import { animationData, playerSource } from './lottie.mjs';
@@ -263,6 +263,11 @@ async function embedStills(layout, pageUrl) {
     // A frame from another site: either its own address, or our capture's copy of it (/frozen-opt/x/<host>/...).
     let ext = false; try { const fu = new URL(src, pageUrl); ext = fu.origin !== base || fu.pathname.startsWith(`/${VARIANT}/x/`); } catch {}
     if (!ext) { out.push(null); continue; }
+    // A music player is photographed from its own address: in our copy of its page its script stops half way, and Little
+    // Amps' Spotify list was saved without its title, Save and play buttons (Shopify, 2026-12-30). Other platforms only,
+    // until a site check on Squarespace. PRESERVE_OFF=playerOwnAddress
+    const real = otherPlatform() && !ruleOff('playerOwnAddress') ? playerAddress(new URL(src, pageUrl).pathname + new URL(src, pageUrl).search, VARIANT) : null;
+    if (real) { await f.evaluate((el, u) => { el.src = u; }, real).catch(() => {}); await sleep(1500); }
     await intoView(f); await sleep(4000);
     // Fixed headers and badges would otherwise land in the photo.
     await page.evaluate(() => { for (const el of document.querySelectorAll('body *')) if (getComputedStyle(el).position === 'fixed') el.style.visibility = 'hidden'; });

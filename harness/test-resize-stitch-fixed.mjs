@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import sharp from 'sharp';
 import { chromium } from 'playwright';
-import { stitchedShot, zoomBack } from './resize.mjs';
+import { stitchedShot, zoomBack, FILM_RECTS } from './resize.mjs';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-sf-'));
 const b = await chromium.launch({ executablePath: process.env.PRESERVE_CHROMIUM || undefined });
@@ -20,6 +20,18 @@ for (let y = 0; y < info.height; y++) { const i = (y * info.width + 200) * info.
 assert.ok(redRows.length > 0 && redRows[0] === 0, 'the header is drawn at the top');
 assert.ok(redRows.every((y) => y < 60), `and nowhere else (red at rows ${redRows.filter((y) => y >= 60).slice(0, 3)})`);
 assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('header')).visibility), 'visible', 'and is shown again after');
+// So is a header that sticks inside a section named for it, on other platforms (Almada, Shopify, 2027-01-01); a film's
+// place is known, cut to the box that clips it, and one set by the scroll place is not in the list.
+for (const [plat, off] of [['shopify', ''], ['shopify', 'stitchStuckHeader']]) {
+  process.env.PRESERVE_PLATFORM = plat; process.env.PRESERVE_OFF = off;
+  await page.setContent(`<style>body{margin:0;height:3000px;background:#ddd}.x-header-group{position:sticky;top:0;height:50px;background:#f00}.side{position:sticky;top:0;width:100px;height:60px;background:#00f}</style><div class="x-header-group"><b style="visibility:visible">Shop</b></div><div class="side"></div>`);
+  await stitchedShot(page, file); const q = await sharp(file).raw().toBuffer({ resolveWithObject: true }); let red = 0;
+  for (let y = 60; y < q.info.height; y++) { const i = (y * q.info.width + 300) * q.info.channels; if (q.data[i] > 200 && q.data[i + 1] < 60) red++; }
+  assert.equal(red > 0, !!off, `${off || 'a header that sticks is drawn once'}: ${red}`);
+}
+delete process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_OFF;
+await page.setContent('<style>body{margin:0}video{display:block;width:200px;height:300px}</style><div style="height:100px;overflow:hidden"><video></video></div><video data-pv-sfilm="1"></video><video></video>');
+assert.deepEqual(await page.evaluate(FILM_RECTS), [{ x: 0, y: 0, w: 200, h: 100 }, { x: 0, y: 400, w: 200, h: 300 }]);
 // A phone page wider than its window (SoccerMaxx's slideshow dots, 2026-12-27) is not left zoomed out by the resize.
 const phone = await (await b.newContext({ viewport: { width: 390, height: 700 }, isMobile: true, hasTouch: true })).newPage();
 await phone.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;height:2000px}i{display:block;width:380px;height:20px;background:#00f}</style><i></i>');

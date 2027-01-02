@@ -58,7 +58,7 @@ try {
   // a slideshow that stops at its ends (Premiata's hero, 2026-12-29).
   for (const off of ['', 'boxArrows']) {
     process.env.PRESERVE_OFF = off; const p4 = await b.newPage({ viewport: { width: 1440, height: 900 } });
-    const pic = (n) => `<div class="nav"><div class="row--${n}" tabindex="-1"><img class="menu-${n}" width="16" height="12" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></div></div>`;
+    const pic = (n) => `<div class="nav"><div class="row--${n}"><img class="menu-${n}" width="16" height="12" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></div></div>`;
     await p4.setContent(html.replace(/<div class="dots">.*?<\/div>/, '').replace('</style>', '.row--prev,.row--next{position:absolute;top:90px;z-index:3;cursor:pointer}.row--prev{left:30px}.row--next{right:30px}.gone{opacity:0}</style>')
       .replace(/<button class="arrow left">.*?<\/button>/, pic('prev')).replace(/<button class="arrow right">.*?<\/button>/, pic('next'))
       .replace(/function go\(n\)\{[\s\S]*?\n/, "function go(n){i=Math.max(0,Math.min(3,n));t.style.transform='translateX('+(-1200*i)+'px)';document.querySelector('.row--prev').classList.toggle('gone',i===0);document.querySelector('.row--next').classList.toggle('gone',i===3)}go(0);\n")

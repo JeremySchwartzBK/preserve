@@ -72,16 +72,20 @@ assert.deepEqual(await later(true), [true, false, false], 'with the rule off it 
 assert.equal((await later())[2], false, "a frame outside the service's own place stays");
 // What that window did to the page goes with it: everything beside it marked hidden and closed to the pointer
 // (promoHides). Not while a window of the site's own is open, and what stood hidden before stays so.
-const hides = async ({ off, own } = {}) => {
+const hides = async ({ off, own, inert, name = '__pvNoPromoHides' } = {}) => {
   const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  const m = 'aria-hidden="true" data-focus-on-hidden="true"';
+  const m = inert ? 'aria-hidden="true" inert' : 'aria-hidden="true" data-focus-on-hidden="true"';
   await p.setContent(`<!doctype html><style>[data-focus-on-hidden]{pointer-events:none!important}</style><body style="margin:0"><header ${m}><button id="menu">Menu</button></header><div id="drawer" ${m} style="position:fixed;left:-400px;top:0;width:300px;height:600px">Drawer</div><main style="height:3000px" ${m}><a href="/a">Shop</a></main>${own ? '<div role="dialog" style="position:fixed;left:40px;top:80px;width:300px;height:300px;background:#fff">Pick a size</div>' : ''}<div id="service"><iframe id="bubble" src="about:blank" style="position:fixed;right:20px;bottom:20px;width:70px;height:64px;border:0;z-index:2147483636"></iframe></div></body>`);
-  if (off) await p.evaluate(() => { window.__pvNoPromoHides = 1; });
+  if (off) await p.evaluate((name) => { window[name] = 1; }, name);
   await p.evaluate(markPromos);
-  const r = await p.evaluate(() => [getComputedStyle(document.getElementById('menu')).pointerEvents, document.querySelector('header').getAttribute('aria-hidden'), document.getElementById('drawer').getAttribute('aria-hidden')]); await p.close(); return r;
+  const r = await p.evaluate(() => [document.getElementById('menu').closest('[inert]') ? 'none' : getComputedStyle(document.getElementById('menu')).pointerEvents, document.querySelector('header').getAttribute('aria-hidden'), document.getElementById('drawer').getAttribute('aria-hidden')]); await p.close(); return r;
 };
 assert.deepEqual(await hides(), ['auto', null, 'true'], 'the page answers the pointer again');
 assert.deepEqual(await hides({ own: true }), ['none', 'true', 'true'], "the site's own window keeps the page behind it shut");
 assert.deepEqual(await hides({ off: true }), ['none', 'true', 'true'], 'with the rule off it stays shut');
+// The same where the window says it with the browser's own "inert" (Almada Label's cookie window, 2026-12-30).
+assert.deepEqual(await hides({ inert: true }), ['auto', null, 'true'], 'inert parts answer again');
+assert.deepEqual(await hides({ inert: true, own: true }), ['none', 'true', 'true'], "not behind the site's own window");
+assert.deepEqual(await hides({ inert: true, off: true, name: '__pvNoPromoInert' }), ['none', 'true', 'true'], 'with the rule off they stay shut');
 await browser.close();
 console.log('chat bubble: ok');
