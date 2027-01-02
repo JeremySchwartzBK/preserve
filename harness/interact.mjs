@@ -339,7 +339,7 @@ export const fillsCart = (q) => q.method() !== 'GET' && /\/(cart|basket|bag)\/ad
 // window does not listen for Escape: left open by an earlier step, it lay over 30 of the page's 36 buttons, the phone's
 // menu button among them, and none of those was pressed (Shopify working set, 2026-12-29). Given a button's number, only
 // one that lies over that button and does not hold it. Other platforms only. PRESERVE_OFF=leftDialogs
-async function shutLeftDialogs(page, i = null) {
+export async function shutLeftDialogs(page, i = null) {
   const step = (hard) => page.evaluate(([i, hard, windows]) => { let esc = false;
     const e = i == null ? null : document.querySelector(`[data-preserve-ic~="${i}"]`); if (i != null && !e) return 0; let n = 0;
     const over = (d) => { const pts = e ? (() => { const r = e.getBoundingClientRect(); return [[r.left + r.width / 2, r.top + r.height / 2]]; })() : [[0.5, 0.5], [0.5, 0.15], [0.5, 0.85], [0.15, 0.5], [0.85, 0.5]].map(([x, y]) => [x * innerWidth, y * innerHeight]);
@@ -362,6 +362,21 @@ async function shutLeftDialogs(page, i = null) {
   const n = await step(false); if (!n) return 0;
   await sleep(700); const m = await step(true); if (m < 0) await page.keyboard.press('Escape').catch(() => {}); if (m) await sleep(m < 0 ? 700 : 300); return n;
 }
+
+// The last step before a page is saved: a window over the page that one of the recorded presses opens, and that stands there
+// opened, is put back as that press found it. Hikeep's fourth "shop the look" window stood open in the phone copy though
+// the theme held it for shut (its lock on the page was off), so neither its close button nor Escape did anything
+// (Shopify working set, 2027-01-02). Returns how many. Other platforms only. PRESERVE_OFF=leftDialogsAtSave
+export const restDialogs = () => { let S, n = 0; try { S = JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch { return 0; } if (!Array.isArray(S)) S = S.s || [];
+  for (const d of document.querySelectorAll('[role="dialog"][aria-modal="true"][data-pv-at],dialog[data-pv-at]')) {
+    if (d.closest('[data-preserve-promo]') || !/fixed/.test(getComputedStyle(d).position) || !d.checkVisibility({ visibilityProperty: true })) continue;
+    const pts = [[0.5, 0.5], [0.5, 0.15], [0.5, 0.85], [0.15, 0.5], [0.85, 0.5]]; if (pts.filter(([x, y]) => d.contains(document.elementFromPoint(x * innerWidth, y * innerHeight))).length < 3) continue;
+    const id = d.getAttribute('data-pv-at'), all = S.filter((s) => s.ch && s.ch[id]).map((s) => s.ch[id]); if (!all.length) continue;
+    const a = all[0].a || {}, c = all[0].c || [[], []], says = JSON.stringify([a, c]); if (!Object.keys(a).length && !c[0].length && !c[1].length || all.some((x) => JSON.stringify([x.a || {}, x.c || [[], []]]) !== says)) continue;
+    if (Object.keys(a).some((k) => k !== 'style' && d.getAttribute(k) !== a[k][1]) || c[0].some((k) => !d.classList.contains(k)) || c[1].some((k) => d.classList.contains(k))) continue;
+    for (const k in a) if (a[k][0] === null) d.removeAttribute(k); else d.setAttribute(k, a[k][0]); d.classList.remove(...c[0]); d.classList.add(...c[1]); n++;
+  }
+  return n; };
 
 // A window that came up by itself and that a button on the page opens too (it names the window in aria-controls, or links
 // to its id) is shut as a visitor would, with Escape or its own close button, and is then a window like any other: at

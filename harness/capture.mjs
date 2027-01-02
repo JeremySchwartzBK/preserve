@@ -15,7 +15,7 @@ import { loadPins, focusPins, markPinStills, applyGalleryFixes, recordLonger } f
 import { saveFrames } from './frames.mjs';
 import { lazySlides, fillSlides } from './lazy-slides.mjs';
 import { styleStates } from './style-states.mjs';
-import { LISTEN_INIT, recordInteractions, PUT_BACK_TAPS, FROZEN, STALLED, hoverMarksOff, HOVER_MARKS_OFF, noteCurrent, putCurrent } from './interact.mjs';
+import { LISTEN_INIT, recordInteractions, shutLeftDialogs, restDialogs, PUT_BACK_TAPS, FROZEN, STALLED, hoverMarksOff, HOVER_MARKS_OFF, noteCurrent, putCurrent } from './interact.mjs';
 import { recordHoverScrub } from './hover-scrub.mjs';
 import { recordMenuLevels, actsVars } from './menu-levels.mjs';
 import { recordCompareDrag } from './compare-drag.mjs';
@@ -9441,6 +9441,10 @@ export async function capture(url, outDir, opts = {}) {
     // After every change of the window's width above, and as late as can be: a carousel makes its copies a moment
     // after the window has settled (see dropMarkCopies).
     if (!ruleOff('galleryMarkCopies')) { const mc = await page.evaluate(dropMarkCopies).catch(() => 0); if (mc) (info.galleryMarkCopies ||= {})[prof] = mc; }
+    // (A window one of our presses asked for can come up long after it: Hikeep's fourth "shop the look" window waits for
+    // its product to load, opened once the recorder had ended, and the phone copy was saved with it over the whole page,
+    // locked. Shopify working set, 2027-01-02. PRESERVE_OFF=leftDialogsAtSave)
+    if (otherPlatform() && !ruleOff('leftDialogs') && !ruleOff('leftDialogsAtSave')) { const ld = await shutLeftDialogs(page).catch(() => 0) + await page.evaluate(restDialogs).catch(() => 0); if (ld) (info.leftDialogsAtSave ||= {})[prof] = ld; }
     if (!ruleOff('restClasses')) (info.restClasses ||= {})[prof] = await page.evaluate(putRest).catch(() => 0);
     await page.evaluate(putSpacers).catch(() => 0);
     if (otherPlatform() && !ruleOff('playButtons')) { const pb = await page.evaluate(putPlayButtons).catch(() => 0); if (pb) (info.playButtons ||= {})[prof] = pb; }

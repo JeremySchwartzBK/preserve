@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 process.env.PRESERVE_PLATFORM = 'shopify';
 const { launch, sleep } = await import('./lib.mjs');
-const { LISTEN_INIT, recordInteractions } = await import('./interact.mjs');
+const { LISTEN_INIT, recordInteractions, restDialogs } = await import('./interact.mjs');
 const { ACT_SCRIPT } = await import('./build.mjs');
 const SITE = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}.card{margin:150px 200px;width:300px;height:300px;background:#cde}#q{padding:12px 24px}
 .win{position:fixed;inset:0;background:#fff;z-index:9;padding:60px}.gap{height:1200px}</style></head>
@@ -83,6 +83,15 @@ document.getElementById('m').addEventListener('click',function(){var p=document.
 </script></body></html>`;
   assert.equal((await left('', SEALED))[0], true, 'the menu button is tried');
   assert.equal((await left('pressSealedNot', SEALED))[0], false, 'switched off, the widget takes every place');
+  // The last step before saving: a window a recorded press opens, standing there opened though the theme holds it for shut
+  // (Hikeep), is put back; one that two presses say different things about, and a small one, are left alone.
+  const win = (at, st = 'inset:0') => `<div role="dialog" aria-modal="true" data-pv-at="${at}" open class="on" style="position:fixed;${st};background:#fff">Look</div>`;
+  const op = { a: { open: [null, ''], hidden: ['', null] }, c: [['on'], []] }, two = { a: { open: ['', null] }, c: [[], []] };
+  const rest = async (body, acts) => { const p = await browser.newPage({ viewport: { width: 800, height: 600 } }); await p.setContent(`${body}<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(acts)}</script>`);
+    const n = await p.evaluate(restDialogs), d = await p.evaluate(() => { const e = document.querySelector('[data-pv-at]'); return [e.hasAttribute('open'), e.hasAttribute('hidden'), e.className].join(); }); await p.close(); return n + ' ' + d; };
+  assert.equal(await rest(win(7), [{ ch: { 7: op } }, { ch: { 7: op } }]), '1 false,true,');
+  assert.equal(await rest(win(7), [{ ch: { 7: op } }, { ch: { 7: two } }]), '0 true,false,on');
+  assert.equal(await rest(win(7, 'left:0;top:0;width:90px;height:90px'), [{ ch: { 7: op } }]), '0 true,false,on');
   delete process.env.PRESERVE_OFF;
   console.log('acts escape covered: ok');
 } finally { await browser.close(); }
