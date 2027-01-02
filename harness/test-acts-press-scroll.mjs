@@ -193,6 +193,27 @@ section{height:900px;border-top:1px solid #999}button{width:160px;height:44px}.p
     const got = await q.evaluate(() => [Math.round(document.getElementById('m').getBoundingClientRect().bottom), ...['--head-top', '--bar-width'].map((v) => document.documentElement.style.getPropertyValue(v))]);
     assert.deepEqual(got, off ? [850, '0px', '0px'] : [800, '50px', '0px'], (off || 'at the top') + ' ' + JSON.stringify(rec)); await q.context().close();
   }
+  // The dark layer behind a menu is an empty link that the site's code keeps from leading anywhere (Yellowbox, 2027-01-02).
+  {
+    const SH = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5}#m{display:none;position:fixed;top:60px;left:0;width:300px;height:400px;background:#dde;z-index:9}#s{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:8}.on #m,.on #s{display:block}#b{width:60px;height:60px}section{height:900px;border-top:1px solid #999}</style></head><body>
+<header id="h"><button id="b" aria-label="Menu">=</button></header><div id="m"><a href="#a">Shop</a></div><a id="s" href="#"></a><section>One</section><section>Two</section><section>Three</section><script src="https://theme.test/sh.js"></script></body></html>`;
+    const SHJS = `document.addEventListener('DOMContentLoaded', function () { var B = document.body; document.getElementById('b').addEventListener('click', function () { B.classList.add('on'); }); document.getElementById('s').addEventListener('click', function (e) { e.preventDefault(); B.classList.remove('on'); }); });`;
+    const c = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    await c.route('https://site.test/**', (r) => r.fulfill({ contentType: 'text/html', body: SH }));
+    await c.route('https://theme.test/sh.js', (r) => r.fulfill({ contentType: 'text/javascript', body: SHJS }));
+    await c.addInitScript(LISTEN_INIT);
+    const p = await c.newPage(); await p.goto('https://site.test/'); await sleep(400);
+    const rec = await recordInteractions(p, 'desktop'); await p.evaluate(PUT_BACK_TAPS);
+    const html = (await p.content()).replace(/<script src="https:\/\/theme\.test\/sh\.js"><\/script>/, ''); await c.close();
+    for (const off of ['', '<script>window.__pvNoShadeStays=1</script>']) {
+      const q = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage(); await q.setContent(html.replace('</body>', off + ACT_SCRIPT + '</body>')); await sleep(200);
+      await q.evaluate(() => scrollTo(0, 700)); await q.click('#b'); await sleep(250);
+      const open = await q.evaluate(() => [scrollY, getComputedStyle(document.getElementById('m')).display]); await q.mouse.click(800, 600); await sleep(300);
+      const shut = await q.evaluate(() => [scrollY, getComputedStyle(document.getElementById('m')).display]);
+      assert.deepEqual([open, shut], [[700, 'block'], [off ? 0 : 700, 'none']], 'a press on the layer shuts the menu and leaves the visitor in place: ' + JSON.stringify([open, shut, off, rec]));
+      await q.context().close();
+    }
+  }
   // A menu that pins the page under it where the visitor stands, and puts them back there as it shuts (Little Big Bikes,
   // Shopify, 2027-01-01; interact.mjs and build.mjs pinKeepsPlace).
   const PIN = `<!doctype html><html><head><style>body{margin:0;font:16px sans-serif}body.held{position:fixed;width:100%}#h{position:sticky;top:0;height:60px;background:#fff;z-index:5}#m{display:none;position:fixed;top:60px;left:0;width:300px;height:400px;background:#dde}.held #m{display:block}#b{width:60px;height:60px}section{height:900px;border-top:1px solid #999}</style></head><body>
