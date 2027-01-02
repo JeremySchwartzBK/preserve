@@ -54,7 +54,8 @@ export class Runner extends Container {
     // Switches for the copy job, set as secrets when needed (harness/rules.mjs): PRESERVE_OFF names rules to leave out
     // while one is under suspicion; PRESERVE_CHECK_CAP_MIN changes the quality check's time cap.
     // PRESERVE_CAPBUILD_CAP_MIN does the same for one page's capture and build.
-    for (const k of ['PRESERVE_OFF', 'PRESERVE_CHECK_CAP_MIN', 'PRESERVE_CAPBUILD_CAP_MIN']) if (env[k]) this.envVars[k] = env[k];
+    // PRESERVE_BACKUP_BUCKET names the bucket for the second copy of accepted Preserves (platform/backup.mjs); off without it.
+    for (const k of ['PRESERVE_OFF', 'PRESERVE_CHECK_CAP_MIN', 'PRESERVE_CAPBUILD_CAP_MIN', 'PRESERVE_BACKUP_BUCKET']) if (env[k]) this.envVars[k] = env[k];
     // Private review links (platform/README.md): with REVIEW_SECRET set, the runner signs its own looks at a Preserve in
     // review (ai-pins.mjs, tour-draft.mjs, its serving check); without it here, those looks would be turned away once the
     // viewer requires signed links.

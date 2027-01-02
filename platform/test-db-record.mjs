@@ -1,5 +1,5 @@
 // The record of applied database files (db.mjs), checked on the local test database. Run by test-db.sh.
-import { order, target, readApplied, statusOf, applyFile, recordFile, fingerprint } from './db.mjs';
+import { order, target, readApplied, statusOf, applyFile, recordFile, fingerprint, checkOf, notLive } from './db.mjs';
 const results = [];
 const ok = (name, cond, detail = '') => { results.push(!!cond); if (!cond) console.log('FAIL', name, detail); };
 const db = target();
@@ -25,6 +25,14 @@ ok('and leaves nothing behind', (await db.run(`select json_build_object('has', t
 let denied = false;
 try { await db.run(`set role authenticated; select count(*) from schema_applied;`); } catch { denied = true; }
 ok('the record is closed to signed-in people', denied);
+// The go-live check: every file loaded as it stands, apart from the ones held back on purpose.
+const st = (file, state) => ({ file, state });
+ok('all loaded passes', checkOf([st('a.sql', 'loaded'), st('b.sql', 'loaded')], []).length === 0);
+ok('a file never loaded stops a go-live', /never loaded/.test(checkOf([st('a.sql', 'loaded'), st('b.sql', 'no record')], [])[0] || ''));
+ok('so does one edited since', /edited since/.test(checkOf([st('a.sql', 'changed since it was loaded')], [])[0] || ''));
+ok('a file held back on purpose does not', checkOf([st('a.sql', 'loaded'), st('b.sql', 'no record')], ['b.sql']).length === 0);
+ok('but a held-back file that is loaded means the list is stale', /take it off the list/.test(checkOf([st('b.sql', 'loaded')], ['b.sql'])[0] || ''));
+ok('every file held back is a real file', notLive().every((f) => order().includes(f)), notLive().join(','));
 const bad = results.filter((x) => !x).length;
 console.log(bad ? `database record: ${bad} FAILED` : `database record: all ${results.length} checks pass`);
 process.exit(bad ? 1 : 0);

@@ -1,0 +1,6 @@
+# Database files that are in the code but deliberately not loaded in production yet. `node db.mjs check` (run before
+# every go-live) lets these be missing and stops for any other file that is missing or was edited after loading.
+# Take a file off this list in the same pull request that asks to load it.
+schema-waitlist.sql           # Portfolio Audit sign-up: waits for its go-live
+schema-portfolio-audit.sql    # Portfolio Audit: waits for its go-live
+schema-backup.sql             # second copy of accepted Preserves: waits for Jeremy's yes (code review, 2027-01-02)
