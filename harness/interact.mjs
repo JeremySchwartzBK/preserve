@@ -655,6 +655,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
   if (ruleOff('pickersOpen')) await page.evaluate(() => { window.__pvNoPickers = 1; }).catch(() => {});
   if (ruleOff('searchLinks')) await page.evaluate(() => { window.__pvNoSearchLinks = 1; }).catch(() => {});
+  if (ruleOff('pressGlass')) await page.evaluate(() => { window.__pvNoPressGlass = 1; }).catch(() => {});
   if (ruleOff('pressSealedNot')) await page.evaluate(() => { window.__pvPressSealed = 1; }).catch(() => {});
   // A control that puts the page into another language is left alone. What it does can't work in the copy, and pressing it
   // changes the words of the whole page for good: a chalet's three flags ("English | French | German") drive a translation
@@ -696,6 +697,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // opacity and whether it takes the pointer at rest.
     let nNamed = 0;
     const hovs = new WeakSet(), visHov = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width >= 8 && r.height >= 8 && r.width * r.height < innerWidth * innerHeight * 0.8 && s.visibility !== 'hidden' && s.display !== 'none'; };
+    // Every platform but Squarespace: a fully see-through part that listens for the press itself and shows the hand is
+    // what the visitor presses; what they see is drawn by the part it lies on. Robags' three spots on a photo (the dot
+    // is the holder's, a see-through label over it takes the press) were never tried, and the copy's did nothing
+    // (Shopify working set, 2027-01-02). PRESERVE_OFF=pressGlass
+    const glass = (e, k, why) => { if (!shop || k !== 'c' || why !== 'listener' || window.__pvNoPressGlass || vis(e) || !vis(e, true)) return false;
+      const r = e.getBoundingClientRect(), p = e.parentElement; if (getComputedStyle(e).cursor !== 'pointer' || r.width * r.height > innerWidth * innerHeight * 0.05 || e.matches('input,select,textarea')) return false;
+      return !!p && p.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !p.closest('[aria-hidden="true"]'); };
     const add = (e, k, why) => {
       // Every platform but Squarespace: the limit is applied after the list is sorted (below), not while collecting. A
       // page with dozens of wish-list buttons filled the list before the header's own menu button was looked at, and
@@ -709,7 +717,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       if (seen[k].has(e) || list.length >= (shop ? maxCand * 8 : maxCand + (why === 'own-menu' ? 2 : 0)) || !e.isConnected || e === document.body || e === document.documentElement) return;
       // (A script-only link is pressed wherever it sits and however it is drawn: one stretched, see-through, over a
       // whole card of a row that slides is the card's press, not a control of the row.)
-      if (why === 'script-link' ? e.closest(SKIP_LINK) || !vis(e, true) : (e.closest(SKIP_IN) && !inTied(e, k) && !playInSlide(e, k) && !picker(e, k)) || !(vis(e) || (hovs.has(e) && visHov(e)))) return;
+      if (why === 'script-link' ? e.closest(SKIP_LINK) || !vis(e, true) : (e.closest(SKIP_IN) && !inTied(e, k) && !playInSlide(e, k) && !picker(e, k)) || !(vis(e) || (hovs.has(e) && visHov(e)) || glass(e, k, why))) return;
       // Squarespace's own folder dropdowns have our stand-in: only plugin code listening on them makes them a candidate.
       if (why !== 'listener' && e.closest('.header-nav-folder-title,.header-nav-item--folder')) return;
       // A link to another page is a link: clicking it shows the "snapshot" note, whatever a plugin does with it on the
@@ -929,7 +937,16 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       for (const K of ['h', 'c']) { const by = new Map();
         for (const x of list) { const e = x.e, p = e.parentElement; if (x.k !== K || !p || e.hasAttribute('data-preserve-grp') || e.matches('a[href],button,input,select,video') || e.closest('header, nav, [role="banner"], [role="navigation"]')) continue; if (!by.has(p)) by.set(p, []); by.get(p).push(x); }
         for (const m of by.values()) { if (m.length < 2 || m.length > 8 || new Set(m.map((x) => x.e.tagName)).size > 1 || m.filter((x) => isOpen(x.e)).length !== 1) continue;
-          for (const x of m) { x.e.setAttribute('data-preserve-grp', String(g)); x.row = isOpen(x.e) ? 'rest' : 'one'; } g++; } } }
+          for (const x of m) { x.e.setAttribute('data-preserve-grp', String(g)); x.row = isOpen(x.e) ? 'rest' : 'one'; } g++; } }
+      // So are parts alone in a holder each, holders side by side of which one carries a name the others do not that
+      // says it is the open one: the spots on Robags' photo ("active-pulse" on the holder of the spot whose bag shows;
+      // Shopify working set, 2027-01-02). PRESERVE_OFF=pressGlass
+      if (shop && !window.__pvNoPressGlass) { const by = new Map(), SAYS = /(^|[-_])(active|current|open|opened|selected|expanded|on)([-_]|$)/i;
+        for (const x of list) { const e = x.e, h = e.parentElement, p = h && h.parentElement; if (x.k !== 'c' || !p || h.children.length !== 1 || e.hasAttribute('data-preserve-grp') || e.matches('a[href],input,select,video') || e.closest('header, nav, [role="banner"], [role="navigation"]')) continue; if (!by.has(p)) by.set(p, []); by.get(p).push(x); }
+        for (const m of by.values()) { if (m.length < 2 || m.length > 8 || new Set(m.map((x) => x.e.tagName + ' ' + x.e.className)).size > 1) continue;
+          const hs = m.map((x) => [...x.e.parentElement.classList]), common = hs[0].filter((c) => hs.every((h) => h.includes(c))); if (!common.length) continue;
+          const more = hs.map((h) => h.filter((c) => !common.includes(c))); if (more.filter((h) => h.length).length !== 1 || !more.flat().some((c) => SAYS.test(c))) continue;
+          m.forEach((x, i) => { x.e.setAttribute('data-preserve-grp', String(g)); x.row = more[i].length ? 'rest' : 'one'; }); g++; } } }
     // Fold-out rows of the browser's own (<details>) that all stand shut are no tabs, even where opening one shuts the
     // rest: each shuts on its own second press. Kept as a set, of which one always stands open, Buzzclear's questions
     // opened in the copy and never shut, and the set's own first did nothing (Shopify, 2026-12-29). PRESERVE_OFF=foldsNoSet
