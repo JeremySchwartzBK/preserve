@@ -8169,6 +8169,14 @@ export const MARK_HEADER_H0 = async () => {
 // file, and one whose length is not what its server said with nothing compressed, is fetched again as bytes.
 export async function asBytes(page, r, body) {
   const h = r.headers(), cl = +h['content-length'] || 0;
+  // A file the page only asked for ahead of time (<link rel=prefetch>) reaches us with nothing in it, and the real
+  // request for it later is not saved again: Almada's theme prefetches the stylesheet of its header menus and puts it in
+  // the page when the pointer first gets there, so it was saved as 0 bytes and both menus opened as bare blue links
+  // (Shopify working set, 2027-01-02). Other platforms. PRESERVE_OFF=prefetchedEmpty
+  if (!body.length && r.status() === 200 && otherPlatform() && !ruleOff('prefetchedEmpty') && r.request().method() === 'GET' && r.request().resourceType() === 'other' && /css|script|font|image/.test(h['content-type'] || '')) {
+    try { const a = await page.context().request.get(r.url(), { headers: { referer: page.url() }, timeout: 20000 }); if (a.ok()) return await a.body(); } catch {}
+    return body;
+  }
   if (r.status() >= 300 || !((!h['content-type'] && /^(font|image|media|other)$/.test(r.request().resourceType())) || (cl && !h['content-encoding'] && body.length !== cl))) return body;
   try { const a = await page.context().request.get(r.url(), { headers: { referer: page.url() }, timeout: 20000 }); if (a.ok()) { const b2 = await a.body(); if (!cl || b2.length === cl) return b2; } } catch {}
   return body;
