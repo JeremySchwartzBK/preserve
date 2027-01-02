@@ -721,8 +721,13 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // Cells over the whole screen, whatever the site is built with (Jeremy, 2026-12-12: no general part of the check may
       // depend on a platform). Where a platform's blocks are known they are watched too, and a cell that falls in a
       // block is dropped at the end in favour of the block's own entry, so a frozen part is reported once.
-      const cells = await page.evaluate(([gSel, cols, rows]) => {
+      // A slideshow that only reaches into a square (under half of it) is left out of that square too: it has its own check,
+      // and the copy's is held still here. The foot of Hazlewood's first photo, 25 px of a 300 px square, was held as "the
+      // photos below stand still" (Shopify working set, 2027-01-02). Other platforms. PRESERVE_OFF=galleryFoot
+      const galleryFoot = otherPlatform() && !ruleOff('galleryFoot');
+      const cells = await page.evaluate(([gSel, cols, rows, foot]) => {
         const gal = [...document.querySelectorAll(gSel)].map((g) => g.getBoundingClientRect());
+        const gals = foot ? [...document.querySelectorAll(foot)].map((g) => g.getBoundingClientRect()) : [];
         const over = (list, c, share) => list.some((g) => Math.max(0, Math.min(c.right, g.right) - Math.max(c.left, g.left)) * Math.max(0, Math.min(c.bottom, g.bottom) - Math.max(c.top, g.top)) > share * c.width * c.height);
         const cw = innerWidth / cols, ch = Math.round(innerHeight / rows), out = [];
         const row0 = Math.ceil(scrollY / ch);
@@ -732,10 +737,10 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           const cx = c.left + cw / 2, cy = c.top + ch / 2, hit = document.elementFromPoint(cx, cy);
           if (!hit || hit.closest('[data-pv-hid]')) continue;
           const at = window.__preserveAnchor(hit, cx, cy);
-          out.push({ key: `cell:${r}:${k}`, at: { ...at, cell: `${r}:${k}` }, x: Math.round(c.left), y: Math.round(c.top), w: Math.round(cw), h: ch });
+          out.push({ key: `cell:${r}:${k}`, at: { ...at, cell: `${r}:${k}` }, x: Math.round(c.left), y: Math.round(c.top), w: Math.round(cw), h: ch, cut: !foot ? [] : gals.filter((g) => over([g], c, 0)).map((g) => [g.left - 2, g.top - 2, g.right + 2, g.bottom + 2]) });
         }
         return out;
-      }, [GALLERY_SEL + ',' + FILM_SEL, MOTION_COLS, MOTION_ROWS]).catch(() => []);
+      }, [GALLERY_SEL + ',' + FILM_SEL, MOTION_COLS, MOTION_ROWS, galleryFoot ? GALLERY_SEL : '']).catch(() => []);
       // Three pictures a couple of seconds apart; a block moves if it changed between both pairs.
       // And a fourth just after the middle one, MOTION_ALT_MS later, for a second path through the same span: a part
       // that changes on a steady beat is back as it was whenever a gap holds a whole number of its beats, and with
@@ -753,6 +758,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       const changedIn = (a, b, bl) => {
         let changed = 0;
         for (let y = bl.y; y < bl.y + bl.h && y < a.height; y += 2) for (let x = bl.x; x < bl.x + bl.w && x < a.width; x += 2) {
+          if (bl.cut?.some((c) => x >= c[0] && x <= c[2] && y >= c[1] && y <= c[3])) continue;
           const k = (y * a.width + x) * 4;
           if (Math.abs(a.data[k] - b.data[k]) + Math.abs(a.data[k + 1] - b.data[k + 1]) + Math.abs(a.data[k + 2] - b.data[k + 2]) > 48) changed++;
         }
