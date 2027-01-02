@@ -69,5 +69,57 @@ try {
   assert.equal(kept.u, 'https://a.test/', 'the page is still there after the swipes');
   assert.equal(kept.held, 'none', 'the browser is kept from going back while we swipe');
   assert.equal(left.held.split(',')[0], 'auto', 'without the rule it is free to');
+  // A press on the picture itself turns Squarespace's gallery block; the recorder presses it, and the copy answers the
+  // same way (capture.mjs pressTests, PRESERVE_OFF=galleryPress; the cause list, 2027-01-01).
+  delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;
+  const { LISTEN_INIT } = await import('./interact.mjs');
+  const pressed = async ({ body = 'go(i + 1)', every = 0, link = false, off = false }) => {
+    if (off) process.env.PRESERVE_OFF = 'galleryPress'; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ viewport: { width: 800, height: 500 } });
+    const src = `<!doctype html><body style="margin:0"><style>.slide{position:absolute;inset:0;transition:opacity .3s}</style><div class="sqs-gallery-block-slideshow" style="position:relative;width:600px;height:400px">
+${[0, 1, 2, 3].map((j) => `<div class="slide${j ? '' : ' sqs-active-slide'}" style="opacity:${j ? 0 : 1};pointer-events:${j ? 'none' : 'auto'};background:hsl(${j * 80},60%,60%)">${link ? '<a href="#x" style="display:block;height:100%">x</a>' : ''}</div>`).join('')}</div>
+<button class="next" aria-label="next">next</button><script id="site">(function () { var s = [].slice.call(document.querySelectorAll('.slide')), i = 0, g = s[0].parentElement;
+var go = function (k) { i = (k + 4) % 4; s.forEach(function (e, n) { e.style.opacity = n === i ? 1 : 0; e.style.pointerEvents = n === i ? 'auto' : 'none'; e.classList.toggle('sqs-active-slide', n === i); }); };
+${every ? `setInterval(function () { go(i + 1); }, ${every});` : "document.querySelector('.next').addEventListener('click', function () { go(i + 1); });"}
+${body ? `g.addEventListener('click', function (e) { ${body}; });` : ''} })();</script></body>`;
+    await ctx.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: src }));
+    const q = await ctx.newPage(); await q.addInitScript(LISTEN_INIT); await q.goto('https://a.test/'); await q.waitForTimeout(300);
+    await recordGalleries(q, { maxMs: 60000 });
+    const cfg = JSON.parse(await q.evaluate(() => document.querySelector('[data-pv-gal]')?.getAttribute('data-pv-gal') || '{}')); let got = null;
+    if (!every) {
+      const copy = (await q.content()).replace(/<script id="site">[\s\S]*?<\/script>/, '').replace('</body>', GALLERY_SCRIPT + '</body>'), c = await (await b.newContext({ viewport: { width: 800, height: 500 } })).newPage();
+      await c.setContent(copy); await c.waitForTimeout(300);
+      const at = () => c.evaluate(() => [...document.querySelectorAll('.slide')].findIndex((e) => getComputedStyle(e).opacity > 0.5));
+      got = [await at()]; for (const x of [450, 450, 100]) { await c.mouse.click(x, 200); await c.waitForTimeout(900); got.push(await at()); }
+      await c.context().close();
+    }
+    await ctx.close(); if (process.env.DBG) console.log(JSON.stringify({ body, every, link, off, press: cfg.press, auto: cfg.auto, got })); return { press: cfg.press, auto: cfg.auto, got: got && got.join() };
+  };
+  const on1 = await pressed({}); assert.equal(on1.press, 1); assert.equal(on1.got, '0,1,2,3', 'a press anywhere goes on, as live');
+  const half = await pressed({ body: 'go(i + (e.clientX < 300 ? -1 : 1))' }); assert.equal(half.press, 2); assert.equal(half.got, '0,1,2,1', 'the left half goes back, as live');
+  const none = await pressed({ body: '' }); assert.ok(!none.press); assert.equal(none.got, '0,0,0,0', 'one that knows no press stays');
+  assert.ok(!(await pressed({ link: true })).press, 'one whose pictures are links is not pressed');
+  const self = await pressed({ every: 3500 }); assert.ok(self.auto > 3000); assert.equal(self.press, 1, 'one that plays by itself too');
+  assert.ok(!(await pressed({ every: 3500, body: '' })).press, 'its own turn is not taken for an answer');
+  assert.equal((await pressed({ off: true })).got, '0,0,0,0', 'with the rule off the copy does nothing');
+  // A tap that a link takes after all (a finger's tap goes to a link near it) leads nowhere while we press: a site that
+  // changes pages in place had its other page saved as the phone copy (2027-01-02). PRESERVE_OFF=pressHoldsLinks
+  const taken = async (off) => {
+    if (off) process.env.PRESERVE_OFF = 'pressHoldsLinks'; else delete process.env.PRESERVE_OFF;
+    const ctx = await b.newContext({ ...PROFILES.mobile.context });
+    const src = `<!doctype html><meta name="viewport" content="width=device-width"><body style="margin:0"><style>.slide{position:absolute;inset:0}</style><div class="sqs-gallery-block-slideshow" style="position:relative;width:360px;height:400px">
+${[0, 1, 2, 3].map((j) => `<div class="slide${j ? '' : ' sqs-active-slide'}" style="opacity:${j ? 0 : 1};background:hsl(${j * 80},60%,60%)"></div>`).join('')}<a href="/other" style="position:absolute;inset:0;pointer-events:none">More</a></div>
+<button class="next" aria-label="next">next</button><script id="site">(function () { var s = [].slice.call(document.querySelectorAll('.slide')), i = 0, a = document.querySelector('a');
+document.querySelector('.next').addEventListener('click', function () { i = (i + 1) % 4; s.forEach(function (e, n) { e.style.opacity = n === i ? 1 : 0; e.classList.toggle('sqs-active-slide', n === i); }); });
+s[0].parentElement.addEventListener('click', function () {});
+addEventListener('touchstart', function () { a.style.pointerEvents = 'auto'; }, true); addEventListener('touchend', function () { setTimeout(function () { a.style.pointerEvents = 'none'; }, 500); }, true);
+document.addEventListener('click', function (e) { if (e.target === a) { e.preventDefault(); history.pushState(null, '', '/other'); } }); })();</script></body>`;
+    await ctx.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: src }));
+    const q = await ctx.newPage(); await q.addInitScript(LISTEN_INIT); await q.goto('https://a.test/' + (off ? 'off' : 'on')); await q.waitForTimeout(300);
+    const out = await recordGalleries(q, { maxMs: 60000 }), u = new URL(q.url()).pathname; await ctx.close();
+    if (process.env.DBG) console.log(off, u, JSON.stringify(out).slice(0, 300)); return { u, press: out?.[0]?.press };
+  };
+  const heldOn = await taken(false); assert.equal(heldOn.u, '/on', 'a link that takes the tap leads nowhere'); assert.ok(!heldOn.press);
+  assert.equal((await taken(true)).u, '/other', 'without the rule the page goes elsewhere');
   console.log('ok test-gallery-swipe-from-arrow');
 } finally { await b.close(); }

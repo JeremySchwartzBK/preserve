@@ -150,7 +150,7 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
   }
   // A list that says one of its rows is open, a row that says it is the one, and a way back that is a link to this very
   // page (Kidznbaby): the copy hid the open row with the others, and no row had a way back.
-  for (const off of ['', 'levelsOwnMark', 'levelsBackLink']) {
+  for (const off of ['', 'levelsOwnMark', 'levelsBackLink,levelsBackWord']) {
     const row = (n, a, b) => `<li><a href="/${n}">${n}</a><a class="t toggle" href="./">+</a><ul><li><a class="t toggle toggle-back back" href="./">Return</a></li><li><a href="/${a}">${a}</a></li><li><a href="/${b}">${b}</a></li></ul></li>`;
     const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}ul{list-style:none;margin:0;padding:0}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}#top>li{position:relative}#top>li>.toggle{position:absolute;right:0;top:0;width:50px}li>ul{display:none}#top.one>li:not(.me){display:none}#top.one>li.me>a{display:none}#top.one>li.me>ul{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
 <div id="box" data-pv-at="2"><ul id="top">${row('Prams', 'Round', 'Square')}${row('Seats', 'Front', 'Rear')}${row('Cots', 'Oak', 'Pine')}<li><a href="/n">News</a></li></ul></div><main style="height:2000px"><a href="/x">Read</a></main>
@@ -159,8 +159,8 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://own.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://own.test/');
     const out = await recordMenuLevels(p); assert.equal(out.kept, 3, off + JSON.stringify(out));
-    const back = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1).filter((d) => d.u.by).length); assert.equal(back, off === 'levelsBackLink' ? 0 : 3, off + ' ways back');
-    if (off !== 'levelsBackLink') {
+    const back = await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1).filter((d) => d.u.by).length); assert.equal(back, /BackLink/.test(off) ? 0 : 3, off + ' ways back');
+    if (!/BackLink/.test(off)) {
       await p.evaluate(() => document.querySelectorAll('script:not([type])').forEach((s) => s.remove()));
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')); fs.mkdirSync(path.join(dir, 'a')); const html = (await p.content()).replace('</body>', `${ACT_SCRIPT}</body>`); for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `${l}.html`), html);
       const r = await ownCss(dir); for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
@@ -172,13 +172,65 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
     }
     delete process.env.PRESERVE_OFF; await p.context().close();
   }
+  // A "Back" that carries the address of the row that opened the level, which the site's script never follows (Homebred).
+  for (const off of ['', 'levelsBackWord']) {
+    const row = (n, a, b) => `<li><a class="t" href="/${n}" aria-haspopup="true">${n}</a><ul><li><a class="t up" href="/${n}">Back</a></li><li><a href="/${a}">${a}</a></li><li><a href="/${b}">${b}</a></li><li><a href="/${b}2">${b}2</a></li></ul></li>`;
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}ul{list-style:none;margin:0;padding:0}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}li>ul{display:none}#top.one>li:not(.me){display:none}#top.one>li.me>a{display:none}#top.one>li.me>ul{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><ul id="top">${row('Prams', 'Round', 'Square')}${row('Seats', 'Front', 'Rear')}<li><a href="/n">News</a></li><li><a href="/c">Contact</a></li></ul></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');const top_=document.querySelector('#top');top_.querySelectorAll('.t').forEach((a)=>a.onclick=(e)=>{e.preventDefault();const li=a.closest('#top>li'),up=a.matches('.up');top_.classList.toggle('one',!up);li.classList.toggle('me',!up)})</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://word.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://word.test/');
+    const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; assert.equal(out.kept, 2, off + JSON.stringify(out));
+    assert.equal(await p.evaluate(() => JSON.parse(document.getElementById('preserve-acts-data').textContent).slice(1).filter((d) => document.querySelector(`[data-pv-at="${d.u.by}"]`)?.innerText === 'Back').length), off ? 0 : 2, off + ' ways back at an address of their own');
+    await p.context().close();
+  }
+  // The menu's language and currency rows: their openers are rows, the choices, which send the form, are never pressed (Dos Foxes).
+  for (const off of ['', 'levelsPicker']) {
+    const pick = (n, l) => `<form action="/localization" method="post"><button type="button" class="t disclosure__button localization-form__select" aria-expanded="false" aria-controls="l${n}">${n}</button><ul id="l${n}" class="list">${l.map((x) => `<li><a href="#" data-value="${x}" onclick="window.sent=1;location.href='/sent'">${x}</a></li>`).join('')}</ul></form>`;
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}ul{list-style:none;margin:0;padding:0}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}.list{display:none}.list.on{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><a href="/a">Home</a><a href="/b">Coffee</a><a href="/n">News</a><a href="/c">Contact</a>${pick('en', ['English', 'Español'])}${pick('USD', ['Mexico', 'United States'])}</div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');document.querySelectorAll('.t').forEach((b)=>b.onclick=()=>b.setAttribute('aria-expanded',String(b.nextElementSibling.classList.toggle('on'))))</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF; let sent = 0;
+    const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://pick.test/**', (r) => { if (/sent/.test(r.request().url())) sent++; return r.fulfill({ contentType: 'text/html', body: src }); }); await p.goto('http://pick.test/');
+    const out = await recordMenuLevels(p); delete process.env.PRESERVE_OFF; assert.equal(out.kept, off ? 0 : 2, off + JSON.stringify(out)); assert.equal(sent, 0, off + ' no choice is pressed');
+    await p.context().close();
+  }
+  // The opener beside its form, naming a window that leaves the menu for the end of the page as it opens, drawn round by a
+  // sealed part (Aglaiaco's "USD $", 2026-12-30): it opens over the menu in the copy, and its own X shuts it alone.
+  for (const off of ['', 'levelsPicker']) {
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}button,a{display:block;height:44px;font:16px sans-serif}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}x-pop{display:none;position:fixed;inset:0;z-index:9}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><a href="/a">Home</a><a href="/b">Coffee</a><a href="/n">News</a><a href="/c">Contact</a><div id="home"><button type="button" class="t localization-toggle" aria-expanded="false" aria-controls="w" aria-haspopup="dialog">USD $</button><x-pop id="w"><form action="/localization" method="post">${['Mexico', 'Canada', 'Chile', 'Peru', 'Spain'].map((x) => `<button type="submit" name="country_code" value="${x}">${x}</button>`).join('')}</form></x-pop></div></div><main style="height:2000px"><a href="/x">Read</a></main>
+<script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
+<script>class X extends HTMLElement{constructor(){super();const s=this.attachShadow({mode:'open'});s.innerHTML='<div part="overlay" style="position:fixed;inset:0;background:rgba(0,0,0,.4)"></div><div part="content" style="position:absolute;left:0;right:0;bottom:0;height:400px;background:#fff"><button part="close-button" aria-label="Close" style="position:absolute;right:0;top:0;width:44px;height:44px;z-index:1">x</button><slot></slot></div>';for(const q of s.querySelectorAll('[part=overlay],button'))q.onclick=()=>this.shut()}show(){document.body.append(this);this.style.display='block';this.setAttribute('open','')}shut(){this.style.display='';this.removeAttribute('open');home.append(this)}}customElements.define('x-pop',X);
+addEventListener('keydown',(e)=>{if(e.key==='Escape'){if(w.hasAttribute('open'))w.shut();else box.classList.remove('open')}});burger.onclick=()=>box.classList.toggle('open');document.querySelector('.t').onclick=()=>w.show()</script></body></html>`;
+    if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF; let sent = 0;
+    const ctx = await b.newContext({ ...PROFILES.mobile.context }), p = await ctx.newPage(); await p.route('http://win.test/**', (r) => { if (/locali/.test(r.request().url())) sent++; return r.fulfill({ contentType: 'text/html', body: src }); }); await p.goto('http://win.test/');
+    const out = await recordMenuLevels(p); assert.equal(out.kept, off ? 0 : 1, off + JSON.stringify(out)); assert.equal(sent, 0, off + ' no choice is pressed');
+    if (!off) {
+      const { shadowStills } = await import('./capture.mjs'), { SHADOW_SCRIPT, ACT_SCRIPT } = await import('./build.mjs'), os = await import('node:os');
+      await shadowStills(p, os.tmpdir(), 'mobile', {});
+      const saved = await p.evaluate(() => { document.querySelectorAll('script:not([type])').forEach((x) => x.remove()); return '<!doctype html>' + document.documentElement.outerHTML; });
+      const c = await ctx.newPage(); await c.setContent(saved.replace('</body>', SHADOW_SCRIPT + ACT_SCRIPT + '</body>')); await c.waitForTimeout(300);
+      const see = () => c.evaluate(() => { const v = (e) => !!e && e.checkVisibility() && e.getBoundingClientRect().height > 0, w = document.getElementById('w'); return [v(document.getElementById('box')), v(w), Math.round(innerHeight - w.querySelector('button').getBoundingClientRect().top)].join(); });
+      const tap = async (x, y) => { await c.touchscreen.tap(x, y); await c.waitForTimeout(900); return see(); }, W = await c.evaluate(() => [innerWidth, innerHeight]);
+      assert.match(await tap(30, 20), /^true,false/, 'the menu opens');
+      const at = await c.evaluate(() => { const r = document.querySelector('.t').getBoundingClientRect(); return [r.x + 20, r.y + 20]; });
+      assert.equal(await tap(...at), 'true,true,400', 'the window opens over it, in its box');
+      assert.match(await tap(W[0] - 20, W[1] - 380), /^true,false/, 'its X shuts it alone');
+      await tap(...at); assert.match(await tap(200, 100), /^true,false/, 'and so does the shade');
+    }
+    delete process.env.PRESERVE_OFF; await ctx.close();
+  }
   // Tabs over a menu's lists, with a heading that says which one is out (Penny Skateboards): one takes the other's place,
   // the first can be gone back to, and the heading starts on the first one's words.
-  for (const off of ['', 'levelsTabs', 'levelsTabs,levelsWordsBack']) {
-    const names = ['Boards', 'Scooters', 'Parts'], src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}button,a,h2{display:block;height:44px;font:16px sans-serif;margin:0}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}#tabs{display:flex}#tabs button{width:33%}#tabs .lit{background:#cde}.list{display:none}.list.lit{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
-<div id="box" data-pv-at="2"><div id="tabs">${names.map((n, i) => `<button class="tab${i ? '' : ' lit'}">${n}</button>`).join('')}</div><h2>Boards</h2>${names.map((n, i) => `<div class="list${i ? '' : ' lit'}"><button class="fold">${n} more</button><div class="in" hidden><a href="/${i}8">${n} eight</a><a href="/${i}9">${n} nine</a></div><a href="/${i}1">${n} one</a><a href="/${i}2">${n} two</a><a href="/${i}3">${n} three</a></div>`).join('')}</div><main style="height:2000px"><a href="/x">Read</a></main>
+  // Or a tab only says so, aria-expanded and no class at all (Almada).
+  for (const [off, said] of [['', 0], ['levelsTabs', 0], ['levelsTabs,levelsWordsBack', 0], ['', 1], ['levelsTabsSaid', 1]]) {
+    const names = ['Boards', 'Scooters', 'Parts'], src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}header{height:60px}button,a,h2{display:block;height:44px;font:16px sans-serif;margin:0}#burger{width:60px}#box{display:none;position:fixed;top:60px;left:0;width:100%;height:600px;background:#fff}#box.open{display:block}#tabs{display:flex}#tabs button{width:33%}#tabs .lit,#tabs [aria-expanded=true]{background:#cde}.list{display:none}.list.lit{display:block}</style></head><body><header><button id="burger" data-pv-at="1" aria-label="Menu">=</button></header>
+<div id="box" data-pv-at="2"><div id="tabs">${names.map((n, i) => `<button class="tab${i || said ? '' : ' lit'}"${said ? ` aria-expanded="${!i}"` : ''}>${n}</button>`).join('')}</div><h2>Boards</h2>${names.map((n, i) => `<div class="list${i ? '' : ' lit'}"><button class="fold">${n} more</button><div class="in" hidden><a href="/${i}8">${n} eight</a><a href="/${i}9">${n} nine</a></div><a href="/${i}1">${n} one</a><a href="/${i}2">${n} two</a><a href="/${i}3">${n} three</a></div>`).join('')}</div><main style="height:2000px"><a href="/x">Read</a></main>
 <script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify([{ k: 'c', t: ['1'], ch: { 2: { c: [['open'], []] } }, add: [], u: { again: true } }])}</script>
-<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');const T=[...document.querySelectorAll('.tab')],V=[...document.querySelectorAll('.list')];T.forEach((t,i)=>t.onclick=()=>{T.forEach((x,j)=>x.classList.toggle('lit',i===j));V.forEach((x,j)=>x.classList.toggle('lit',i===j));document.querySelector('h2').textContent=t.textContent});document.querySelectorAll('.fold').forEach(f=>f.onclick=()=>{const v=f.nextElementSibling;v.hidden=!v.hidden})</script></body></html>`;
+<script>document.querySelector('#burger').onclick=()=>document.querySelector('#box').classList.toggle('open');const T=[...document.querySelectorAll('.tab')],V=[...document.querySelectorAll('.list')];T.forEach((t,i)=>t.onclick=()=>{T.forEach((x,j)=>${said ? `x.setAttribute('aria-expanded',i===j)` : `x.classList.toggle('lit',i===j)`});V.forEach((x,j)=>x.classList.toggle('lit',i===j));document.querySelector('h2').textContent=t.textContent});document.querySelectorAll('.fold').forEach(f=>f.onclick=()=>{const v=f.nextElementSibling;v.hidden=!v.hidden})</script></body></html>`;
     if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
     const p = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await p.route('http://tabs.test/**', (r) => r.fulfill({ contentType: 'text/html', body: src })); await p.goto('http://tabs.test/');
     const out = await recordMenuLevels(p); assert.equal(out.kept, 5, off + JSON.stringify(out)); assert.equal(out.tabs || 0, off ? 0 : 2, off + JSON.stringify(out));
@@ -190,8 +242,14 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
     const list = (n) => `${n}, ${n} one, ${n} two, ${n} three`, first = await tap('=');
     if (/Back/.test(off)) assert.ok(!first.startsWith('Boards,'), first); else assert.equal(first, list('Boards'));
     await tap('Scooters'); const then = await tap('Parts');
-    if (off === 'levelsTabs') assert.ok(then.includes('Scooters one'), then); else if (!off) { assert.equal(then, list('Parts')); assert.equal(await tap('Boards'), list('Boards')); assert.equal(await tap('Scooters'), list('Scooters')); }
-    delete process.env.PRESERVE_OFF; await p.context().close(); await q.context().close();
+    if (/^levelsTabs(Said)?$/.test(off)) { if (!said) assert.ok(then.includes('Scooters one'), then); else assert.notEqual(await tap('Boards'), list('Boards')); } else if (!off) { assert.equal(then, list('Parts')); assert.equal(await tap('Boards'), list('Boards')); assert.equal(await tap('Scooters'), list('Scooters')); }
+    delete process.env.PRESERVE_OFF;
+    if (said) { // The check presses the tab beside the one it opened (menuTabsBack).
+      const live = path.join(path.dirname(f), 'live.html'); fs.writeFileSync(live, src);
+      const [l, c] = await Promise.all([live, f].map(async (x) => { const g = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await g.goto('file://' + x); const o = await pressMenuRow(g, async () => { await g.locator('#burger').tap(); return true; }, 'scooters'); await g.context().close(); return o; }));
+      assert.deepEqual(l.back, { name: 'boards', ok: true }, JSON.stringify(l)); assert.deepEqual(deadRows([l], [c]), off ? ['scooters \u203a boards'] : [], JSON.stringify(c));
+    }
+    await p.context().close(); await q.context().close();
   }
   // A title with an arrow before a hidden block of links, heard by the page from the top, is a row (Sharge's third level).
   for (const off of ['', 'levelsTitles']) {
@@ -363,5 +421,29 @@ document.querySelectorAll('#cat>a').forEach((a)=>a.onclick=(e)=>{e.preventDefaul
   // One level further in: "Women" holds a row that opens more; dead only where the copy's opens nothing (Girlfriend).
   const deep = [{ state: 'pressed', name: 'shop', opened: 8, inner: { name: 'tops', opened: 5 } }], c1 = (n) => [{ state: 'pressed', name: 'shop', opened: 8, ...(n === null ? {} : { inner: { name: 'tops', opened: n } }) }];
   assert.deepEqual([0, 5, null].map((n) => deadRows(deep, c1(n)).length), [1, 0, 0]);
+  // An opened menu told by a mark its first inner press takes away (the header's data-lock) while another part holds a
+  // lasting one (the page's body): its look stays as a row opens (Burnside, 2026-12-30).
+  for (const off of ['', 'levelMarksElsewhere']) {
+    const recs = [{ k: 'c', id: 'p0', t: ['1'], ch: { 9: { c: [['menu-on'], []] }, 3: { a: { 'data-lock': [null, '1'] } } }, add: [], u: { again: true } }, { k: 'n', id: 'n0', in: 'p0', t: ['4'], ch: { 3: { a: { 'data-lock': ['1', null] } }, 5: { c: [['out'], []] } }, add: [], u: { again: true } }];
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button,a{display:block;height:44px}#find,#rows,#in{display:none}.menu-on #find,.menu-on #rows,#in.out{display:block}.menu-on #bar{background:rgb(40,40,40)}</style></head><body data-pv-at="9"><header data-pv-at="3"><div id="bar"><button data-pv-at="1">=</button><p id="find">Search</p></div><div id="rows"><button data-pv-at="4">Men</button><div id="in" data-pv-at="5"><a href="/t">Tops</a></div></div></header><main style="height:2000px">Shop</main><script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(recs)}</script>${ACT_SCRIPT}</body></html>`;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')); fs.mkdirSync(path.join(dir, 'a')); for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `${l}.html`), src);
+    if (off) process.env.PRESERVE_OFF = off; const r = await ownCss(dir); delete process.env.PRESERVE_OFF; for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
+    const q = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await q.goto('file://' + path.join(dir, 'mobile.html'));
+    const tap = async (n) => { await q.locator(`[data-pv-at="${n}"]`).tap(); await q.waitForTimeout(150); return q.evaluate(() => ['#find', '#rows', '#in'].map((x) => +!!document.querySelector(x).getClientRects().length).join('') + getComputedStyle(document.querySelector('#bar')).backgroundColor); };
+    assert.equal(await tap(1), '110rgb(40, 40, 40)', off); const open = await tap(4);
+    if (off) assert.notEqual(open, '111rgb(40, 40, 40)', off); else { assert.equal(open, '111rgb(40, 40, 40)'); assert.equal(await tap(4), '110rgb(40, 40, 40)'); }
+    await q.context().close();
+  }
+  // A menu that is the browser's own popover changes no name and no mark as it opens: the player marks it, so that the
+  // stylesheet holds its open look (Dos Foxes' phone menu opened and drew nothing, 2026-12-30).
+  {
+    const recs = [{ k: 'c', t: ['1'], ch: { 2: { a: { 'preserve-pop': [null, ''] } } }, add: [], u: { again: true } }];
+    const src = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}button{display:block;height:44px}#side{margin:60px 0 0;border:0;opacity:0;display:none;width:300px;height:500px;background:#ddf}#side:popover-open{display:block;opacity:1}</style></head><body><button data-pv-at="1">=</button><aside id="side" popover="auto" data-pv-at="2" data-pv-pop="{}"><a href="/t">Tops</a></aside><main style="height:2000px">Shop</main><script type="application/x-preserve-acts" id="preserve-acts-data">${JSON.stringify(recs)}</script>${ACT_SCRIPT}</body></html>`;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pvlv-')); fs.mkdirSync(path.join(dir, 'a')); for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(dir, `${l}.html`), src);
+    const r = await ownCss(dir); for (const [l, x] of Object.entries(r.layouts)) assert.ok(!x.error, `${l}: ${x.error}`);
+    const q = await (await b.newContext({ ...PROFILES.mobile.context })).newPage(); await q.goto('file://' + path.join(dir, 'mobile.html'));
+    const tap = async () => { await q.locator('[data-pv-at="1"]').tap(); await q.waitForTimeout(150); return q.evaluate(() => { const e = document.querySelector('aside'), c = getComputedStyle(e); return [c.display, c.opacity, e.getBoundingClientRect().width].join(); }); };
+    assert.equal(await tap(), 'block,1,308'); assert.ok((await tap()).startsWith('none')); await q.context().close();
+  }
   console.log('ok');
 } finally { await b.close(); }

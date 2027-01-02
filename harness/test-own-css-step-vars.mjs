@@ -30,10 +30,11 @@ const run = async (off, page_ = page) => {
   const r = (await ownCss(stage)).layouts.desktop;
   return { r, css: /<style id="pv-css">([\s\S]*?)<\/style>/.exec(fs.readFileSync(path.join(stage, 'desktop.html'), 'utf8'))?.[1] || '' };
 };
-const [on, off] = [await run(), await run('stepVarsHeld')];
+const [on, off] = [await run(), await run('stepVarsHeld,measuredKept')];
 delete process.env.PRESERVE_OFF;
 assert.ok(!on.r.error, `desktop: ${on.r.error}`);
-assert.ok(/margin-top:-104px/.test(on.css) && !/margin-top:-84px/.test(on.css), 'the page keeps its place under the header in every step: ' + (on.css.match(/margin-top:[^;}]*/g) || []));
+const named = 'margin-top:calc(-1 * var(--pvm-nav-height, 104px))';
+assert.ok(on.css.includes(named) && !/margin-top:-84px/.test(on.css), 'the page keeps its place under the header in every step: ' + (on.css.match(/margin-top:[^;}]*/g) || []));
 assert.ok(/margin-top:-84px/.test(off.css), 'the rule off: a step moves the page, as before: ' + (off.css.match(/margin-top:[^;}]*/g) || []));
 const slim = (css) => (css.match(/:where\(html\[data-pv-spys="slim"\]\)[^{]*\{[^}]*\}/g) || []).join('\n');
 assert.ok(/background/.test(slim(on.css)) && !/margin-top/.test(slim(on.css)), 'once scrolled the bar shrinks and the page stays where it is: ' + slim(on.css));
@@ -44,7 +45,7 @@ assert.ok(/margin-top:-60px/.test(slim(off.css)), 'the rule off: the page moves 
 // (Here the page asks for a new measure the moment the value is written, so the order is the same on every run.)
 const glides = page.replace('</body>', `<script>new MutationObserver(function(){if(document.documentElement.style.getPropertyValue('--nav-height')==='104px'&&document.querySelector('header').offsetHeight!==104)dispatchEvent(new Event('load'))}).observe(document.documentElement,{attributes:true,attributeFilter:['style']})</script></body>`);
 const margins = async (off) => ((await run(off, glides)).css.match(/margin-top:-[\d.]+px/g) || []).filter((x) => !/-104px/.test(x));
-assert.deepEqual(await margins(), [], 'no place on the way is written'); assert.notDeepEqual(await margins('heldVarsKept'), [], 'the rule off: one is, as before');
+assert.deepEqual(await margins(), [], 'no place on the way is written'); assert.notDeepEqual(await margins('heldVarsKept,measuredKept'), [], 'the rule off: one is, as before');
 delete process.env.PRESERVE_OFF;
 // A row whose step hands its place on in a style variable, while the row itself is only marked "forwards" at every step
 // (Dorina's product rows, 2026-12-27): each step's rule must name the variable, or the last step's place wins.
@@ -54,6 +55,13 @@ const rowPage = `<!doctype html><html><head><meta name="viewport" content="width
 .strip[data-state]{transition:transform .1s;transform:translateX(var(--pos))}.card{width:300px;height:200px;background:#246}</style></head><body>
 <div class="row" data-first="true" style="--pos: 0%; --cols: 3" data-pv-gal="${rowGal}" data-pv-gi="0"><div class="strip" data-pv-gi="1">${[0, 1, 2].map((j) => `<div class="card" data-pv-gi="${j + 2}"${j ? ' inert' : ''}>card ${j}</div>`).join('')}</div></div>
 <button data-pv-gal-next="0">next</button><div style="height:1500px"></div>${GALLERY_SCRIPT}</body></html>`;
+// What the pointer does to the current dot belongs to the mark, which moves on with the slideshow: the ring round Robags'
+// current dot came on the first one only (2027-01-01). Three links that are no dots keep theirs.
+const dots = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>.d{display:inline-block;width:9px;height:9px;background:#000}.d-active:hover{box-shadow:0 0 0 7px red}.d:hover{opacity:.5}a.on:hover{color:red}</style></head><body><p><i class="d d-active"></i><i class="d"></i><i class="d"></i></p><p><a href="/a" class="l on">Home</a><a href="/b" class="l">About</a></p><div style="height:1500px"></div></body></html>`;
+const rings = async (off) => ((await run(off, dots)).css.match(/[^{}]*:hover\{[^}]*box-shadow:[^}]*7px[^}]*\}/g) || []).map((x) => x.trim());
+const byMark = await rings(), byDot = await rings('hoverOfMark');
+assert.ok(byMark.length && byMark.every((x) => x.split('{')[0].split(',').every((q) => /\.d-active:hover/.test(q))), 'the ring goes by the mark: ' + byMark); assert.ok(byDot.length && !byDot.some((x) => /d-active/.test(x)), 'the rule off: by the dot, as before: ' + byDot);
+delete process.env.PRESERVE_OFF;
 const { launch } = await import('./lib.mjs');
 const browser = await launch();
 for (const off of [false, true]) {
@@ -82,10 +90,41 @@ const pin = async (off) => {
   return (fs.readFileSync(path.join(stage, 'desktop.html'), 'utf8').match(/[^{}]*\.slim[^{}]*\{[^}]*\}/g) || []).join('\n');
 };
 // (A held value is left alone by the measuring until the next state since heldVarsKept, so both are off here.)
-const [held, loose] = [await pin(), await pin('pinnedVarsHeld,heldVarsKept')];
+const [held, loose] = [await pin(), await pin('pinnedVarsHeld,heldVarsKept,measuredKept')];
 delete process.env.PRESERVE_OFF;
 assert.ok(/background/.test(held) && !/margin-top/.test(held), 'the pinned bar changes and the page stays where it is: ' + held);
 assert.ok(/margin-top:-\d/.test(loose), 'the rule off: the page moves with the bar, as before: ' + loose);
+// A part "as tall as the window less the header" follows the header of a narrower window (Skinolift's first photo, 2026-12-30),
+// and at the width it was made at it does not move as the header changes.
+const tall = `<!doctype html><html style="--nav-height: 57px" data-pv-mvars='[{"n":"--nav-height","o":"r","t":"e","ids":[1]}]'><head><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{margin:0}header{height:14.6154vw;background:#c33}#t{height:calc(100vh - var(--nav-height));background:#246}</style></head><body><header data-pv-mv="1">menu</header><div id="t">Photo</div><p>Words</p>${MEASURED_VARS_SCRIPT}</body></html>`;
+const b2 = await launch();
+for (const off of [false, true]) {
+  if (off) process.env.PRESERVE_OFF = 'measuredKept'; else delete process.env.PRESERVE_OFF;
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pvstept-')); fs.mkdirSync(path.join(stage, 'a'));
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), tall);
+  await ownCss(stage);
+  const at = async (w) => { const p = await b2.newPage({ viewport: { width: w, height: 800 } }); await p.goto('file://' + path.join(stage, 'mobile.html')); await p.waitForTimeout(300); const h = () => p.evaluate(() => document.querySelector('header').nextElementSibling.offsetHeight); const one = await h(); await p.evaluate(() => document.querySelector('header').style.setProperty('height', '20px', 'important')); await p.waitForTimeout(300); const two = await h(); await p.close(); return [one, two]; };
+  assert.deepEqual(await at(390), [743, 743], 'the width it was made at'); assert.deepEqual(await at(360), off ? [743, 743] : [747, 747], off ? 'the rule off: the other phone\'s header, as before' : 'a narrower phone with a lower header');
+}
+delete process.env.PRESERVE_OFF; await b2.close();
+// A row that says "at_end" after every move, in a slideshow that says it is at its end at the last slide only: the "next"
+// arrow goes at the last slide, not from the first press on (Homebred, 2027-01-01).
+const endStep = (k) => [['show', '', `data-at-end=${k === 2}`], ['strip', `transform: translateX(${-k * 300}px);`, `data-move=${k ? 'at_end' : 'at_start'}`], ...[0, 1, 2].map(() => ['card', '', ''])];
+const endPage = `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}.show{overflow:hidden;width:300px}.strip{display:flex;width:900px}.card{width:300px;height:200px;background:#246}.show[data-at-end="true"] .arrow{opacity:.1}</style></head><body>
+<div class="show" data-at-end="false" data-pv-gal="${JSON.stringify({ id: 0, auto: 0, fin: 1, steps: [0, 1, 2].map(endStep) }).replace(/"/g, '&quot;')}" data-pv-gi="0"><div class="strip" data-move="at_start" style="transform: translateX(0px);" data-pv-gi="1">${[0, 1, 2].map((j) => `<div class="card" data-pv-gi="${j + 2}">card ${j}</div>`).join('')}</div><div class="nav"><button class="arrow" data-pv-gal-next="0">next</button></div></div><div style="height:1500px"></div>${GALLERY_SCRIPT}</body></html>`;
+const b3 = await launch();
+for (const off of [false, true]) {
+  if (off) process.env.PRESERVE_OFF = 'stepMarksBoth'; else delete process.env.PRESERVE_OFF;
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pvstepe-')); fs.mkdirSync(path.join(stage, 'a'));
+  for (const l of ['desktop', 'mobile']) fs.writeFileSync(path.join(stage, `${l}.html`), endPage);
+  await ownCss(stage);
+  const p = await b3.newPage(); await p.goto('file://' + path.join(stage, 'desktop.html')); await p.waitForTimeout(300);
+  const look = () => p.evaluate(() => +getComputedStyle(document.querySelector('button')).opacity), seen = [await look()];
+  for (let i = 0; i < 2; i++) { await p.click('button'); await p.waitForTimeout(900); seen.push(await look()); }
+  await p.close(); assert.deepEqual(seen, off ? [1, 0.1, 0.1] : [1, 1, 0.1], `the arrow goes at the last slide${off ? ' (rule off: from the first press)' : ''}`);
+}
+delete process.env.PRESERVE_OFF; await b3.close();
 const { asStepVar } = await import('./own-css.mjs');
 assert.equal(asStepVar('translate(-33.33333333%)', [['g', '--pos', '-33.33333333333333%'], ['g', '--h', '467px']]), 'translate(var(--pos))');
 assert.equal(asStepVar('0px 467px', [['g', '--a', '467px'], ['g', '--b', '467px']]), '0px 467px', 'two variables hold it: left as it is');

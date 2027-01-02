@@ -22,9 +22,18 @@ const got = await run();
 process.env.PRESERVE_OFF = 'scrollSizeSeen';
 const off = await run();
 delete process.env.PRESERVE_OFF;
+// Panels that hold still while the next slides over them: the site stops moving a covered panel's picture, and it is
+// left wherever the way there put it (Kerimé Ataker's three photos, 2027-01-01). All are recorded.
+const stack = `<!doctype html><html><style>body{margin:0}.p{position:sticky;top:0;height:800px;overflow:hidden;background:#fff}.p img{display:block;width:100%;height:800px;background:#48c}.g{height:900px}</style>
+<div class="g"></div><div><div class="p"><img id="a"></div><div class="p"><img id="b"></div><div class="p"><img id="c"></div></div><div class="g"></div><div class="g"></div>
+<script>var P=[].slice.call(document.querySelectorAll('.p')),last=0;function f(){var y=scrollY,up=y<last;last=y;P.forEach(function(p,i){var at=900+i*800,d=(y-at)/8;if(Math.abs(d)>100)d=up?-46:(d<0?100:-100);p.firstChild.style.transform='translateY('+Math.round(-d)+'px) scale(1.2)'})}addEventListener('scroll',f);f()</script></html>`;
+process.env.PRESERVE_PLATFORM = 'any';
+const panels = async (off) => { if (off) process.env.PRESERVE_OFF = off; await page.setContent(stack); await scrollLinked(page); delete process.env.PRESERVE_OFF; return page.evaluate(() => ['a', 'b', 'c'].filter((i) => document.getElementById(i).hasAttribute('data-pv-scroll')).join('')); };
+const all = await panels(), few = await panels('scrollCovered'); delete process.env.PRESERVE_PLATFORM;
 await browser.close();
 assert.ok(got, 'the line inside a section hidden at the foot of the page is recorded');
 const pts = JSON.parse(got);
 assert.ok(pts.some((p) => p[2] < 0.05) && pts.some((p) => p[2] > 0.95), `it goes from hidden to shown (${got})`);
 assert.equal(off, null, 'switch off: passed over, as before');
+assert.equal(all, 'abc', 'all three pictures are recorded'); assert.ok(few.length < 3, 'switch off: the covered ones are not, as before: ' + few);
 console.log('scroll-linked-hidden-after: ok');

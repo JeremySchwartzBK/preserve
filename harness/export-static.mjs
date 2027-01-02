@@ -6,18 +6,18 @@
 // Usage: node export-static.mjs <siteDir> <site> <outRoot>
 import { firstScreenImages, ownSizedPictures } from './first-screen.mjs';
 import { BOX_FILM_FIT } from './box-films.mjs';
-import { sizesWithFiles, useShownPictures, srcsetParts, pageLinksIn, dropSidewaysSizes } from './shown-picture.mjs';
+import { sizesAhead, sizesWithFiles, webAddress, useShownPictures, srcsetParts, pageLinksIn, dropSidewaysSizes } from './shown-picture.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { startServer } from './server.mjs';
 import { serverVariants, HEADER_SCRIPT, IMG_MAP } from './build.mjs';
-import { intoView, PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, lateStyles, withoutAddresses, otherPlatform } from './lib.mjs';
+import { intoView, PROFILES, launch, sleep, cssUrlRefs, cssUnescape, canvasStillFill, ownerRef, swapOwnerRefs, lateStyles, withoutAddresses, otherPlatform } from './lib.mjs';
 import sharp from 'sharp';
 import { frameDoc, PAGE_SCRIPT as FRAMES_SCRIPT } from './frames.mjs';
 import { PLAYER_SCRIPT } from './player.mjs';
-import { providerStill, blankShot, playerRefuses, fillsItsBox, heldOutOfFlow, stillHtml } from './embed-still.mjs';
+import { providerStill, blankShot, playerRefuses, fillsItsBox, heldOutOfFlow, stillHtml, BOT_WORDS, frameWords, sheetsLost, otherWords, playerAddress } from './embed-still.mjs';
 import { ruleOff } from './rules.mjs';
 import { MUX_SEL, muxBase, findMuxFilms, videoUrl } from './video.mjs';
 import { animationData, playerSource } from './lottie.mjs';
@@ -160,7 +160,7 @@ async function ownerFiles(code) {
     }
     if (name) to[local] = pre + name;
   }
-  return code.replace(OWNER_REF, (m, q, local) => (to[local] ? q + to[local] + q : m));
+  return swapOwnerRefs(code, VARIANT, to);
 }
 
 // Pictures owner code names by putting a folder's address together with a file's (Strong Sites' picture sequence: the
@@ -263,6 +263,11 @@ async function embedStills(layout, pageUrl) {
     // A frame from another site: either its own address, or our capture's copy of it (/frozen-opt/x/<host>/...).
     let ext = false; try { const fu = new URL(src, pageUrl); ext = fu.origin !== base || fu.pathname.startsWith(`/${VARIANT}/x/`); } catch {}
     if (!ext) { out.push(null); continue; }
+    // A music player is photographed from its own address: in our copy of its page its script stops half way, and Little
+    // Amps' Spotify list was saved without its title, Save and play buttons (Shopify, 2026-12-30). Other platforms only,
+    // until a site check on Squarespace. PRESERVE_OFF=playerOwnAddress
+    const real = otherPlatform() && !ruleOff('playerOwnAddress') ? playerAddress(new URL(src, pageUrl).pathname + new URL(src, pageUrl).search, VARIANT) : null;
+    if (real) { await f.evaluate((el, u) => { el.src = u; }, real).catch(() => {}); await sleep(1500); }
     await intoView(f); await sleep(4000);
     // Fixed headers and badges would otherwise land in the photo.
     await page.evaluate(() => { for (const el of document.querySelectorAll('body *')) if (getComputedStyle(el).position === 'fixed') el.style.visibility = 'hidden'; });
@@ -276,7 +281,10 @@ async function embedStills(layout, pageUrl) {
       const ok = (l) => { try { return !!l.sheet && l.sheet.cssRules.length > 0; } catch { return true; } };
       return links.length > 0 && !links.some(ok) && ![...document.querySelectorAll('style')].some((st) => (st.textContent || '').length > 200);
     }).catch(() => false);
-    const blocked = unstyled || /verifying (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i.test(text.slice(0, 2000));
+    const blocked = unstyled || BOT_WORDS.test(text.slice(0, 2000));
+    // The frame as the live page showed it, photographed at capture (embed-still.mjs liveShot).
+    const kept = ruleOff('frameLiveShot') ? null : await f.getAttribute('data-pv-fshot'), keptAt = kept && path.join(siteDir, 'frame-shots', path.basename(kept));
+    const fshot = keptAt && box && fs.existsSync(keptAt) ? fs.readFileSync(keptAt) : null;
     // A sign-up form we couldn't show as it looked: what it asks for, so the copy can draw a plain stand-in in the
     // page's own font and button colours at the same size (Jeremy's call for colorizemusic, 2026-11-13).
     // A YouTube or Vimeo player that says it will not play here (its owner lets it play on the site's own address
@@ -288,9 +296,15 @@ async function embedStills(layout, pageUrl) {
     // inside it). What stands in for it lies over the box the same way; in the flow it made the box twice as tall.
     const fill = box && !ruleOff('embedFill') ? await f.evaluate(fillsItsBox).catch(() => false) : false;
     if (process.env.PV_DEBUG_EMB) console.log("emb frame", src.slice(0, 90), JSON.stringify(text.slice(0, 120)), JSON.stringify(played.slice(0, 120)), { refused, fill, blocked });
-    const form = blocked && box ? await formOutline(f, page, src, text) : null;
+    const form = blocked && box && !fshot ? await formOutline(f, page, src, text) : null;
     if (form) { out.push({ src, file: null, form, w: Math.round(box.width), h: Math.round(box.height) }); continue; }
-    const shot = !blocked && box && box.width > 2 && box.height > 2 ? await f.screenshot({ timeout: 15000 }).catch(() => null) : null;
+    let shot = !blocked && box && box.width > 2 && box.height > 2 ? await f.screenshot({ timeout: 15000 }).catch(() => null) : null;
+    if (fshot) {
+      const cf = await f.contentFrame().catch(() => null), now = await cf?.evaluate(frameWords).catch(() => '') || '', lost = await cf?.evaluate(sheetsLost).catch(() => 1) ?? 1;
+      let was = ''; try { was = JSON.parse(fs.readFileSync(keptAt + '.json', 'utf8')).words; } catch {}
+      const c0 = shot && (await sharp(shot).greyscale().stats()).channels[0];
+      if (!shot || lost || c0.max - c0.min < 12 || otherWords(now, was)) shot = fshot;
+    }
     // A widget that didn't draw (bot checks often stop it in our capture browser) keeps its space as an empty box.
     const st = shot && (await sharp(shot).greyscale().stats()).channels[0];
     // A YouTube or Vimeo block whose player didn't draw (black, empty, or stopped by a bot check): the provider's own
@@ -626,13 +640,22 @@ for (const layout of ['desktop', 'mobile']) {
   $('meta[property^="og:"], meta[name^="twitter:"], meta[itemprop]').remove();
   // A picture whose own address we have no file for is shown from the file that was on screen (shown-picture.mjs).
   const saved = async (u) => !noFile(await ref(u, pageUrl), u);
+  // Other platforms only for now. PRESERVE_OFF=sizesAhead
+  if (otherPlatform() && !ruleOff('sizesAhead')) await sizesAhead($('[srcset], [imagesrcset]').toArray().flatMap((e) => [$(e).attr('srcset'), $(e).attr('imagesrcset')].filter(Boolean)), (u) => ref(u, pageUrl));
+  // Which sizes the capture fetched itself (see sizesWithFiles). Other platforms. PRESERVE_OFF=trueSizes
+  let held = null;
+  if (otherPlatform() && !ruleOff('trueSizes')) try {
+    const m = JSON.parse(fs.readFileSync(path.join(siteDir, 'manifest.json'), 'utf8')), bare = (x) => x.replace(/^https?:/, '');
+    const got = new Set(Object.entries(m).filter(([, e]) => e && (!e.status || e.status === 200)).map(([x]) => bare(x)));
+    held = (u) => got.has(bare(webAddress(u, VARIANT, sourceOrigin)));
+  } catch {}
   await useShownPictures($, saved);
   for (const el of $('*').toArray()) {
     for (const [a, v] of Object.entries(el.attribs || {})) {
-      if (a === 'srcset' || a === 'imagesrcset') { const r = await srcset(await sizesWithFiles(v, saved), pageUrl); if (r) $(el).attr(a, r); else $(el).removeAttr(a); }
+      if (a === 'srcset' || a === 'imagesrcset') { const r = await srcset(await sizesWithFiles(v, saved, held), pageUrl); if (r) $(el).attr(a, r); else $(el).removeAttr(a); }
       else if (a === 'style' && v.includes('url(')) $(el).attr(a, await localizeCss(v, pageUrl));
       else if (a === 'src' && el.tagName === 'iframe') continue; // frames are photographed above, never saved as files
-      else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || /^data-pv-tpsrc-\d+$/.test(a) || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
+      else if (a === 'src' || a === 'poster' || a === 'data-pv-src' || /^data-pv-(tp|cc)src-\d+$/.test(a) || ((a === 'href' || a === 'xlink:href') && (el.tagName === 'link' || el.tagName === 'use' || el.tagName === 'image'))) $(el).attr(a, await ref(v, pageUrl));
       else if (a === 'data-pv-lottie') continue; // ours: the animation's file, taken up below (lottieFile)
       // Leftover pointers for Squarespace's loaders (data-src, data-image...) do nothing without its scripts.
       // (An attribute that holds settings beside an address keeps the settings. PRESERVE_OFF=dataAttrKeepRest)

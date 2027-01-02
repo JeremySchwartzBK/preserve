@@ -54,5 +54,13 @@ const s1 = await st();
 assert.equal(await c.evaluate(() => getComputedStyle(document.getElementById('own')).opacity), '0', 'a part held unseen for another stand-in to bring in is left to it');
 assert.ok(got.stuck, 'one a rule holds shown keeps its record: ' + Object.keys(got));
 assert.ok(s1.h === 1 && s1.p === 1 && s1.ring === 0, 'and plays each to its end: ' + JSON.stringify(s1));
+// Cards just below the first screen that rise as the page opens, whether or not anyone has scrolled (Burnside,
+// 2026-12-30): kept where asked for; one a full window further down is not.
+for (const below of [true, false]) {
+  const c2 = await browser.newContext({ viewport: { width: 1000, height: 700 } }); await c2.addInitScript(INTRO_INIT, { below }); const q = await c2.newPage();
+  await q.setContent('<!doctype html><title>x</title>'); await q.route('http://cards.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><style>body{margin:0}div{height:200px;animation:up 1s both}@keyframes up{from{opacity:0;transform:translateY(400px)}}</style><p style="height:760px;margin:0">Shop</p><div id="near">Cards</div><p style="height:900px">.</p><div id="far">Later</div>' }));
+  await q.goto('http://cards.test/', { waitUntil: 'load' }); await markIntros(q);
+  assert.deepEqual(await q.evaluate(() => [...document.querySelectorAll('[data-pv-reveal]')].map((e) => e.id)), below ? ['near'] : [], `below the fold: ${below}`); await c2.close();
+}
 await browser.close(); srv.close();
 console.log('intros: ok');

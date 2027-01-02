@@ -24,6 +24,11 @@ try {
   };
   assert.deepEqual(await marks(page('color(srgb 0 0 0 / 0.3)')), ['div.body-overlay', 'popup-promo'], 'a dimming backdrop in the newer colour notation, and the pop-up above it');
   assert.deepEqual(await marks(page('transparent')), ['div.body-overlay', 'popup-promo'], 'a see-through backdrop goes with its pop-up');
+  // A pop-up left out of the desktop copy, shut again on the phone before it was seen: known by its name there (Milu,
+  // 2027-01-01; capture.mjs promosBothLayouts). Not one a press opens, one showing now, or one that is part of the page.
+  const { promosOfOther } = await import('./capture.mjs');
+  const q = await b.newPage(); await q.setContent(`<style>.f{position:fixed;inset:0}.h{display:none}</style><div id="veil" class="f h"></div><div id="news" class="f" style="opacity:0"><form></form></div><div id="cart" class="f h" data-pv-at="4"></div><div id="open" class="f">x</div><div id="inpage" class="h">x</div>`);
+  assert.deepEqual([await q.evaluate(promosOfOther, ['veil', 'news', 'cart', 'open', 'inpage', 'gone']), await q.evaluate(() => [...document.querySelectorAll('[data-preserve-promo]')].map((e) => e.id))], [2, ['veil', 'news']], 'the hidden window and its veil'); await q.close();
   assert.deepEqual(await marks(page('transparent', false)), [], 'an empty see-through layer with no pop-up above it is left alone');
   // The veil of the page's own menu, open under the sheet, stays with the menu (LeTAO, 2026-12-27).
   assert.deepEqual(await marks(page('transparent').replace('<div class="body-overlay">', '<div class="body-overlay" id="NavDrawerOverlay">')), ['popup-promo'], "the menu's own veil stays");

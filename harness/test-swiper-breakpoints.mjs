@@ -33,6 +33,12 @@ try {
   assert.deepEqual(await look(), [243, '10px'], 'four across at 1000 wide, with the space the site set first');
   await page.setViewportSize({ width: 600, height: 600 }); await page.waitForTimeout(400);
   assert.deepEqual(await look(), [295, '10px'], 'two across at 600 wide');
+  // Two cards in a row for four stand at its start, not its end (Little Amps, 2026-12-30).
+  for (const off of [0, 1]) {
+    await page.setContent(`${HEAD}${off ? '<script>window.__pvNoSwFew=1</script>' : ''}<div class="swiper swiper-initialized swiper-horizontal" style="width:560px" data-pv-swiper='{"id":7,"effect":"slide","speed":0,"loop":false,"autoplay":0,"spv":4,"gap":20}'><div class="swiper-wrapper"><div class="swiper-slide" style="margin-right:20px">1</div><div class="swiper-slide" style="margin-right:20px">2</div></div></div>${SLIDER_SCRIPT}`);
+    await page.waitForTimeout(150); assert.equal(await page.evaluate(() => Math.round(document.querySelector('.swiper-slide').getBoundingClientRect().left)), off ? 290 : 0, 'a short row, rule off: ' + off);
+    if (off) await page.evaluate(() => { delete window.__pvNoSwFew; });
+  }
   console.log('swiper breakpoints: ok');
 } finally { await browser.close(); }
 process.exit(0);

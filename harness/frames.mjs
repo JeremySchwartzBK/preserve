@@ -15,6 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { intoView, sleep } from './lib.mjs';
 import { ruleOff } from './rules.mjs';
+import { liveShot } from './embed-still.mjs';
 
 // Players and maps keep their own handling (a still frame, a picture of the map).
 const SKIP = /youtube\.com|youtube-nocookie|youtu\.be|vimeo\.com|google\.[a-z.]+\/maps|maps\.google|mapbox|openstreetmap|recaptcha|hcaptcha|challenges\.cloudflare|doubleclick|googletagmanager|facebook\.com\/(?:tr|plugins\/video)|instagram\.com|tiktok\.com|spotify\.com|soundcloud\.com/i;
@@ -296,7 +297,11 @@ export async function saveFrames(page, outDir, prof, info, manifest, request) {
       await f.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
       for (let i = 0; i < 16; i++) { if (await f.evaluate(() => (document.body?.innerText || '').trim().length > 0 || document.images.length > 0).catch(() => false)) break; await sleep(500); }
       await sleep(1000);
-      if (await f.evaluate(unsavable).catch(() => true)) { why('drawn or played content'); continue; }
+      if (await f.evaluate(unsavable).catch(() => true)) {
+        why('drawn or played content');
+        if (!written && !ruleOff('frameLiveShot')) { const shot = await liveShot(page, el, path.join(outDir, 'frame-shots', `${prof}-${done.length}.png`)).catch(() => null); if (shot) { await el.evaluate((e, s) => e.setAttribute('data-pv-fshot', s), shot); done[done.length - 1].shot = shot; } }
+        continue;
+      }
       // Nothing is pressed in a frame the page wrote: its code runs in the page itself, so what a press sets off lands
       // there and not only in the frame. A shop's product, pressed to see its window, left the whole page marked as
       // under an open window ("shopify-buy-modal-is-active" on <html> and <body>), and the copy was locked to one

@@ -4,6 +4,7 @@
 import { HOVER_SCRUB_SCRIPT } from './hover-scrub.mjs';
 import { COMPARE_DRAG_SCRIPT } from './compare-drag.mjs';
 import { ROW_DOTS_SCRIPT } from './row-dots.mjs';
+import { CARD_COLOURS_SCRIPT } from './card-colours.mjs';
 import { ROW_PLACES_SCRIPT } from './row-places.mjs';
 import { POINTER_FIELD_SCRIPT } from './pointer-fields.mjs';
 import { SCROLLER_SCRIPT } from './scrollers.mjs';
@@ -19,6 +20,7 @@ import { srcsetParts } from './shown-picture.mjs';
 import { LOTTIE_SCRIPT } from './lottie.mjs';
 import { TPARTS_SCRIPT } from './timed-parts.mjs';
 import { MORE_SCRIPT } from './load-more.mjs';
+import { TAB_SLIDE_SCRIPT } from './tab-slides.mjs';
 
 export const VARIANTS = { 'frozen-opt': {} };
 
@@ -28,12 +30,67 @@ export function imageHints($) {
   const auto = new Set();
   if (!ruleOff('eagerAutoSlides')) for (const a of ['data-pv-swiper', 'data-pv-scr', 'data-pv-gal']) $(`[${a}]`).each((_, e) => { try { const c = JSON.parse($(e).attr(a) || '{}'); if (+c.autoplay > 0 || +c.auto > 0 || c.flow) auto.add(e); } catch {} });
   const slideDecode = otherPlatform() && !ruleOff('slideDecode');
+  const rowDecode = !ruleOff('rowDecode');
   const selfPlaying = (el) => { for (let a = el.parent; a; a = a.parent) if (auto.has(a)) return true; return false; };
   $('img').each((_, el) => { if ($(el).closest('[data-pv-tick]').length || (auto.size && selfPlaying(el))) $(el).removeAttr('loading'); else if (!$(el).attr('loading') && ($(el).attr('width') || $(el).attr('height'))) $(el).attr('loading', 'lazy');
     // A slide's picture is drawn together with the slide: decoded on the side, it left its place grey for a moment as
     // the slide came in, where the live row never does (Yellowbox's photo row, Shopify working set 2026-12-29).
     // Other platforms. PRESERVE_OFF=slideDecode
-    if (slideDecode && ($(el).closest('[data-pv-gal]').length || selfPlaying(el))) $(el).removeAttr('decoding'); else $(el).attr('decoding', 'async'); });
+    // So is every picture of a row a visitor moves by hand. The script below fetches those early, and a picture whose
+    // mark was changed from "async" to "sync" while it was on its way was fetched and never drawn: Little Amps' mug
+    // stayed an empty card in 6 of 9 tries, in none of 9 without the mark (2027-01-01). PRESERVE_OFF=rowDecode
+    if (slideDecode && ($(el).closest('[data-pv-gal]').length || selfPlaying(el) || (rowDecode && $(el).closest(ROWS).length))) $(el).removeAttr('decoding'); else $(el).attr('decoding', 'async'); });
+}
+// The photos of a row a visitor moves by hand, fetched once the page has loaded and the row is near the window. They came
+// only as they came into view: "previous" on a row's first slide runs past all the others to the last, and Burnside's
+// went by white where the live ones stand ready (held-back stores, 2026-12-30). The first screen waits for none of
+// them. Other platforms. PRESERVE_OFF=rowsAhead
+const ROWS = '[data-pv-scr],[data-pv-gal],[data-pv-swiper]';
+export const ROWS_AHEAD_SCRIPT = `<script>(function(){function go(){var rows=[].slice.call(document.querySelectorAll('${ROWS}'));
+function bring(r){[].slice.call(r.querySelectorAll('img[loading="lazy"]')).filter(function(i){return i.getClientRects().length}).slice(0,24).forEach(function(i){i.loading='eager'})}
+if(!window.IntersectionObserver)return;var o=new IntersectionObserver(function(l){l.forEach(function(x){if(x.isIntersecting){o.unobserve(x.target);bring(x.target)}})},{rootMargin:'400px 0px'});rows.forEach(function(r){o.observe(r)})}
+function soon(){setTimeout(go,300)}if(document.readyState==='complete')soon();else addEventListener('load',soon)})();</script>`;
+// What a film's player says about itself (playing, paused, waiting) is the film's own doing: not where the page is
+// scrolled to, nor how wide the window is, though it changed while we did both. Almada Label's film plays in the copy as on
+// the live page, but its player was put back to "paused" at every scroll, and the site's still photo stayed over it
+// (held-back stores, 2026-12-30). A film that plays by itself says so. Other platforms. PRESERVE_OFF=filmStates
+const FILM_STATE = /(^|[-_])(playing|paused|waiting|seeking|buffering|has-started|ended|user-active|user-inactive)$/;
+export function filmStates($) {
+  let n = 0;
+  $('[data-pv-spy],[data-pv-ws],[class*="-paused"]').each((_, e) => {
+    const el = $(e), film = el.find('video'); if (film.length !== 1 || /\bplyr\b/.test(el.attr('class') || '')) return;
+    const keep = (l) => l.filter((c) => !FILM_STATE.test(c)); let hit = 0;
+    try {
+      const d = JSON.parse(el.attr('data-pv-spy')), v = keep(d.v);
+      if (v.length !== d.v.length) { hit = 1; if (!v.length) el.removeAttr('data-pv-spy'); else el.attr('data-pv-spy', JSON.stringify({ ...d, v, s0: keep(d.s0), b: d.b.map((x) => [x[0], x[1], keep(x[2]), ...x.slice(3)]) })); }
+    } catch { /* no such mark */ }
+    try {
+      const d = JSON.parse(el.attr('data-pv-ws')), out = Object.keys(d).filter((k) => k[0] === '.' && FILM_STATE.test(k.slice(1)));
+      if (out.length) { hit = 1; for (const k of out) delete d[k]; if (Object.keys(d).some((k) => k !== '~')) el.attr('data-pv-ws', JSON.stringify(d)); else el.removeAttr('data-pv-ws'); }
+    } catch { /* no such mark */ }
+    const p = (el.attr('class') || '').split(/\s+/).find((c) => /[a-z]-paused$/.test(c));
+    if (p && film.is('[autoplay]')) { hit = 1; el.removeClass(p).addClass(p.replace(/paused$/, 'playing')); }
+    n += hit;
+  });
+  return n;
+}
+// A slideshow of one slide: its library writes the slide's width and the row's height in pixels and keeps them up as the
+// window changes; our player has nothing to play there and left the recorded ones. Almada Label's big photo ended short of
+// a wider window's edge, and the one for narrow windows, recorded out of sight, had no height at all (held-back stores,
+// 2026-12-30). One slide to a row at every width is as wide as the row, and a row as tall as its slide needs no
+// number. Other platforms. PRESERVE_OFF=swiperOneSlide
+export function loneSlides($) {
+  let n = 0;
+  $('[data-pv-swiper]').each((_, e) => {
+    let c; try { c = JSON.parse($(e).attr('data-pv-swiper')); } catch { return; }
+    if (c.vert || (c.effect && c.effect !== 'slide') || ![c.spv, ...(c.bp ? [c.bp.base?.[0], ...(c.bp.at || []).map((x) => x[1])] : [])].every((x) => x === 1)) return;
+    const wr = $(e).find('.swiper-wrapper').first(), sl = wr.children().not('style,script,template'); if (sl.length !== 1 || !sl.is('.swiper-slide')) return;
+    const put = (x, f) => { const was = x.attr('style') || '', now = was.split(';').map((d) => d.trim()).filter(Boolean).map(f).filter(Boolean).join('; '); if (now !== was) x.attr('style', now); };
+    put(sl, (d) => (/^width\s*:\s*[\d.]+px$/i.test(d) ? 'width: 100%' : d));
+    if (c.autoHeight) put(wr, (d) => (/^height\s*:\s*[\d.]+px$/i.test(d) ? '' : d));
+    n++;
+  });
+  return n;
 }
 // Gallery arrows as they looked when the page opened (capture.mjs recordGalleriesInPage notes it in data-pv-arrow0
 // when our presses left them switched off). Classes our pipeline added are kept. PRESERVE_OFF=arrowsRestLook
@@ -534,7 +591,14 @@ function gone(){if(!sw.swiper)return false;if(!left){left=true;clearInterval(tim
 if(window.__pvStill&&!window.__pvNoOwnHold){var hn=0,hk=0,hv=setInterval(function(){if(++hn>48||hk>2)clearInterval(hv);var s=sw.swiper;if(!s)return;hk++;try{if(s.autoplay&&s.autoplay.stop)s.autoplay.stop();if(s.slideToLoop)s.slideToLoop(0,0,false);else if(s.slideTo)s.slideTo(0,0,false)}catch(x){}},250)}
 function capA(){var l=sl[n-1];return Math.max(0,l.offsetLeft+l.offsetWidth-sl[0].offsetLeft-cw())}
 function lastA(){var c=capA();for(var i=0;i<n;i++)if(sl[i].offsetLeft-sl[0].offsetLeft>=c-0.5)return i;return n-1}
-function off(sw1){return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,n-spv)*(sw1+gap)}
+// A row whose card on show stands in the middle of its box (Swiper's centeredSlides, cfg.cen), and which goes on until
+// the last card stands there: drawn from the box's left edge, Rosie Ray's four cards sat 48 px to the left on a phone
+// (Shopify held-back stores, 2026-12-30). window.__pvNoSwCen: from the left edge, as before.
+var cen=!!cfg.cen&&!still&&!V&&!window.__pvNoSwCen;
+function lastI(){return cen?n-1:auto?lastA():Math.max(0,n-spv)}
+// (A row with fewer cards than fit stays at its start: Little Amps' two products, in a row for four, stood against its
+// right end; Shopify held-back stores, 2026-12-30. window.__pvNoSwFew: as before.)
+function off(sw1){if(cen){var c0=sl[Math.max(0,Math.min(Math.round(cur),n-1))];return auto?c0.offsetLeft-sl[0].offsetLeft-(cw()-c0.offsetWidth)/2:Math.min(cur,n-1)*(sw1+gap)-(cw()-sw1)/2}return auto?Math.min(sl[Math.max(0,Math.min(cur,n-1))].offsetLeft-sl[0].offsetLeft,capA()):Math.min(cur,window.__pvNoSwFew?n-spv:Math.max(0,n-spv))*(sw1+gap)}
 function bpNow(){var b=cfg.bp;if(!b||still)return;var w=b.box?sw.clientWidth:window.innerWidth,v=b.base[0],g=b.base[1];
 var gr=b.base[2];b.at.forEach(function(x){if(w>=x[0]){if(x[1]!=='-')v=x[1];if(x[2]!=='-')g=x[2];if(x[3]!=null&&x[3]!=='-')gr=x[3]}});if(gr!=null&&!window.__pvNoSwGroup)spg=Math.max(1,+gr||1);
 if(typeof v==='number'){spv=v;auto=false}else auto=true;
@@ -546,12 +610,19 @@ function fitH(){if(!autoH||gone())return;var h=0,k=fade||stack||V?1:Math.max(1,M
 for(var i=0;i<k;i++){var c0=Math.floor(cur),e=sl[loop?(c0+i)%n:c0+i];if(!e)break;if(!V)e.style.height='';h=Math.max(h,e.offsetHeight)}
 if(h&&wr.style.height!==h+'px')wr.style.height=h+'px'}
 if(autoH){sw.addEventListener('load',function(){fitH()},true);if(window.ResizeObserver){var hro=new ResizeObserver(function(){fitH()});sl.forEach(function(e){hro.observe(e)})}}
+// What stands inside a slide and comes in as the slide comes up (capture.mjs, data-pv-swin): held out while another slide
+// is up, let in at the turn in the site's own time. A slide and its doubles go together. window.__pvNoSwIn: as saved.
+var IN=[];if(!window.__pvNoSwIn)sl.forEach(function(x,i){[].forEach.call(x.querySelectorAll('[data-pv-swin]'),function(e){if(e.closest('[data-pv-swiper]')!==sw)return;try{var c=JSON.parse(e.getAttribute('data-pv-swin'));IN.push({e:e,i:i,c:c,on:null,t:0})}catch(x){}})});
+function insides(ac,anim){var up=ri(ac),mv=anim&&!reduce&&!window.__pvStill;IN.forEach(function(p){var on=ri(p.i)===up,s=p.e.style,c=p.c;if(on===p.on)return;var first=p.on===null;p.on=on;clearTimeout(p.t);
+var put=function(v){s.opacity=v[0];s.transform=v[1]};if(!on){if(!mv||first){s.transition='none';put(c[3])}else p.t=setTimeout(function(){s.transition='none';put(c[3])},speed);return}
+if(!mv||first){s.transition='none';put(c[4]);return}
+s.transition='none';put(c[3]);p.e.getBoundingClientRect();var T=' '+c[1]+'ms '+c[2]+' '+c[0]+'ms';s.transition='opacity'+T+',transform'+T;put([c[4][0]===''?'1':c[4][0],c[4][1]||'none'])})}
 function draw(anim){if(gone())return;bpNow();var ac=Math.min(n-1,Math.ceil(cur-1e-6));var W=V?sw.clientHeight:cw();if(auto){var w1=sl[0].getBoundingClientRect().width;if(w1)spv=Math.max(1,Math.min(n,Math.round((W+gap)/(w1+gap))))}
 var sw1=(W-gap*(spv-1))/spv,d=anim&&!reduce?speed:0;
 sl.forEach(function(e,i){if(!auto&&!fan)e.style[V?'height':'width']=sw1+'px';e.classList.remove('swiper-slide-next','swiper-slide-prev');
 if(fade){e.style.transform='translate3d('+(-i*sw1)+'px,0px,0px)';e.style.opacity=i===cur?'1':'0';e.style.transitionDuration=d+'ms';e.style.pointerEvents=i===cur?'auto':'none'}
 if(stack){var L=look(i-cur),sh=e.querySelector('.swiper-slide-shadow');e.style.transitionDuration=d+'ms';e.style.transform='translate3d(calc('+L.p+'% + '+(fan?sl[0].offsetLeft-e.offsetLeft:-i*sw1)+'px)'+L.t;if(fan)e.style.setProperty('z-index',L.z,'important');else e.style.zIndex=L.z;if(seen&&fan)e.classList.toggle('swiper-slide-visible',Math.abs(i-cur)<=1);if(sh){sh.style.transitionDuration=d+'ms';sh.style.opacity=L.s}}
-setOn(e,i===ac,tS,'swiper-slide-active')});
+setOn(e,i===ac,tS,'swiper-slide-active')});if(IN.length)insides(ac,anim);
 var nx=sl[(ac+1)%n],pv=sl[(ac+n-1)%n];if(nx)nx.classList.add('swiper-slide-next');if(pv)pv.classList.add('swiper-slide-prev');
 if(!still){wr.style.transitionDuration=d+'ms';wr.style.transform=V?'translate3d(0px,'+(-off(sw1))+'px,0px)':'translate3d('+(-off(sw1))+'px,0px,0px)'}
 else if(!fan){wr.style.transform='translate3d(0px,0px,0px)'}
@@ -572,15 +643,24 @@ FA.push(wr.animate([{transform:'translate3d(0px,0px,0px)'},{transform:'translate
 sl.forEach(function(e){var f=(e.offsetLeft+e.offsetWidth-x0)/P;if(f>=1)return;var to='translate3d('+P+'px,0px,0px)';
 FA.push(e.animate([{transform:'translate3d(0px,0px,0px)',easing:'step-end',offset:0},{transform:to,offset:f},{transform:to,offset:1}],T))});
 FA.forEach(function(a){a.currentTime=k*T.duration})}
-var snap=0;function go(i){if(gone())return;var last=auto?lastA():Math.max(0,n-spv);cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);ends();
+// Slideshows the site tied together (capture.mjs, cfg.ctl) go along with this one, at its pace: at a press, a drag, its
+// timer, and as a drag goes on. window.__pvNoSwPairs leaves them be.
+var PR=window.__pvSwPr||(window.__pvSwPr={});
+function pairs(how,at){if(!cfg.ctl||window.__pvNoSwPairs)return;var l=lastI(),f=l?(at==null?cur:at)/l:0;f=Math.max(0,Math.min(1,cfg.inv?1-f:f));cfg.ctl.forEach(function(id){if(PR[id])PR[id](f,how,speed)})}
+if(cfg.id!=null)PR[cfg.id]=function(f,how,ms){if(gone())return;var c=f*lastI();if(how==='drag'){if(still||V||auto)return;var k=cur,W=cw();cur=c;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off((W-gap*(spv-1))/spv))+'px,0px,0px)';cur=k;return}
+var s=speed;speed=ms;cur=Math.round(c);draw(how==='go');speed=s;ends();if(how==='go')restart()};
+var snap=0;function go(i){if(gone())return;var last=lastI();cur=loop||cfg.autoplay?((i%(last+1))+(last+1))%(last+1):Math.max(0,Math.min(last,i));draw(true);pairs('go');ends();
 if(lines.length||od){clearTimeout(lt);lt=setTimeout(fill,reduce?0:speed)}
-clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));quiet();draw(false)},(reduce?0:speed)+30)}
+clearTimeout(snap);if(dup(cur))snap=setTimeout(function(){cur=home(ri(cur));quiet();draw(false);pairs('snap')},(reduce?0:speed)+30)}
 function find(sel){var e=sw.querySelector(sel);if(e)return e;return root.querySelector(sel)}
 function mine(a){return cfg.id!=null?document.querySelector('['+a+'="'+cfg.id+'"]'):null}
 function mineToo(e){var c=e.getAttribute('aria-controls'),t=c&&document.getElementById(c);if(t&&!t.contains(sw)&&!sw.contains(t))return false;var r=e.getBoundingClientRect(),s=sw.getBoundingClientRect();if(!(r.width*r.height)||!(s.width*s.height))return true;return Math.max(0,r.top-s.bottom,s.top-r.bottom)<=Math.max(300,s.height)}
 function near(sel){for(var a=sw.parentElement,k=0;a&&k<4&&a!==document.body;a=a.parentElement,k++){if(a.querySelectorAll('.swiper-initialized,.swiper-container-initialized').length>1)return null;var e=[].filter.call(a.querySelectorAll(sel),mineToo)[0];if(e)return e}return null}
 var nb=mine('data-pv-swiper-next')||find('.swiper-button-next')||near('[role="button"][aria-label*="next" i],button[aria-label*="next" i]'),pb=mine('data-pv-swiper-prev')||find('.swiper-button-prev')||near('[role="button"][aria-label*="prev" i],button[aria-label*="prev" i]');
-function ends(){if(loop||cfg.autoplay)return;[[pb,cur<=0],[nb,cur>=(auto?lastA():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
+// (A row that plays by itself and stops at its ends greys its arrows there as well: known by an arrow saved greyed.
+// Robags' hero kept a dead, faint "back" arrow on every slide; held-back stores, 2026-12-30.)
+var endsToo=!!cfg.off||[pb,nb].some(function(b){return b&&b.classList.contains('swiper-button-disabled')});
+function ends(){if(loop||(cfg.autoplay&&!endsToo))return;[[pb,cur<=0],[nb,cur>=(cen||auto?lastI():n-spv)]].forEach(function(x){var b=x[0];if(!b)return;b.classList.toggle('swiper-button-disabled',x[1]);if(b.tagName==='BUTTON')b.disabled=x[1];if(b.hasAttribute('aria-disabled'))b.setAttribute('aria-disabled',String(x[1]));if(cfg.off)for(var k in cfg.off)b.style.setProperty(k,cfg.off[k][x[1]?0:1])})}
 // Every arrow the site handed this row moves it, and an arrow shared with another row (data-pv-swiper-next-too, see
 // capture.mjs snapshotDom) moves each of them: such an arrow's press goes on to whatever else listens on it. (It was
 // kept from the page beyond the arrow at first, and with it from the site's own Swiper where the copy keeps the
@@ -596,12 +676,17 @@ bind('data-pv-swiper-next',nb,1);bind('data-pv-swiper-prev',pb,-1);
 dots.forEach(function(b,i){b.addEventListener('click',function(e){if(gone())return;e.preventDefault();e.stopImmediatePropagation();go(home(i));restart()},true)});
 // A row whose slides all fit its box, on a site that has Swiper hold such a row still (watchOverflow, cfg.wo), takes no
 // drag at this width: LeTAO's row of two followed the mouse and sprang back (Shopify working set, 2026-12-28).
-function fits(){return !!cfg.wo&&!loop&&!window.__pvNoSwFits&&(auto?capA()<=1:n<=spv)}
+function fits(){return !!cfg.wo&&!loop&&!cen&&!window.__pvNoSwFits&&(auto?capA()<=1:n<=spv)}
 var dn=null,moved=false;if(!cfg.noTouch&&!V)sw.style.touchAction='pan-y';
-sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||fits()||e.button!==0||e.target.closest('button,.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId};moved=false},true);
+sw.addEventListener('pointerdown',function(e){if(cfg.noTouch||V||gone()||fits()||e.button!==0||e.target.closest('.swiper-pagination,.swiper-button-next,.swiper-button-prev'))return;var bt=e.target.closest('button');if(bt&&(window.__pvNoButtonDrag||bt===wr||!wr.contains(bt)||bt.closest('[data-pv-swiper-next],[data-pv-swiper-prev]')))return;dn={x:e.clientX,y:e.clientY,id:e.pointerId,t:Date.now()};moved=false},true);
 addEventListener('pointermove',function(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;if(!moved&&Math.abs(dx)<6)return;if(!moved&&Math.abs(e.clientY-dn.y)>Math.abs(dx)){dn=null;return}moved=true;e.preventDefault();
-if(!still){var W=cw(),sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)'}},{passive:false});
-function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?spg:-spg));restart()}else draw(true)}
+if(!still){var W=cw(),sw1=(W-gap*(spv-1))/spv;wr.style.transitionDuration='0ms';wr.style.transform='translate3d('+(-off(sw1)+dx)+'px,0px,0px)';pairs('drag',cur-dx/(sw1+gap))}},{passive:false});
+// A drag may begin on a button inside a slide (Koiyu's "Add to cart": live the row goes along from there too), and one
+// longer than a slide passes as many as it was long, as Swiper counts them: past the middle of a slide it goes on to the
+// next, and a flick of under 300 ms always does. Rows of several slides stopped one along (Koiyu, Shopify held-back
+// stores, 2026-12-30). window.__pvNoButtonDrag and window.__pvNoFarDrag switch them off.
+function far(d,ms,neg){if(window.__pvNoFarDrag||auto||!(spv>1))return 1;var st=(cw()-gap*(spv-1))/spv+gap;if(!(st>0))return 1;d/=st*spg;var k=Math.floor(d);k=Math.max(1,k+(ms<300||d-k>=0.5?1:0));return loop?k:Math.max(1,Math.min(k,Math.ceil((neg?cur:(cen?n-1:n-spv)-cur)/spg)))}
+function up(e){if(!dn||e.pointerId!==dn.id)return;var dx=e.clientX-dn.x,dn0=dn.t;dn=null;if(!moved)return;setTimeout(function(){moved=false},80);if(Math.abs(dx)>40){go(cur+(dx<0?1:-1)*spg*far(Math.abs(dx),Date.now()-dn0,dx>0));restart()}else{draw(true);pairs('go')}}
 addEventListener('pointerup',up);addEventListener('pointercancel',up);
 sw.addEventListener('click',function(e){if(moved&&!e.target.closest('.swiper-button-next,.swiper-button-prev,.swiper-pagination,[data-pv-swiper-next],[data-pv-swiper-prev]')){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
 sw.addEventListener('dragstart',function(e){e.preventDefault()});
@@ -936,7 +1021,7 @@ timer=setTimeout(function tick(){if(!document.hidden&&!window.__pvGalHeld)go(cur
 // twice per slide on Maiden Home) are one slide: an arrow or a swipe goes on to the next one that differs, and going
 // back lands on that slide's first step.
 var kin=steps.map(function(st){return JSON.stringify(st).replace(/--[\\w-]+:[^;"]*;?/g,'')});
-function slide(d){clearTimeout(sub);var i=cur;if(cfg.fin&&(d>0?cur>=n-1:cur<=0))return;if(d>0){do{i=(i+1)%n}while(!major(i)&&i!==cur)}else{while(!major(i)&&i)i--;do{i=(i-1+n)%n}while(!major(i)&&i!==cur)}
+function slide(d){if(fe)fe();clearTimeout(sub);var i=cur;if(cfg.fin&&(d>0?cur>=n-1:cur<=0))return;if(d>0){do{i=(i+1)%n}while(!major(i)&&i!==cur)}else{while(!major(i)&&i)i--;do{i=(i-1+n)%n}while(!major(i)&&i!==cur)}
 if(kin[i]===kin[cur]&&i!==cur){var k=0;while(kin[i]===kin[cur]&&k++<n)i=(i+(d>0?1:n-1))%n;if(kin[i]===kin[cur])i=(cur+(d>0?1:n-1))%n}
 if(d<0){var k2=0;while(kin[(i-1+n)%n]===kin[i]&&(i-1+n)%n!==cur&&k2++<n)i=(i-1+n)%n}
 go(i,d);(function more(){var j=(cur+1)%n;if(!major(j)&&j){sub=setTimeout(function(){go(j,d);more()},Math.min(wait(j),900))}})()}
@@ -955,15 +1040,46 @@ pe.forEach(function(e,k){if(e&&P[k]>=0)e.addEventListener('click',function(ev){i
 // sideways drag of more than 40 pixels plays one step, like the arrow on that side. A drag doesn't count as a click.
 // Not where the capture swiped the live one and nothing changed (cfg.swipe 0: colorize's summary carousel).
 var sx=null,sy=0,moved=false;
-g.addEventListener('pointerdown',function(e){if(e.button)return;sx=e.clientX;sy=e.clientY;moved=false},true);
-g.addEventListener('pointermove',function(e){if(sx!==null&&Math.abs(e.clientX-sx)>8)moved=true},true);
+// Where the live row went along with the pointer (cfg.fol, capture.mjs rowFollows: which part carries the slides, and how
+// far it came to rest after a drag of so many pixels), the copy's does too, and glides on to a slide once let go. Rows
+// whose every slide is placed by hand inside one moving part (Flickity, Slick) only jumped when let go (Dos Foxes'
+// coffees; Shopify held-back stores, 2026-12-30). Where the row goes round, a slide that has left on one side comes in
+// on the other: the round's length is read from the steps themselves. window.__pvNoRowFollow switches it off.
+var fw=!J&&cfg.fol&&!window.__pvNoRowFollow?els[cfg.fol.e]:null,fm=null,fr=0,fe=null,fx=0;
+function fmap(){var pr=fw.parentElement.getBoundingClientRect(),W=pr.width;if(fm&&fm.W===W&&fm.at===cur)return fm.st>1;
+var ks=[].filter.call(fw.children,function(c){return !c.hasAttribute('data-pv-ghost')&&c.offsetWidth>0}),was=cur,X=[],i;
+function look(){void fw.offsetWidth;(fw.getAnimations?fw.getAnimations({subtree:true}):[]).forEach(function(q){if(q.transitionProperty)try{q.finish()}catch(x){}});var o=fw.parentElement.getBoundingClientRect().left;return ks.map(function(c){return c.getBoundingClientRect().left-o})}
+for(i=0;i<n;i++){put(i);X.push(look())}put(was);var now=look(),C=0,go1=[],md;
+for(i=0;i<n;i++){var hi=-1e9,lo=1e9;X[i].forEach(function(x,j){var d=X[(i+1)%n][j]-x;if(d>hi)hi=d;if(d<lo)lo=d});if(hi-lo>50)C=Math.max(C,hi-lo)}
+for(i=0;i<n;i++){var d=X[i][0]-X[(i+1)%n][0];go1.push(C?((d%C)+C)%C:d);if(C&&C-go1[i]<2)go1[i]=0}
+md=go1.slice(0,cfg.fin||!C?n-1:n).filter(function(x){return x>1}).sort(function(x,y){return x-y});md=md.length?md[md.length>>1]:0;if(!C&&n>1)go1[n-1]=md;
+fm={W:W,at:was,ks:ks,X:now,w:ks.map(function(c){return c.offsetWidth}),C:C,go:go1,st:md};return md>1}
+function fput(dx){fx=dx;fw.style.transition='none';fw.style.translate=dx+'px 0';if(fm.C)fm.ks.forEach(function(c,j){var x=fm.X[j]+dx+fm.w[j],k=x<=0.5?Math.ceil((0.5-x)/fm.C):x>fm.C+0.5?-Math.ceil((x-fm.C-0.5)/fm.C):0,v=k?k*fm.C+'px 0':'';if(c.style.translate!==v){c.style.transition='none';c.style.translate=v}})}
+// (A row that can go several cards at once is also carried on by the speed it is let go at, as such rows are: a quick
+// drag over one card and a bit went two cards on Dos Foxes' live page and one in the copy; 2026-12-30. fv: px a millisecond.)
+function fgo(dx){var D=dx<0?1:-1,far=Math.abs(dx),t=0,b=cur,many=cfg.fol.land*fm.W/(cfg.fol.w||fm.W)>1.5*fm.st,k=0;
+if(many&&fv*dx>0&&far>40&&!window.__pvNoFling)far+=Math.min(0.45*fm.st,60*Math.abs(fv));
+if(far>40)while(k<n-1&&!(cfg.fin&&(D>0?b>=n-1:b<=0))){var q=fm.go[D>0?b:(b-1+n)%n];if(q>1&&t>0&&!(many&&far-t>q/2))break;if(!(q>=0)||q>fm.W*3)q=fm.st;t+=q;b=(b+D+n)%n;k++}
+var from=dx,to=-D*t,t0=0;fe=function(){cancelAnimationFrame(fr);fe=null;fw.style.translate='';fm.ks.forEach(function(c){c.style.translate=''});cur=b;draw(cur,false);pk(cur)};if(b!==cur)pk(b);if(reduce){fe();return}
+fr=requestAnimationFrame(function tick(z){t0=t0||z;var p=Math.min(1,(z-t0)/450),v=1-Math.pow(1-p,3);fput(from+(to-from)*v);if(p<1)fr=requestAnimationFrame(tick);else fe()})}
+var fon=false,fv=0,ft=[];
+g.addEventListener('pointerdown',function(e){if(e.button)return;if(fe)fe();fon=false;sx=e.clientX;sy=e.clientY;moved=false;ft=[];fv=0},true);
+g.addEventListener('pointermove',function(e){if(sx===null)return;var dx=e.clientX-sx;if(Math.abs(dx)>8)moved=true;if(!fw)return;
+if(!fon){if(Math.abs(dx)<=8||Math.abs(dx)<Math.abs(e.clientY-sy))return;if(!fmap()){fw=null;return}fon=true;try{g.setPointerCapture(e.pointerId)}catch(x){}}
+if(cfg.fin&&(dx<0?cur>=n-1:cur<=0))dx/=3;ft.push([e.timeStamp,e.clientX]);if(ft.length>5)ft.shift();fput(dx)},true);
 // The click a drag ends with is swallowed (above), but a drag that ends over another element than it began on
 // brings no click at all, and the next real one was swallowed in its place: the first press of an arrow after a
 // drag did nothing (Lachenaie's reviews carousel, "next does nothing" in the check; Shopify round 3).
 g.addEventListener('pointerup',function(e){if(sx===null)return;var dx=e.clientX-sx,dy=e.clientY-sy;sx=null;setTimeout(function(){moved=false},30);
+if(fon){fon=false;var a=ft[0],z=ft[ft.length-1];fv=a&&z[0]>a[0]&&e.timeStamp-z[0]<60?(z[1]-a[1])/(z[0]-a[0]):0;ft=[];fgo(fx);restart();return}
 if(cfg.swipe!==0&&Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy)){slide(dx<0?1:-1);restart()}},true);
-g.addEventListener('pointercancel',function(){sx=null},true);
-g.addEventListener('click',function(e){if(moved){e.preventDefault();e.stopImmediatePropagation();moved=false}},true);
+g.addEventListener('pointercancel',function(){sx=null;if(fon){fon=false;fgo(0)}},true);
+// (A press on the picture itself turns one that does so live: cfg.press, capture.mjs pressTests. The click a mouse drag ends
+// with counts too where the live one knows no drag of its own. window.__pvNoGalPress switches it off.)
+var PR=window.__pvNoGalPress?0:cfg.press;
+g.addEventListener('click',function(e){if(moved&&!(PR&&cfg.swipe===0)){e.preventDefault();e.stopImmediatePropagation();moved=false;return}moved=false;
+if(!PR||away())return;var q=e.target.closest('a[href],button,[role="button"],input,select,textarea,label,summary,video,audio,iframe,[data-pv-gal-next],[data-pv-gal-prev],[data-pv-gal-pick]');if(q&&g.contains(q))return;
+var r=g.getBoundingClientRect();slide(PR===2&&e.clientX<r.left+r.width/2?-1:1);restart()},true);
 g.addEventListener('dragstart',function(e){e.preventDefault()},true);
 if(!g.style.touchAction)g.style.touchAction='pan-y';
 var rt;addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(function(){if(cur||trk)draw(cur,false)},60)});
@@ -1045,6 +1161,9 @@ show(-1)});
 // gradient over the still the first time the pointer moves in the section, drawn to match it (the same colours, a
 // radius of the setting's percent of the section's shorter side, a smooth fall-off, the position measured from the
 // bottom left as Squarespace does), then eases the glow to the pointer. Until then the still shows, as it looked.
+// It goes as the template's own does: 1.6% of the way left each frame at full speed (ours went 20%, twelve times as
+// fast), on mouse moves only (a swipe on a phone moved it in the copy alone), and back to where it rests two seconds
+// after the pointer leaves the section, which ours never did (2027-01-01). PRESERVE_OFF=glowPace
 const FOLLOW_SCRIPT = `<script id="preserve-follow">(function(){
 var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 document.querySelectorAll('img[data-pv-follow]').forEach(function(im){
@@ -1055,13 +1174,14 @@ function mix(t){t=t*t*(3-2*t);return'rgba('+[0,1,2].map(function(k){return Math.
 var stops=[];for(var i=0;i<=8;i++)stops.push(mix(i/8)+' '+(i*12.5)+'%');stops=stops.join(',');
 var d=document.createElement('div');if(im.className)d.className=im.className;d.setAttribute('style',im.getAttribute('style')||'');d.setAttribute('aria-hidden','true');
 d.style.opacity='0';d.style.pointerEvents='none';im.parentNode.insertBefore(d,im.nextSibling);
-var host=im.closest('section')||im.parentNode,px=(c.x||0)/100,py=1-(c.y||0)/100,tx=px,ty=py,on=false,raf=0,k=reduce?1:Math.min(1,0.04+0.16*(c.s==null?100:c.s)/100);
+var host=im.closest('section')||im.parentNode,px=(c.x||0)/100,py=1-(c.y||0)/100,tx=px,ty=py,on=false,raf=0,at=0,bye=0,old=window.__pvGlowOld,k=reduce?1:old?Math.min(1,0.04+0.16*(c.s==null?100:c.s)/100):0.016*(c.s==null?100:c.s)/100;
 function paint(){var r=d.getBoundingClientRect(),R=Math.max(1,Math.min(r.width,r.height)*(c.r||30)/100);
 d.style.background='radial-gradient(circle '+R.toFixed(1)+'px at '+(px*r.width).toFixed(1)+'px '+(py*r.height).toFixed(1)+'px,'+stops+')'}
-function step(){raf=0;px+=(tx-px)*k;py+=(ty-py)*k;if(Math.abs(tx-px)<0.0005&&Math.abs(ty-py)<0.0005){px=tx;py=ty}paint();if(px!==tx||py!==ty)raf=requestAnimationFrame(step)}
-host.addEventListener('pointermove',function(e){var r=d.getBoundingClientRect();if(!r.width||!r.height)return;
+function step(t){raf=0;var q=old||reduce?k:1-Math.pow(1-k,Math.min(60,at?t-at:16)/16.667);at=t;px+=(tx-px)*q;py+=(ty-py)*q;if(Math.abs(tx-px)<0.0005&&Math.abs(ty-py)<0.0005){px=tx;py=ty}paint();if(px!==tx||py!==ty)raf=requestAnimationFrame(step);else at=0}
+host.addEventListener(old?'pointermove':'mousemove',function(e){clearTimeout(bye);var r=d.getBoundingClientRect();if(!r.width||!r.height)return;
 tx=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));ty=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
 if(!on){on=true;paint();d.style.opacity='1';im.style.visibility='hidden'}if(!raf)raf=requestAnimationFrame(step)});
+if(!old)host.addEventListener('mouseleave',function(){clearTimeout(bye);if(on)bye=setTimeout(function(){tx=(c.x||0)/100;ty=1-(c.y||0)/100;if(!raf)raf=requestAnimationFrame(step)},2000)});
 addEventListener('resize',function(){if(on)paint()})});
 })();</script>`;
 
@@ -1683,6 +1803,40 @@ it.e.style.setProperty('transform','translateX('+x.toFixed(1)+'px)','important')
 var raf=0;addEventListener('scroll',function(){if(!raf)raf=requestAnimationFrame(paint)},{passive:true});addEventListener('resize',size);addEventListener('load',size);size();
 })();</script>`;
 
+// A full-screen photo pinned behind its section (an older site-builder template's stacked index photos): while the
+// section is off the screen the site parks the photo a screen above, and where the section comes in it jumps under it
+// and goes with the page. Recorded every 211 px, the jump lay somewhere between two places, and the player slid the
+// photo across the whole screen from one to the other: for that stretch a photo of another section lay over the one in
+// view (a winery's home page on a phone, 2027-01-01). On a part the window holds, such a jump is now made at the far
+// end: the run that goes with the page is carried on through the gap, where it is off the screen as well. What lies
+// inside it jumps at the same place. And a part parked exactly one screen up is parked by its own height, so none of it
+// shows at the top of a taller phone. PRESERVE_OFF=pinnedJumps. -> places set.
+export function pinnedJumps($, vh) {
+  let n = 0;
+  const y = (p) => { const m = /^matrix\(1, 0, 0, 1, (-?[\d.]+), (-?[\d.]+)\)$/.exec(p[1]); return m ? [+m[1], +m[2]] : null; };
+  const read = (el) => { try { const P = JSON.parse($(el).attr('data-pv-scroll')); return Array.isArray(P) && P.length > 3 && P.every(y) ? P : null; } catch { return null; } };
+  const slope = (P, i) => (P[i] && P[i + 1] ? (y(P[i + 1])[1] - y(P[i])[1]) / ((P[i + 1][0] - P[i][0]) || 1) : null);
+  const same = (a, b) => a != null && b != null && Math.abs(a - b) < 0.03;
+  const settle = (P) => {
+    const out = [P[0]];
+    for (let i = 0; i < P.length - 1; i++) {
+      const k = slope(P, i), after = slope(P, i + 1), before = slope(P, i - 1), A = P[i], B = P[i + 1], at = (q, to, sl) => [+(to).toFixed(2), `matrix(1, 0, 0, 1, ${y(q)[0]}, ${+(y(q)[1] + sl * (to - q[0])).toFixed(2)})`, ...q.slice(2)];
+      const steep = (sl) => Math.abs(sl) > 0.05 && Math.abs(k) > 3 * Math.abs(sl) && Math.abs(y(B)[1] - y(A)[1]) > 300;
+      if (after != null && same(after, slope(P, i + 2)) && steep(after)) { out.push(at(B, A[0] + 0.01, after)); n++; }
+      else if (before != null && same(before, slope(P, i - 2)) && steep(before)) { out.push(at(A, B[0] - 0.01, before)); n++; }
+      out.push(B);
+    }
+    return out;
+  };
+  $('[data-pv-fixed][data-pv-scroll]').each((_, el) => {
+    const P = read(el); if (!P || !P.some((_, i) => Math.abs((slope(P, i) ?? 0) + 1) < 0.02 && Math.abs((slope(P, i + 1) ?? 0) + 1) < 0.02)) return;
+    const Q = settle(P); if (Q.length === P.length) return;
+    $(el).attr('data-pv-scroll', JSON.stringify(Q.map((p, i) => { const v = y(p); return v && v[0] === 0 && Math.abs(v[1] + vh) < 1 && ((Q[i + 1] && y(Q[i + 1])[1] === v[1]) || (Q[i - 1] && y(Q[i - 1])[1] === v[1])) ? [p[0], 'translate(0px, -100%)', ...p.slice(2)] : p; })));
+    $(el).find('[data-pv-scroll]').each((_, c) => { const C = read(c); if (C) $(c).attr('data-pv-scroll', JSON.stringify(settle(C))); });
+  });
+  return n;
+}
+
 // Effects tied to the scroll position (capture.mjs scrollLinked, data-pv-scroll: the element's transform, opacity and, where it has one, blur at
 // scroll positions measured from the top of its box, or of the box around a section that sticks). Ours sets the in-between look as the page scrolls: a 2D transform
 // is taken apart into move, turn, slant and size so a half turn passes through the angles between, as live, rather than
@@ -2259,7 +2413,9 @@ if(c[0].some(function(x){return !e.classList.contains(x)})||c[1].some(function(x
 // it answers only while that one is open, and goes with it, the deepest first.
 function under(i){var d=D[i];if(d.id)D.forEach(function(o,j){if(on[j]&&o.k==='n'&&o['in']===d.id)set(j,0)})}
 function upOf(d){for(var j=0;j<D.length;j++)if(D[j].id===d['in'])return j;return -1}
-function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;if(!v)under(i);on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)});ours()}
+// Levels that take each other's place (u.x): the one that stands open goes as the next one comes. window.__pvNoLvTurn: both stay.
+function turn(i){var d=D[i];if(d.k==='n'&&d.u&&d.u.x&&!window.__pvNoLvTurn)D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='n'&&o['in']===d['in']&&o.u&&o.u.x)set(j,0)})}
+function set(i,v,fade){var d=D[i];if(!d||!!on[i]===!!v)return;if(v)turn(i);if(!v)under(i);on[i]=!!v;put(i,v,fade,1);if(!v)D.forEach(function(o,j){if(on[j])put(j,1)});ours()}
 // A dialog the live page opens as a modal is lifted over the page by the browser; opened by its attribute alone it stays
 // where it stands in the page, out of sight (interact.mjs modalDialogs). Its dimmer is put back with it, and Escape or a
 // press beside it, which the browser and the site answer on the live page, close the state too.
@@ -2269,6 +2425,19 @@ function shutBy(e){D.forEach(function(d,i){if(on[i]&&d.ch)for(var id in d.ch)if(
 var s=document.createElement('style');s.textContent=css;document.head.appendChild(s);
 document.addEventListener('close',function(ev){if(ev.target&&ev.target.tagName==='DIALOG'&&!ev.target.open)shutBy(ev.target)},true);
 document.addEventListener('click',function(ev){var e=ev.target;if(!e||e.tagName!=='DIALOG'||!e.hasAttribute('data-pv-modal')||!e.open)return;var r=e.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)shutBy(e)},true)})();
+// A panel the live page opens with the browser's own popover (interact.mjs popovers): opened the same way, over the page.
+// It is ours to shut (its own "auto" would shut it as the finger lifts, and the tap would open it again): on Escape, on a
+// press beside it, and when a close button of the page's own shuts it.
+function pop(e,v){try{if(v){if(!e.matches(':popover-open'))e.showPopover()}else if(e.matches(':popover-open'))e.hidePopover()}catch(x){}}
+function popState(e){var r=-1;D.forEach(function(d,i){if(r<0&&on[i]&&d.ch)for(var id in d.ch)if(d.ch[id].a&&d.ch[id].a['preserve-pop']&&d.ch[id].a['preserve-pop'][1]!=null&&at(id)===e)r=i});return r}
+(function(){var M=document.querySelectorAll('[data-pv-pop]');if(!M.length)return;var css='';[].forEach.call(M,function(e){var b={};try{b=JSON.parse(e.getAttribute('data-pv-pop'))||{}}catch(x){}e.__pvPopM=b.m;e.setAttribute('popover','manual');
+if(b.b)css+='[data-pv-at="'+e.getAttribute('data-pv-at')+'"]::backdrop{background:'+b.b+';opacity:'+(b.o==null?1:b.o)+';backdrop-filter:'+(b.f||'none')+'}'});
+var s=document.createElement('style');s.textContent=css;document.head.appendChild(s);
+D.forEach(function(d){for(var id in d.ch)if(d.ch[id].a&&d.ch[id].a['preserve-pop'])(d.t||[]).forEach(function(t){var e=at(t);if(e)['popovertarget','commandfor'].forEach(function(n){e.removeAttribute(n)})})});
+document.addEventListener('toggle',function(ev){var e=ev.target,i;if(e&&e.hasAttribute&&e.hasAttribute('data-pv-pop')&&ev.newState==='closed'&&(i=popState(e))>=0&&!e.matches(':popover-open'))set(i,0,1)},true);
+function shut(e){var i=popState(e);if(i>=0)set(i,0,1)}
+document.addEventListener('keydown',function(ev){if(ev.key==='Escape')[].forEach.call(M,function(e){if(!e.__pvPopM)shut(e)})},true);
+document.addEventListener('click',function(ev){var P=ev.composedPath?ev.composedPath():[ev.target];if([].some.call(M,function(e){return P.indexOf(e)>=0&&popState(e)>=0}))return;[].forEach.call(M,function(e){if(e.__pvPopM)return;var i=popState(e);if(i<0||(D[i].t||[]).some(function(t){return P.indexOf(at(t))>=0}))return;shut(e)})},true)})();
 var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 function camel(k){return k.indexOf('--')===0?k:k.replace(/^-/,'').replace(/-([a-z])/g,function(_,c){return c.toUpperCase()})}
 // A style change the live page made frame by frame (interact.mjs movement) plays through the same frames.
@@ -2279,18 +2448,25 @@ function fseen(m){var r=m.getBoundingClientRect();if(r.width<2||r.height<2||r.bo
 function fplay(i,v){var L=[];parts(D[i]).forEach(function(e){var l=e.matches&&e.matches('video[data-pv-fplay]')?[e]:e.querySelectorAll?e.querySelectorAll('video[data-pv-fplay]'):[];[].forEach.call(l,function(m){if(L.indexOf(m)<0)L.push(m)})});if(!L.length)return;
 clearTimeout(D[i].__pvFt);if(!v){L.forEach(function(m){if(m.__pvFp){m.__pvFp=0;try{m.pause()}catch(x){}}});return}
 if(calm||window.__pvStill)return;D[i].__pvFt=setTimeout(function(){if(!on[i])return;L.forEach(function(m){if(!fseen(m))return;m.__pvFp=1;try{m.currentTime=0}catch(x){}var p=m.play();if(p&&p.catch)p.catch(function(){})})},600)}
-function put(i,v,fade,first){var d=D[i];
+// A state that pins the page (d.pin, interact.mjs): held where the visitor stands, and back there as it closes.
+// (The scroll place is read only for such a state: reading it settles the styles half way through a change, and a menu's
+// dimmer started its fade over on the way from one header link to the next.)
+var pinned=null;function pin0(){return getComputedStyle(document.body).position==='fixed'}
+function pin(v,was,y){var b=document.body,now=pin0();if(v&&now&&!was){pinned={y:y,t:b.style.getPropertyValue('top')};b.style.setProperty('top',-y+'px')}
+else if(!v&&was&&!now&&pinned){var p=pinned;pinned=null;if(b.style.getPropertyValue('top')===-p.y+'px')b.style.removeProperty('top');window.scrollTo({left:0,top:p.y,behavior:'instant'})}}
+function put(i,v,fade,first){var d=D[i],pw=d.pin&&pin0(),py=d.pin?window.scrollY:0;
 if(d.re)d.re.forEach(function(m){var e=at(m[0]),p=m[1]===-1?document.body:at(m[1]);if(!e||!p)return;
 if(v){if(e.parentNode!==p&&!e.contains(p)){e.__pvHome=[e.parentNode,e.nextSibling];var x=m[2]!=null?at(m[2]):null;p.insertBefore(e,x&&x.parentNode===p?x:null)}}
 else if(e.__pvHome){var h=e.__pvHome;e.__pvHome=null;if(h[0]&&h[0].isConnected)h[0].insertBefore(e,h[1]&&h[1].parentNode===h[0]?h[1]:null)}});
 for(var id in d.ch){var e=at(id),c=d.ch[id];if(!e)continue;
 if(c.c){var did=d.did||(d.did={}),m=did[id];if(v){m=m||(did[id]={a:[],r:[]});c.c[0].forEach(function(x){if(!e.classList.contains(x)){e.classList.add(x);m.a.push(x)}});c.c[1].forEach(function(x){if(e.classList.contains(x)){e.classList.remove(x);m.r.push(x)}})}
 else if(m){m.a.forEach(function(x){e.classList.remove(x)});m.r.forEach(function(x){e.classList.add(x)});delete did[id]}}
-if(c.s)for(var k in c.s){var w=c.s[k][v?1:0],fb=v&&c.f&&c.f[k]&&at(c.f[k]);if(fb){var fy=fb.getBoundingClientRect();if(fy.height)w=Math.round(fy.bottom*100)/100+'px'}if(w==null)e.style.removeProperty(k);else{var im=/!\\s*important\\s*$/i.test(w);e.style.setProperty(k,w.replace(/!\\s*important\\s*$/i,'').trim(),im?'important':'')}}
+if(c.s)for(var k in c.s){var w=c.s[k][v?1:0],fk=v&&c.f&&c.f[k],fh=fk&&/^[tl]/.test(fk)?fk.charAt(0):'',fb=fk&&at(fh?fk.slice(1):fk);if(fb){var fy=fb.getBoundingClientRect();if(fy.height)w=Math.round((fh==='t'?Math.max(0,fy.top):fh==='l'?innerHeight-fy.bottom:fy.bottom)*100)/100+'px'}if(w==null)e.style.removeProperty(k);else{var im=/!\\s*important\\s*$/i.test(w);e.style.setProperty(k,w.replace(/!\\s*important\\s*$/i,'').trim(),im?'important':'')}}
 if(c.w){var q=c.w[v?1:0];if(q!=null&&e.textContent!==q&&!e.childElementCount)e.textContent=q}
 if(c.m&&first)glide(e,c.m[v?1:0]);
-if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(n==='open'&&e.showModal&&e.hasAttribute('data-pv-modal')){modal(e,y!=null);continue}if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}
+if(c.a)for(var n in c.a){var y=c.a[n][v?1:0];if(n==='open'&&e.showModal&&e.hasAttribute('data-pv-modal')){modal(e,y!=null);continue}if(n==='preserve-pop'){pop(e,y!=null);if(y!=null)e.setAttribute(n,'');else e.removeAttribute(n);continue}if(y==null)e.removeAttribute(n);else e.setAttribute(n,y)}
 if(c.x)try{e.scrollTo({left:c.xf?c.xf[v?1:0]*(e.scrollWidth-e.clientWidth):c.x[v?2:0],top:c.x[v?3:1],behavior:first&&!calm&&!window.__pvStill?'smooth':'instant'})}catch(x){}}
+if(d.pin)pin(v,pw,py);
 // A film the press started live in the window it opened (data-pv-fplay, interact.mjs) starts once that window
 // shows, from its beginning, and stops when the window closes.
 if(d.k==='c')fplay(i,v);
@@ -2380,6 +2556,7 @@ D.forEach(function(d,i){var u=d.u||{};if(d.k==='n')return;d.t.forEach(function(i
 if(d.k==='h'){if(!hov)return;var tm;
 function enter(){D.forEach(function(o,j){if(j!==i&&on[j]&&o.k==='h'&&((o.u||{}).set!=null?o.u.set===u.set:!holds(o,t)))set(j,0)});set(i,1)}
 t.addEventListener('mouseenter',function(){clearTimeout(tm);if(d.own)return;if(!d.ask)return enter();clearTimeout(d.wait);d.wait=setTimeout(function(){if(d.own||!t.matches(':hover'))return;d.ask=0;enter()},250)});
+if(u.head)addEventListener('mousemove',function(e){if(!on[i]||e.clientY>t.getBoundingClientRect().bottom||t.contains(e.target))return;if(!parts(d).some(function(p){return !wraps(d,p)&&p.contains(e.target)}))set(i,0,1)},{passive:true});
 if(u.leave){var leave=function(){clearTimeout(tm);tm=setTimeout(function(){var over=parts(d).some(function(e){return e!==document.body&&e!==document.documentElement&&!cover(e)&&e.matches(':hover')&&!(wraps(d,e)&&other(d))});if(!over){set(i,0,1);D.forEach(function(o,j){if(on[j]&&o.k==='c'&&o.t.some(function(x){return d.t.indexOf(x)>=0}))on[j]=false})}},120)};
 parts(d).forEach(function(e){if(e!==document.body&&e!==document.documentElement)e.addEventListener('mouseleave',leave)})}}
 else{t.setAttribute('data-pv-actc','');t.style.cursor='pointer';
@@ -2391,14 +2568,19 @@ Object.keys(rests).forEach(function(id){var r=at(id);if(r&&D.some(function(o){re
 // nobody can press a control under a window. Tilezone's "Quick look" product window had no way out by the keyboard,
 // and the check's next presses landed on the window, 2026-12-24. window.__pvNoEscAgain switches it off.)
 function hid(d){var y=at(d.t[0]);if(!y||window.__pvNoEscAgain)return false;var r=y.getBoundingClientRect();if(!r.width||r.bottom<0||r.top>innerHeight)return false;var x=document.elementFromPoint(Math.min(innerWidth-1,Math.max(0,r.left+r.width/2)),Math.min(innerHeight-1,Math.max(0,r.top+r.height/2)));return !!x&&x!==y&&!y.contains(x)&&!x.contains(y)&&inside(d,x)}
-document.addEventListener('keydown',function(e){if(e.key==='Escape')D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||hid(d)))set(i,0,1)})});
+// (A window that a row of an open menu brought up over it goes first, and alone: Aglaiaco's "USD $", 2026-12-30.)
+function overMenu(h){var n=0;D.forEach(function(d,i){if(on[i]&&d.k==='n'&&(d.u||{}).esc&&(!h||parts(d).indexOf(h)>=0)){set(i,0,1);n++}});return n}
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!overMenu())D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||hid(d)))set(i,0,1)})});
 // A menu the site shuts as one of its rows leads to a place on the same page (menu-levels.mjs, u.jump).
 if(D.some(function(d){return (d.u||{}).jump}))document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a||a.href.split('#')[0]!==location.href.split('#')[0]||(a.hash||'').length<2)return;D.forEach(function(d,i){if(on[i]&&(d.u||{}).jump&&(inside(d,a)||!a.closest('main,#main,#MainContent,[role=main],footer')))set(i,0,1)})},true);
 D.forEach(function(d,i){var c=(d.u||{}).close,b=c&&at(c);if(b)b.addEventListener('click',function(e){e.preventDefault();set(i,0,1)})});
 // (Also a press on the see-through layer a window lies on, where Escape closes it: the layer is part of what opened,
 // so a press on it counted as "inside", and on a phone, with no Escape key, a window could only be closed by its X.)
 function veil(d,n){if(!n||n.nodeType!==1||!cover(n)||parts(d).indexOf(n)<0)return false;var s=getComputedStyle(n),m=/rgba?\\(([^)]+)\\)/.exec(s.backgroundColor),a=m?m[1].split(',')[3]:1;return s.backgroundImage==='none'&&(s.backgroundColor==='transparent'||(a!==undefined&&parseFloat(a)<0.95))}
-document.addEventListener('click',function(e){D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&(!inside(d,e.target)||(u.esc&&veil(d,e.target))))set(i,0,1)})},true);
+// (The dark layer behind a menu can be an empty link, "#", which the site's own code keeps from leading anywhere: in the copy
+// it shut the menu and took the visitor to the top of the page, Yellowbox's phone menu, 2027-01-02.
+// window.__pvNoShadeStays before the script leaves the link be.)
+document.addEventListener('click',function(e){var did=0,a=e.target.closest&&e.target.closest('a[href]'),sh=a&&!window.__pvNoShadeStays&&/^#!?$/.test(a.getAttribute('href').trim())&&cover(a);D.forEach(function(d,i){var u=d.u||{};if(on[i]&&d.k==='c'&&(u.esc||u.again||u.out)&&(!inside(d,e.target)||(u.esc&&veil(d,e.target)))){set(i,0,1);did=1}});if(did&&sh)e.preventDefault()},true);
 // A button inside what a press added that says it closes ("Close", an x) closes it, whichever way capture found to
 // close it: ramp.com's video window was found to close on Escape, so its own X was never looked for and did nothing.
 // The same for one that was in the page all along, in a part the press changed (a plugin's window frame, filled on
@@ -2409,7 +2591,9 @@ function shuts(d,t){var b=null,byName=false;for(var e=t;e&&e.nodeType===1;e=e.pa
 // 2026-12-23): small, inside what the press changed. window.__pvNoShutBox before the script leaves these out.
 // (Or in one word: Rawls' X is a span "closeMenu" in a div "closeicon", around a drawn "icon-close"; a finger on the lines
 // shut the menu and one just beside them did not, 2026-12-30. window.__pvNoShutOneWord leaves these out.)
-if(!b&&!window.__pvNoShutBox)for(var e2=t,k=0;e2&&e2.nodeType===1&&k<4;e2=e2.parentNode,k++){var cn=String(e2.className&&e2.className.baseVal!=null?e2.className.baseVal:e2.className||'');if(/(^|[\\s_-])(close|dismiss)([\\s_-]|$)/i.test(cn)||(!window.__pvNoShutOneWord&&/(^|[\\s_-])(close|dismiss)(menu|nav|drawer|modal|popup|panel|icon|btn|button|x)([\\s_-]|$)/i.test(cn))){var q=e2.getBoundingClientRect();if(q.width&&q.width<=160&&q.height<=160){b=e2;byName=true;break}}}
+// (Or by its label or a mark alone: Homebred's X is <transition-root aria-label="close" data-off-canvas--close> around a drawn
+// cross, and its phone menu could not be shut, 2026-12-30. window.__pvNoShutMark leaves these out.)
+if(!b&&!window.__pvNoShutBox)for(var e2=t,k=0;e2&&e2.nodeType===1&&k<4;e2=e2.parentNode,k++){var cn=String(e2.className&&e2.className.baseVal!=null?e2.className.baseVal:e2.className||'');if(/(^|[\\s_-])(close|dismiss)([\\s_-]|$)/i.test(cn)||(!window.__pvNoShutOneWord&&/(^|[\\s_-])(close|dismiss)(menu|nav|drawer|modal|popup|panel|icon|btn|button|x)([\\s_-]|$)/i.test(cn))||(!window.__pvNoShutMark&&(/^\\s*close\\s*$/i.test((e2.getAttribute&&e2.getAttribute('aria-label'))||'')||[].some.call(e2.attributes||[],function(a){return /^data-(.*[-_])?close$/.test(a.name)})))){var q=e2.getBoundingClientRect();if(q.width&&q.width<=160&&q.height<=160){b=e2;byName=true;break}}}
 // (A small box that takes the press itself and holds one control, which says it closes: Contour & Kin's <drawer-close-button>
 // around a button "Close menu" too small to be hit; its phone menu could not be shut, 2026-12-29.)
 if(!b&&!window.__pvNoShutWords)for(var e3=t,j=0;e3&&e3.nodeType===1&&j<3&&!b;e3=e3.parentNode,j++){var q3=e3.getBoundingClientRect();if(q3.width>90||q3.height>90)break;var c3=e3.querySelectorAll('button,a,[role="button"]');if(c3.length===1&&!(e3.textContent||'').replace(c3[0].textContent||'','').trim())b=c3[0]}
@@ -2425,15 +2609,17 @@ document.addEventListener('click',function(e){D.forEach(function(d,i){if(on[i]&&
 // its shadow tree, where a press is reported as one on the drawer itself.
 document.addEventListener('click',function(e){var h=e.target;if(!h||!h.shadowRoot||!h.hasAttribute('data-pv-shadow'))return;var n=e.composedPath()[0];if(!n||n===h||n.nodeType!==1)return;
 var b=n.closest('button,[role=button],a'),x=b&&/(^|[\\s_-])close|dismiss/i.test([b.getAttribute('part'),b.getAttribute('aria-label'),b.className&&b.className.baseVal==null?b.className:'',b.textContent].join(' '));
-if(!x&&!(cover(n)&&!n.querySelector('slot')))return;D.forEach(function(d,i){if(on[i]&&d.k==='c'&&parts(d).indexOf(h)>=0){e.preventDefault();set(i,0,1)}})});
+if(!x&&!(cover(n)&&!n.querySelector('slot')))return;if(overMenu(h)){e.preventDefault();return}D.forEach(function(d,i){if(on[i]&&d.k==='c'&&parts(d).indexOf(h)>=0){e.preventDefault();set(i,0,1)}})});
 })();</script>`;
 
 // Controls whose press takes the visitor to another place on the page (interact.mjs pressScroll, data-pv-goto): the
 // top, the end, or an edge of a marked part (data-pv-goto-at) plus what was left over, found again at this window size;
+// "a": a press that opens something and moves the page with it does both, until the control stands "v" px down the window;
 // "bar" means the edge stops under whatever stays at the top of the window (a header that follows the scroll).
 export const GOTO_SCRIPT = `<script id="preserve-goto">(function(){
 addEventListener('click',function(ev){var t=ev.target&&ev.target.closest&&ev.target.closest('[data-pv-goto]');if(!t)return;
 var c;try{c=JSON.parse(t.getAttribute('data-pv-goto'))}catch(e){return}
+if(c.a){var tb=t.getBoundingClientRect(),up=tb.top+tb.height/2-c.v;if(up>2){window.__pvOwnGo=Date.now()+1500;scrollTo({top:scrollY+up,behavior:'smooth'})}return}
 var y;if(c.top)y=0;else if(c.end)y=document.documentElement.scrollHeight;
 else{var g=document.querySelector('[data-pv-goto-at="'+c.t+'"]');if(!g)return;var r=g.getBoundingClientRect(),bar=0;
 if(c.bar)for(var e=document.elementFromPoint(innerWidth/2,2);e&&e!==document.body;e=e.parentElement)if(/fixed|sticky/.test(getComputedStyle(e).position)){var q=e.getBoundingClientRect();if(q.top<=2&&q.height<innerHeight*0.4)bar=Math.max(bar,q.bottom)}
@@ -2448,6 +2634,7 @@ const SCROLL_SHOW_SCRIPT = `<script id="preserve-scroll-show">(function(){
 var c;try{c=JSON.parse(el.getAttribute('data-pv-scrollshow'))}catch(e){return}
 var y=Math.max(1,c.y||1)*0.75,on=null;
 function set(){var v=scrollY>=y;if(v===on)return;on=v;
+if(c.s)for(var n in c.s)el.style[n]=c.s[n][v?1:0];
 if(v){if(getComputedStyle(el).display==='none')el.style.display=c.d||'block';el.style.visibility='visible';el.style.opacity='1';el.style.pointerEvents='auto'}
 else{el.style.opacity='0';el.style.visibility='hidden';el.style.pointerEvents='none'}}
 set();addEventListener('scroll',set,{passive:true});
@@ -2597,6 +2784,9 @@ export function dirRestLooks($) {
 // (lets, other platforms: a part that has faded away whole, and the holders it fills, let presses through to the page
 // under them until it is back, as the site's own script has it: Little Cup's unseen bar went on taking the taps along
 // the top of every screen, 2026-12-28. PRESERVE_OFF=dirGoneLets)
+// (__pvOwnGo: a menu button low on the first screen opens its menu and moves the page up to it, GOTO_SCRIPT's "a". That
+// move is the button's, not the visitor going down the page, and the header holding the open menu stays: Little Amps'
+// slid away with the menu's Close row, 2027-01-01)
 const DIR_SCRIPT = `<script id="preserve-dir">(function(){
 if(window.__pvStill)return;var calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var L=[];[].forEach.call(document.querySelectorAll('[data-pv-dir]'),function(e){var c;try{c=JSON.parse(e.getAttribute('data-pv-dir'))}catch(x){return}if(e.animate&&c&&c.dn&&c.up)L.push({e:e,c:c,s:0,a:null})});
@@ -2611,7 +2801,7 @@ if(on){s.setProperty('position','sticky','important');s.setProperty('top',h.top,
 var G=0;function lets(o,on){if(!G||!!o.g===!!on)return;var k=o.c.dn.k,z=k[k.length-1]||{};if(on&&(z.opacity==null||+z.opacity!==0))return;
 if(!on){o.g.forEach(function(p){if(p[1])p[0].style.setProperty('pointer-events',p[1],p[2]);else p[0].style.removeProperty('pointer-events')});o.g=null;return}
 o.g=[];for(var h=o.e,i=0,t=o.e.offsetHeight;h&&h!==document.body&&i<5;h=h.parentElement,i++){if(h!==o.e&&h.offsetHeight>t+4)break;o.g.push([h,h.style.getPropertyValue('pointer-events'),h.style.getPropertyPriority('pointer-events')]);h.style.setProperty('pointer-events','none','important')}}
-function upd(){var y=scrollY,d=y-y0;if(!d)return;y0=y;L.forEach(function(o){var f=o.c.hold&&o.c.hold.flip;
+function upd(){var y=scrollY,d=y-y0;if(!d)return;y0=y;if(d>0&&window.__pvOwnGo>Date.now())return;L.forEach(function(o){var f=o.c.hold&&o.c.hold.flip;
 if(d>0&&y>o.c.y&&!o.s){o.s=1;if(!f){hold(o,1);play(o,o.c.dn,1)}else if(o.h)play(o,o.c.dn,0,function(){hold(o,0)})}
 else if((d<0||y<=0)&&o.s){o.s=0;if(f&&y>0)hold(o,1);play(o,o.c.up,0)}
 lets(o,o.s);
@@ -2684,6 +2874,7 @@ if(f>=1){at.nodeValue=end;return}mine=text(F.v+(E.v-F.v)*pace(f));at.nodeValue=m
 io.observe(el)})})()</script>`;
 // -> how many numbers the copy will count. Not one the site's own kept code counts again itself (countedNumbers).
 export function countUps($) {
+  $('[data-pv-scr-n]').removeAttr('data-pv-count');
   let n = 0;
   $('[data-pv-count]').each((_, el) => { const e = $(el); if (e.is('[data-pv-num]') || e.find('[data-pv-num]').length || e.closest('[data-pv-num]').length) { e.removeAttr('data-pv-count'); return; } n++; });
   if (n) $('body').append(COUNT_SCRIPT);
@@ -2692,12 +2883,21 @@ export function countUps($) {
 // -> how many numbers were set back to the page as sent. A figure the capture saw at nought where the page was sent
 // with a value had not counted yet: it gets no saved text to fall back on.
 export function countedNumbers($) {
+  // (Not the number that tells where a sliding row stands: the row's own player writes it, scrollers.mjs.)
+  $('[data-pv-scr-n]').removeAttr('data-pv-num0');
   const marked = $('[data-pv-num0]'); if (!marked.length) return 0;
   const runs = $('script').toArray().some((el) => !/^preserve-/.test($(el).attr('id') || '') && /^(|module|text\/javascript|application\/javascript)$/.test(($(el).attr('type') || '').trim().toLowerCase()));
+  // Set back only for code that can write it: where every script kept is a small one written in the page itself, and none
+  // of them names the number's box or what holds it, nothing will count it. Ivankyo's "8,654 trees funded", which an
+  // add-on fetches, read "0" in the copy until it had been in view four seconds, beside five kept scripts about the menu
+  // and the back-to-top button (Shopify held-back stores, 2026-12-30). Other platforms. PRESERVE_OFF=numbersNamed
+  const kept = $('script').toArray().filter((el) => !/^preserve-/.test($(el).attr('id') || ''));
+  const code = otherPlatform() && !ruleOff('numbersNamed') && !kept.some((el) => $(el).attr('src')) ? kept.map((el) => $(el).text()).filter((t) => /textContent|innerText|innerHTML|nodeValue|\.(text|html)\(/.test(t)).join('\n') : null;
+  const named = (e) => { if (code == null) return true; let x = e; for (let k = 0; k < 3 && x.length && !x.is('body'); k++, x = x.parent()) { const a = x[0].attribs || {}; if ([a.id, ...(a.class || '').split(/\s+/), ...(k ? [] : Object.keys(a).filter((q) => /^data-(?!pv-)/.test(q)))].some((w) => w && w.length > 2 && code.includes(w))) return true; } return false; };
   const dg = (t) => t.replace(/\D/g, ''); let n = 0;
   marked.each((_, el) => {
     const e = $(el), t0 = e.attr('data-pv-num0'), end = e.text().trim(); e.removeAttr('data-pv-num0');
-    if (!runs) return;
+    if (!runs || !named(e)) return;
     // Written into the innermost box where the number sits in a chain of single boxes, so those keep their looks.
     let at = e; while (at.children().length === 1 && at.text().trim() === at.children().first().text().trim()) at = at.children().first();
     if (at.children().length) return;
@@ -2867,12 +3067,16 @@ export const SHADOW_SCRIPT = `<script id="preserve-shadow">(function(){[].forEac
 export const MEASURED_VARS_SCRIPT = `<script id="preserve-measured-vars">(function(){
 var R=document.documentElement,L;try{L=JSON.parse(R.getAttribute('data-pv-mvars'))}catch(e){}L=L||[];var H=[].slice.call(document.querySelectorAll('[data-pv-mh]'));if(!L.length&&!H.length)return;
 function part(id){var e=document.querySelector('[data-pv-mv="'+id+'"]');if(!e||getComputedStyle(e).display==='none')return 0;return e.getBoundingClientRect().height}
-function fit(){L.forEach(function(b){var t=b.o==='b'?document.body:R;if(!t||(window.__pvHeldVars||{})[b.n])return;if(b.t==='s'){t.style.setProperty(b.n,b.v);return}
+// Where our stylesheet names one of these heights (own-css-engine.js measuredNames), it holds the number for the width it
+// was made at; at any other width it is measured here, once the page has settled and not again as the header changes.
+function wide(){var W=+R.getAttribute('data-pv-mw');if(!W)return;L.forEach(function(b){if(b.t!=='e')return;var n='--pvm'+b.n.slice(1);
+if(Math.abs(innerWidth-W)<2)R.style.removeProperty(n);else R.style.setProperty(n,(Math.round(b.ids.reduce(function(s,id){return s+part(id)},0)*100)/100)+'px')})}
+var due=1;function fit(m){if(m!==true)due=1;if(due||document.readyState!=='complete'){wide();due=0}L.forEach(function(b){var t=b.o==='b'?document.body:R;if(!t||(window.__pvHeldVars||{})[b.n])return;if(b.t==='s'){t.style.setProperty(b.n,b.v);return}
 var v=b.t==='w'?innerHeight*b.f:b.ids.reduce(function(s,id){return s+part(id)},0);t.style.setProperty(b.n,(Math.round(v*100)/100)+'px')});
 H.forEach(function(e){e.getAttribute('data-pv-mh').split(';').forEach(function(x){var a=x.split(':'),v=innerHeight*a[1]-a[2];if(v>0)e.style.setProperty(a[0],(Math.round(v*100)/100)+'px')})})}
-var t,w0=innerWidth;addEventListener('resize',function(){if(innerWidth===w0)return;w0=innerWidth;clearTimeout(t);t=setTimeout(fit,60)});
-var late=0;function top(){if((window.scrollY||0)>2){late=1;return}late=0;fit()}addEventListener('scroll',function(){if(late&&(window.scrollY||0)<=2)top()},{passive:true});
-if(window.ResizeObserver){var ro=new ResizeObserver(function(){top()});[].forEach.call(document.querySelectorAll('[data-pv-mv]'),function(e){ro.observe(e)})}
+var t,w0=innerWidth;addEventListener('resize',function(){if(innerWidth===w0)return;w0=innerWidth;clearTimeout(t);t=setTimeout(function(){fit()},60)});
+var late=0;function top(m){if(m!==true)due=1;if((window.scrollY||0)>2){late=1;return}late=0;fit(m===true)}addEventListener('scroll',function(){if(late&&(window.scrollY||0)<=2)top(true)},{passive:true});
+if(window.ResizeObserver){var ro=new ResizeObserver(function(){top(true)});[].forEach.call(document.querySelectorAll('[data-pv-mv]'),function(e){ro.observe(e)})}
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(top);addEventListener('load',top);fit();
 })();</script>`;
 
@@ -3715,8 +3919,10 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // waiting (Strong Sites' "Get a quote in 1 day." card, built late by the owner's code, waits for the visitor's first
       // scroll; gap row 124). That code is gone, so the copy shows the heading as it rests once revealed.
       $('.animation-segment-parent-hidden').removeClass('animation-segment-parent-hidden');
-      $('[data-pv-ws]').each((_, el) => { try { const T = JSON.parse($(el).attr('data-pv-ws')); let cut = 0; for (const k of Object.keys(T)) if (k.startsWith('--')) { delete T[k]; cut++; } if (cut) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); } } catch { $(el).removeAttr('data-pv-ws'); } });
-      if ($('[data-pv-ws]').length) $('body').append(WIDTH_SIZES_SCRIPT);
+      // (Custom properties wait under a name of their own: the stylesheet step takes the ones an animation it keeps
+      // as written reads, and drops the rest. Rule keyframeVars.)
+      $('[data-pv-ws]').each((_, el) => { try { const T = JSON.parse($(el).attr('data-pv-ws')); let cut = 0; const V = {}; for (const k of Object.keys(T)) if (k.startsWith('--')) { V[k] = T[k]; delete T[k]; cut++; } if (cut && !ruleOff('keyframeVars')) $(el).attr('data-pv-wsv', JSON.stringify({ '~': T['~'], ...V })); if (cut) { if (Object.keys(T).some((k) => k !== '~')) $(el).attr('data-pv-ws', JSON.stringify(T)); else $(el).removeAttr('data-pv-ws'); } } catch { $(el).removeAttr('data-pv-ws'); } });
+      if ($('[data-pv-ws],[data-pv-wsv]').length) $('body').append(WIDTH_SIZES_SCRIPT);
       if ($('[data-pv-selfh]').length) $('body').append(SELF_HEIGHT_SCRIPT);
       $('body').append(MOTION_SCRIPT);
       if ($('figure.individual-text-animation-slide-up').length) $('body').append(CARD_REVEAL_SCRIPT);
@@ -3727,10 +3933,12 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if (!ruleOff('loopInOrder')) loopInOrder($);
       openOnFirst($);
       if (otherPlatform() && !ruleOff('swiperSavedAtStart')) markSavedPlace($);
+      if (otherPlatform() && !ruleOff('swiperOneSlide')) loneSlides($);
       if (ruleOff('swiperFan')) $('[data-pv-swiper]').attr('data-pv-nofan', '');
       $('body').append(SLIDER_SCRIPT);
       if ($('[data-pv-gal]').length) $('body').append(galleryScript());
       if ($('[data-pv-scr]').length) $('body').append(SCROLLER_SCRIPT);
+      if (otherPlatform() && !ruleOff('rowsAhead') && $(ROWS).find('img[loading="lazy"]').length) $('body').append(ROWS_AHEAD_SCRIPT);
       const holdFit = !ruleOff('fitHeldOnDetails') && $('details > summary').length > 0;
       if (holdFit) dropFitActStyles($);
       fitPhotos($, holdFit);
@@ -3775,8 +3983,9 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // (Not inside a carousel we replay: its slides' marks are the player's to set. Girlfriend Collective's press
       // quotes are mounted only while in the window, and every slide's place in the row came up as such a mark.)
       $('[data-pv-iv]').each((_, el) => { try { const d = $(el).parent().closest('[data-pv-gal],[data-pv-swiper]').length ? {} : JSON.parse($(el).attr('data-pv-iv')); for (const k in d.a || {}) $(el).attr(k, d.a[k]); for (const c of d.c || []) $(el).addClass(c); for (const c of d.x || []) $(el).removeClass(c); for (const k of d.ax || []) $(el).removeAttr(k); } catch {} $(el).removeAttr('data-pv-iv'); });
+      if (otherPlatform() && !ruleOff('filmStates')) filmStates($);
       if ($('img[data-pv-dims]').length) $('body').append(DIMS_SCRIPT);
-      if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append(FOLLOW_SCRIPT);
+      if ($('canvas[data-preserve-follow], img[data-pv-follow]').length) $('body').append((ruleOff('glowPace') ? '<script>window.__pvGlowOld=1</script>' : '') + FOLLOW_SCRIPT);
       if ($('[data-pv-pointer]').length) $('body').append(POINTER_SCRIPT);
       if ($('#preserve-pf-data').length && $('[data-pv-pf]').length) $('body').append(POINTER_FIELD_SCRIPT);
       countedNumbers($);
@@ -3799,6 +4008,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       if ($('[data-pv-cmp]').length) $('body').append(COMPARE_DRAG_SCRIPT);
       if ($('[data-pv-row-at]').length) $('body').append(ROW_PLACES_SCRIPT);
       if ($('[data-pv-rd]').length) $('body').append(ROW_DOTS_SCRIPT);
+      if ($('[data-pv-cc]').length) $('body').append(CARD_COLOURS_SCRIPT);
       if ($('[data-pv-vplay]').length && $('video[data-pv-vbtn]').length) $('body').append(PLAYBTN_SCRIPT);
       if ($('[data-pv-film]').length && $('[data-pv-film-on]').length) $('body').append(FILM_SCRIPT);
       if ($('video[data-pv-vhov]').length) $('body').append(VHOV_SCRIPT);
@@ -3807,6 +4017,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
       // A piece whose effect is rebuilt from its settings drops the sampled record of the same effect.
       if ($('[data-pv-sfx]').length) { $('[data-pv-sfx]').removeAttr('data-pv-scroll data-pv-scroll-s data-pv-scroll-w data-pv-scroll-h data-pv-scroll-hu'); $('body').append(SETTINGS_FX_SCRIPT); }
       { const n = revealOverStep($); if (n) (report.revealOverStep ||= {})[outName] = n; }
+      if (!ruleOff('pinnedJumps')) pinnedJumps($, PROFILES[outName === 'mobile.html' ? 'mobile' : 'desktop'].context.viewport.height);
       if ($('[data-pv-scroll]').length) $('body').append(SCROLL_FX_SCRIPT);
       if ($('.sqs-block .newsletter-form').length) $('body').append(NEWSLETTER_FIT_SCRIPT);
       if ($('[data-pv-htrack]').length) $('body').append(HTRACK_SCRIPT);
@@ -3857,6 +4068,7 @@ export function buildVariant(siteDir, name, { hosts, siteHost }) {
         fixSharedAdds($);
         $('body').append((ruleOff('hoverTheirs') ? '<script>window.__pvNoHovTheirs=1</script>' : '') + ACT_SCRIPT);
         if (otherPlatform() && !ruleOff('faintTapPass')) $('body').append(FAINT_TAP_SCRIPT);
+        if ($('[data-pv-slide]').length && !ruleOff('tabSlides')) $('body').append(TAB_SLIDE_SCRIPT);
       }
       if ($('canvas[data-preserve-fx="film-grain"], img[data-pv-fx="film-grain"]').length) $('body').append(GRAIN_SCRIPT);
       if ($('.portfolio-hover .portfolio-hover-item').length) $('body').append(HOVER_SCRIPT);

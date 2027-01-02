@@ -148,6 +148,15 @@ jobs:
       - name: Pictures of a slideshow are drawn together with their slide
         working-directory: harness
         run: node test-image-hints.mjs
+      - name: A slideshow of one slide keeps its row's width at every window size
+        working-directory: harness
+        run: node test-lone-slides.mjs
+      - name: A film's player state follows the film, not the scroll or the window
+        working-directory: harness
+        run: node test-film-states.mjs
+      - name: A state's rule writes again what overlaps the value that changed
+        working-directory: harness
+        run: node test-own-css-diff.mjs
       - name: A scroll effect reaches its turning points between two recorded stops
         working-directory: harness
         run: node test-scroll-corners.mjs
@@ -175,6 +184,9 @@ jobs:
       - name: The quick address check on Create Preserve
         working-directory: platform/host
         run: node test-page-check.mjs
+      - name: An announcement bar that holds a menu stays
+        working-directory: harness
+        run: node test-announcement-bar-menu.mjs
       - name: Scripts parse
         run: for f in platform/*.mjs platform/worker/*.mjs harness/*.mjs app/*.js; do node --check "$f" || exit 1; done
   # Tests that need a browser, run side by side in parts. The list is harness/ci-browser-tests.json (add a new test

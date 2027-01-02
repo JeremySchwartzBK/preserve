@@ -108,6 +108,15 @@ export async function stitchedShot(page, file) {
     // scrolled, and read as the copy differing from itself after a resize (We Are Sunnie, Nov 29 showcase re-run).
     // Other pinned layers stay: Squarespace's moving backgrounds are pinned to the window too.
     if (tiles.length === 1) await page.evaluate(() => document.querySelectorAll('body *').forEach((e) => { if (e.closest('header,#header,.header') && getComputedStyle(e).position === 'fixed' && getComputedStyle(e).visibility !== 'hidden') { e.setAttribute('data-pv-stitch-hid', ''); e.style.setProperty('visibility', 'hidden', 'important'); } })).catch(() => 0);
+    // So is a header that sticks (Almada's theme keeps its header in a sticky section named for it): hidden on the way
+    // down on one side and not yet on the other, it was drawn again at the top of every screen of the copy (2027-01-01).
+    // PRESERVE_OFF=stitchStuckHeader
+    if (tiles.length === 1 && otherPlatform() && !ruleOff('stitchStuckHeader')) await page.evaluate(() => document.querySelectorAll('body *').forEach((e) => {
+      if (getComputedStyle(e).position !== 'sticky' || e.hasAttribute('data-pv-stitch-hid')) return;
+      const r = e.getBoundingClientRect(); if (r.height < 10 || r.height > 250 || r.width < innerWidth / 2 || r.top > 250) return;
+      if (!/header/i.test(`${e.tagName} ${e.id} ${e.getAttribute('class') || ''}`) && !e.querySelector('header,#header,.header')) return;
+      for (const x of [e, ...e.querySelectorAll('*')]) { if (getComputedStyle(x).visibility === 'hidden') continue; x.setAttribute('data-pv-stitch-hid', ''); x.style.setProperty('visibility', 'hidden', 'important'); }
+    })).catch(() => 0);
   }
   await page.evaluate(() => { document.querySelectorAll('[data-pv-stitch-hid]').forEach((e) => { e.removeAttribute('data-pv-stitch-hid'); e.style.removeProperty('visibility'); }); scrollTo(0, 0); }).catch(() => 0);
   const first = await sharp(tiles[0].buf).metadata(), k = first.width / w;
@@ -131,6 +140,22 @@ export async function botCheckedBlocks(page) {
   return [...out];
 }
 
+// How much taller one slide of a self-playing slideshow is than another, by the slideshow's own record (data-pv-gal
+// steps), in page pixels: the live photo and the copy's catch different slides, and all that stands below moves by it.
+// Dos Foxes' hero at 360 wide, 149 px between two slides, was more than the comparison lines up by itself, and an
+// identical page read as 14.5% different (Shopify held-back stores, 2026-12-30). Runs in the page.
+export const SLIDE_HEIGHTS = () => Math.max(0, ...[...document.querySelectorAll('[data-pv-gal]')].map((g) => { try {
+  const j = JSON.parse(g.getAttribute('data-pv-gal')); if (!(j.auto > 0) || !Array.isArray(j.steps)) return 0; const seen = new Map();
+  for (const st of j.steps) (st || []).forEach((x, k) => { const h = /(?:^|;)\s*height:\s*([\d.]+)px/.exec(x?.[1] || ''); if (h) { if (!seen.has(k)) seen.set(k, []); seen.get(k).push(+h[1]); } });
+  return Math.max(0, ...[...seen.values()].map((l) => Math.max(...l) - Math.min(...l)));
+} catch { return 0; } }));
+
+// Where the page's films stand, in the page's own measure; one set by the scroll place stays in the picture.
+export const FILM_RECTS = () => [...document.querySelectorAll('video:not([data-pv-sfilm])')].map((v) => {
+  let r = v.getBoundingClientRect(), x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
+  for (let p = v.parentElement; p && p !== document.body; p = p.parentElement) { const s = getComputedStyle(p); if (!/hidden|clip/.test(s.overflowX + s.overflowY)) continue; const q = p.getBoundingClientRect(); x0 = Math.max(x0, q.left); y0 = Math.max(y0, q.top); x1 = Math.min(x1, q.right); y1 = Math.min(y1, q.bottom); }
+  return { x: x0 + scrollX, y: y0 + scrollY, w: x1 - x0, h: y1 - y0 };
+}).filter((m) => m.w > 20 && m.h > 20);
 export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, fontSwaps = {}, lap = () => {}, addTime = null } = {}) {
   fs.mkdirSync(outDir, { recursive: true });
   const browser = await launch();
@@ -256,6 +281,13 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
           if (drawn.length) { timed.push(...drawn); r.drawnLeftOut = drawn.length; }
           // And parts the copy takes round on a timer as the site did (timed-parts.mjs): live is at another stop.
           { const round = await fresh.page.evaluate(TIMED_PART_RECTS).catch(() => []); if (round.length) { timed.push(...round); r.roundLeftOut = round.length; } }
+          // And the place of a film: films are hidden in both pictures (above), and what lies under one is the player's
+          // business, black on the live page and the film's still in the copy (Almada's second picture at 1024 wide, the
+          // largest part of an 11.7% that held a copy that matched, 2027-01-01). Its size still counts.
+          // PRESERVE_OFF=widthsFilms
+          if (otherPlatform() && !ruleOff('widthsFilms')) {
+            const films = await fresh.page.evaluate(FILM_RECTS).catch(() => []); if (films.length) { timed.push(...films); r.filmsLeftOut = films.length; }
+          }
           // So are widgets the live page couldn't show us because their host's bot check stopped our browser (Colorize's
           // sign-up form, Nov 29 showcase re-run): the live picture has the "verify your browser" box where the copy
           // keeps the real form. The block's place and size still count.
@@ -263,19 +295,21 @@ export async function resizeCheck(url, copyBase, outDir, { widths = WIDTHS, font
             const held = await fresh.page.evaluate((ids) => ids.map((id) => document.getElementById(id)).filter(Boolean).map((b) => { const r = b.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height }; }).filter((m) => m.w > 0 && m.h > 0), blocked).catch(() => []);
             timed.push(...held); r.botCheckedLeftOut = held.length;
           }
+          const slides = otherPlatform() && !ruleOff('widthsSlideHeights') ? await fresh.page.evaluate(SLIDE_HEIGHTS).catch(() => 0) : 0;
           await fresh.ctx.close();
-          return { cf, atW, timed, drawn };
+          return { cf, atW, timed, drawn, slides };
           });
-          let lf, blocked, lf2, cf, atW, timed, drawn, mf;
+          let lf, blocked, lf2, cf, atW, timed, drawn, slides, mf;
           if (together) {
             [{ lf, blocked }, mf] = await Promise.all([doLive(), doMoved()]);
-            [lf2, { cf, atW, timed, drawn }] = await Promise.all([doLive2(), doFresh(blocked)]);
+            [lf2, { cf, atW, timed, drawn, slides }] = await Promise.all([doLive2(), doFresh(blocked)]);
             lap(null);
           } else {
-            ({ lf, blocked } = await doLive()); lf2 = await doLive2(); ({ cf, atW, timed, drawn } = await doFresh(blocked)); mf = await doMoved();
+            ({ lf, blocked } = await doLive()); lf2 = await doLive2(); ({ cf, atW, timed, drawn, slides } = await doFresh(blocked)); mf = await doMoved();
           }
           r.firstScreen = await diffPct(lf + '.png', cf + '.png', null, timed, dpr);
-          r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr);
+          // (The slides' own heights are added to what the comparison lines up, 300 of 800 wide. PRESERVE_OFF=widthsSlideHeights)
+          r.fullPage = await diffPct(lf + '-full.png', cf + '-full.png', null, timed, dpr, null, slides > 4 ? { shift: 300 + Math.min(400, Math.ceil(slides * 800 / w * 1.2)) } : {});
           // The whole-page photo begins with the same screen, photographed a moment later. Where the two first-screen photos
           // differ, the tops of the two whole-page photos are compared as well and the closer pair counts: a screen that
           // matches once it has settled is right, and its first photo caught one of the pages too early (three wrongly

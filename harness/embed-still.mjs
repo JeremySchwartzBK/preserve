@@ -1,6 +1,8 @@
 // The still for a YouTube or Vimeo video block whose player didn't draw in our browser (gap row 130: Rightway's came
 // out black, CAOA's as an empty box). The provider's own still for the video, cut to the block's shape, with a plain
 // play button of our own drawing so it still reads as a video; a click starts the real player (build.mjs EMBED_SCRIPT).
+import fs from 'node:fs';
+import path from 'node:path';
 import sharp from 'sharp';
 
 // embed: the block's data-pv-embed ({p, id, h?}); request: a Playwright APIRequestContext (it goes through the same
@@ -75,4 +77,42 @@ export function stillHtml(s) {
   if (!s.file) return s.h ? `<div class="preserve-embed-blank" style="${s.fill ? over : `width:100%;max-width:${s.w}px;height:${s.h}px`}"></div>` : '';
   const place = s.fill ? `${over};object-fit:cover` : s.pin ? `position:${s.pin.pos};left:${s.pin.l}px;top:${s.pin.t}px;width:${s.w}px;height:${s.h}px;object-fit:cover` : `width:100%;max-width:${s.w}px;height:auto;aspect-ratio:${s.w}/${s.h}`;
   return `<img src="${s.file}" alt="" loading="lazy" decoding="async" class="preserve-embed-still" style="display:block;${place}${s.refused ? '' : ';cursor:pointer'}" data-preserve-replica="1"${s.refused ? ' data-pv-film=""' : ''}>`;
+}
+
+// A frame whose content cannot be saved as a page (it draws or plays) becomes a still, photographed from our own copy of
+// the frame. Where that copy lacks some of the frame's files, the photo is not what visitors saw: a music player whose
+// stylesheets sat at its host's own "/assets/" stood there as a bare list under "your browser isn't supported"
+// (2027-01-01). So the capture takes a photo of the frame on the live page too, with the words it showed, and the export
+// uses that one where its own frame lost a stylesheet, was stopped, drew nothing, or shows other words.
+// PRESERVE_OFF=frameLiveShot
+export const BOT_WORDS = /verifying (?:you are human|your browser)|checking your browser|security checkpoint|are you (?:a )?(?:robot|human)|just a moment\.\.\.|captcha/i;
+export const frameWords = () => { const t = []; if (document.body) { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const e = w.currentNode.parentElement; if (e && !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName) && e.checkVisibility({ visibilityProperty: true })) t.push(w.currentNode.data); } } return t.join(' ').replace(/\s+/g, ' ').trim().slice(0, 4000); };
+// (The browser keeps an empty stylesheet for a file that never came.)
+export const sheetsLost = () => [...document.querySelectorAll('link[rel~="stylesheet"]')].filter((l) => { if (l.disabled) return false; if (!l.sheet) return true; try { return !l.sheet.cssRules.length; } catch { return false; } }).length;
+// Other words: fewer than seven in ten of either side's are the other's too (a clock or a counter ticking is the same).
+export function otherWords(a, b) {
+  const set = (t) => new Set(String(t).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []), A = set(a), B = set(b);
+  if (A.size < 4 && B.size < 4) return false;
+  const both = [...A].filter((x) => B.has(x)).length;
+  return both < 0.7 * Math.max(A.size, B.size);
+}
+export async function liveShot(page, el, file) {
+  const f = await el.contentFrame(), words = f ? await f.evaluate(frameWords).catch(() => '') : '';
+  if (!f || BOT_WORDS.test(words.slice(0, 2000)) || await f.evaluate(sheetsLost).catch(() => 1)) return null;
+  // What is pinned over the page (a header, a chat button) is out of the photo, and back as it was after it.
+  await el.evaluate((e) => { window.__pvPin = []; for (const x of document.querySelectorAll('body *')) if (!x.contains(e) && /^(fixed|sticky)$/.test(getComputedStyle(x).position)) { window.__pvPin.push([x, x.getAttribute('style')]); x.style.setProperty('visibility', 'hidden', 'important'); } });
+  const shot = await el.screenshot({ timeout: 15000 }).catch(() => null);
+  await el.evaluate(() => { for (const [x, s] of window.__pvPin || []) if (s == null) x.removeAttribute('style'); else x.setAttribute('style', s); delete window.__pvPin; }).catch(() => {});
+  if (!shot) return null;
+  const st = (await sharp(shot).greyscale().stats()).channels[0]; if (st.max - st.min < 12) return null;
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, shot); fs.writeFileSync(file + '.json', JSON.stringify({ words }));
+  return path.basename(file);
+}
+// A music player's own frame (Spotify, SoundCloud), which the copy keeps as a picture of itself; also where our
+// capture's copy of the frame's page stands under our own address (/frozen-opt/x/<host>/...).
+export const MUSIC_PLAYER = /^(?:https?:\/\/[^/]+\/[\w-]+\/x\/|https?:\/\/)(?:open\.spotify\.com\/embed|w\.soundcloud\.com\/player)/i;
+// The player's own address for such a path in our copy; null for anything else.
+export function playerAddress(path, variant) {
+  const at = `/${variant}/x/`; if (!path.startsWith(at)) return null;
+  const u = `https://${path.slice(at.length)}`; return MUSIC_PLAYER.test(u) ? u : null;
 }

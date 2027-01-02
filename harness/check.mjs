@@ -1,6 +1,8 @@
 // Checks what works and what breaks on a page: errors, overlays, images, scroll animations, menus,
 // galleries, the replica notice, and pixel difference against the original.
-import { pressMenuRow, pressMenuShut } from './menu-levels.mjs';
+import { readTopButton } from './top-button.mjs';
+import { readCardColours } from './card-colours.mjs';
+import { pressMenuRow, pressMenuShut, pressMenuDown } from './menu-levels.mjs';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { PNG } from 'pngjs';
@@ -328,6 +330,10 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
       }
       // Dragging it sideways (mouse; phones swipe the same way): the picture must change.
       {
+        // The part is brought back before the drag if the page has moved meanwhile: Dos Foxes' row had gone up past the
+        // window but for 60 px of its foot, where three prices are all there is, two of them the same, and a drag that
+        // turned the row read as doing nothing (Shopify held-back stores, 2026-12-30). Other platforms. PRESERVE_OFF=dragInView
+        if (otherPlatform() && !ruleOff('dragInView') && await page.evaluate((i) => { const e = document.querySelector(`[data-pv-g="${i}"]`); if (!e) return false; const r = e.getBoundingClientRect(), on = Math.min(innerHeight, r.bottom) - Math.max(0, r.top); if (on >= Math.min(r.height, innerHeight) * 0.6) return false; e.scrollIntoView({ block: 'center', behavior: 'instant' }); return true; }, g.i).catch(() => false)) await sleep(1000);
         const box = await page.evaluate((i) => { const r = document.querySelector(`[data-pv-g="${i}"]`)?.getBoundingClientRect(); return r && r.width > 200 ? { x: r.left + r.width / 2, y: Math.max(20, Math.min(innerHeight - 20, r.top + r.height / 2)), w: Math.min(r.width, innerWidth) } : null; }, g.i);
         r.drag = 'n/a';
         if (box) {
@@ -443,6 +449,35 @@ export async function probeGalleries(browser, url, profileName, { isCopy = false
     }
   } catch (e) { out.error = String(e.message).split('\n')[0]; }
   await ctx.close();
+  return out;
+}
+
+// Blocks whose only movement on the live page is words that flip between two sizes less than a pixel or two apart: code
+// that fits a heading to its box can fail to settle and sizes it again many times a second (a restaurant's headings went
+// 44.6, 44.9, 45.3 px and back). Nobody set that as a movement, and the copy, which fits them once, was held as
+// "moves by itself on the live page but stays still" (cause list, 2027-01-01). Watched frame by frame: the size of some
+// words changes back and forth by under 3 in 100, nothing in the block moves or grows by more than 3 px or 2 in 100 of its width, nothing fades, and
+// there is no animation, film, drawing surface or frame in it. -> the blocks, of those asked, that only flicker.
+// PRESERVE_OFF=textFlicker (gate.mjs)
+export async function textFlickers(browser, url, profileName, ids, { ms = 3000, settle = 2500 } = {}) {
+  const ctx = await browser.newContext({ ...PROFILES[profileName].context }), out = new Set();
+  try {
+    const page = await ctx.newPage(); await page.goto(url, { waitUntil: 'load', timeout: 60000 }).catch(() => {}); await sleep(settle); await hideOverlays(page).catch(() => {});
+    for (const id of ids) {
+      const only = await page.evaluate(async ([id, ms]) => {
+        const e = document.getElementById(id) || document.querySelector(`[data-section-id="${CSS.escape(id)}"]`); if (!e) return false;
+        e.scrollIntoView({ block: 'center', behavior: 'instant' }); await new Promise((r) => setTimeout(r, 1200));
+        if (e.querySelector('video,canvas,iframe') || e.getAnimations({ subtree: true }).some((a) => a.playState === 'running')) return false;
+        const L = [e, ...e.querySelectorAll('*')].slice(0, 400), look = () => { const y = e.getBoundingClientRect().top; return L.map((x) => { const r = x.getBoundingClientRect(), c = getComputedStyle(x); return [r.left, r.top - y, r.width, r.height, +c.opacity * 100, parseFloat(c.fontSize)]; }); };
+        const was = look(), lo = was.map((v) => [...v]), hi = was.map((v) => [...v]); let flips = 0, last = was;
+        for (const t0 = performance.now(); performance.now() - t0 < ms;) { await new Promise((r) => requestAnimationFrame(r)); const now = look();
+          if (now.some((v, i) => Math.abs(v[5] - last[i][5]) > 0.01)) flips++; last = now;
+          now.forEach((v, i) => v.forEach((n, k) => { if (n < lo[i][k]) lo[i][k] = n; if (n > hi[i][k]) hi[i][k] = n; })); }
+        return flips >= 4 && lo.every((v, i) => v.every((n, k) => hi[i][k] - n <= (k === 5 ? 0.03 * n : k === 4 ? 1 : Math.max(3, 0.02 * was[i][2]))));
+      }, [id, ms]).catch(() => false);
+      if (only) out.add(id);
+    }
+  } finally { await ctx.close().catch(() => {}); }
   return out;
 }
 
@@ -715,8 +750,13 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       // Cells over the whole screen, whatever the site is built with (Jeremy, 2026-12-12: no general part of the check may
       // depend on a platform). Where a platform's blocks are known they are watched too, and a cell that falls in a
       // block is dropped at the end in favour of the block's own entry, so a frozen part is reported once.
-      const cells = await page.evaluate(([gSel, cols, rows]) => {
+      // A slideshow that only reaches into a square (under half of it) is left out of that square too: it has its own check,
+      // and the copy's is held still here. The foot of Hazlewood's first photo, 25 px of a 300 px square, was held as "the
+      // photos below stand still" (Shopify working set, 2027-01-02). Other platforms. PRESERVE_OFF=galleryFoot
+      const galleryFoot = otherPlatform() && !ruleOff('galleryFoot');
+      const cells = await page.evaluate(([gSel, cols, rows, foot]) => {
         const gal = [...document.querySelectorAll(gSel)].map((g) => g.getBoundingClientRect());
+        const gals = foot ? [...document.querySelectorAll(foot)].map((g) => g.getBoundingClientRect()) : [];
         const over = (list, c, share) => list.some((g) => Math.max(0, Math.min(c.right, g.right) - Math.max(c.left, g.left)) * Math.max(0, Math.min(c.bottom, g.bottom) - Math.max(c.top, g.top)) > share * c.width * c.height);
         const cw = innerWidth / cols, ch = Math.round(innerHeight / rows), out = [];
         const row0 = Math.ceil(scrollY / ch);
@@ -726,10 +766,10 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
           const cx = c.left + cw / 2, cy = c.top + ch / 2, hit = document.elementFromPoint(cx, cy);
           if (!hit || hit.closest('[data-pv-hid]')) continue;
           const at = window.__preserveAnchor(hit, cx, cy);
-          out.push({ key: `cell:${r}:${k}`, at: { ...at, cell: `${r}:${k}` }, x: Math.round(c.left), y: Math.round(c.top), w: Math.round(cw), h: ch });
+          out.push({ key: `cell:${r}:${k}`, at: { ...at, cell: `${r}:${k}` }, x: Math.round(c.left), y: Math.round(c.top), w: Math.round(cw), h: ch, cut: !foot ? [] : gals.filter((g) => over([g], c, 0)).map((g) => [g.left - 2, g.top - 2, g.right + 2, g.bottom + 2]) });
         }
         return out;
-      }, [GALLERY_SEL + ',' + FILM_SEL, MOTION_COLS, MOTION_ROWS]).catch(() => []);
+      }, [GALLERY_SEL + ',' + FILM_SEL, MOTION_COLS, MOTION_ROWS, galleryFoot ? GALLERY_SEL : '']).catch(() => []);
       // Three pictures a couple of seconds apart; a block moves if it changed between both pairs.
       // And a fourth just after the middle one, MOTION_ALT_MS later, for a second path through the same span: a part
       // that changes on a steady beat is back as it was whenever a gap holds a whole number of its beats, and with
@@ -747,6 +787,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       const changedIn = (a, b, bl) => {
         let changed = 0;
         for (let y = bl.y; y < bl.y + bl.h && y < a.height; y += 2) for (let x = bl.x; x < bl.x + bl.w && x < a.width; x += 2) {
+          if (bl.cut?.some((c) => x >= c[0] && x <= c[2] && y >= c[1] && y <= c[3])) continue;
           const k = (y * a.width + x) * 4;
           if (Math.abs(a.data[k] - b.data[k]) + Math.abs(a.data[k + 1] - b.data[k + 1]) + Math.abs(a.data[k + 2] - b.data[k + 2]) > 48) changed++;
         }
@@ -865,6 +906,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       await page.evaluate(() => { for (const e of document.querySelectorAll('[data-pv-hid]')) { e.style.visibility = e.dataset.pvHid === '-' ? '' : e.dataset.pvHid; delete e.dataset.pvHid; } });
     };
     const entrances = {}; let ahead = new Map();
+    const heldBack = new Map();
     const only = Array.isArray(screens) ? new Set(screens) : null;
     for (let i = 0; i < MOTION_SCREENS && i * vh < h; i++) {
       // A confirming look goes over only the screens it was asked about, each with the two before it so that a part's
@@ -888,6 +930,7 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       if (i) first(await looks());
       await sleep(i < 3 ? 2380 : 1380);
       const B = await looks();
+      if (isCopy && otherPlatform() && !ruleOff('waitedThenCame')) for (const [k, key, o, t, tr] of await page.evaluate(([rows, cols]) => [...document.querySelectorAll('[data-pv-reveal]')].filter((e) => e.__pvLk).map((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e), x = r.left + r.width / 2, y = r.top + r.height / 2; return y < 0 || y > innerHeight || !r.width || (+c.opacity > 0.05 && c.transform === 'none') ? null : [e.__pvLk, `in:${Math.floor((y + scrollY) / Math.round(innerHeight / rows))}:${Math.min(cols - 1, Math.max(0, Math.floor(x / (innerWidth / cols))))}`, +c.opacity, c.transform !== 'none', c.transform]; }).filter(Boolean), [MOTION_ROWS, MOTION_COLS]).catch(() => [])) heldBack.set(k, [key, o, t, tr]);
       await watch();
       // What changed between the two, and not again since (that would be something moving by itself).
       const C = await looks(0.3); ahead = C;
@@ -999,6 +1042,13 @@ export async function probeMotion(browser, url, profileName, { isCopy = false, f
       }
     }
     out.__entrances = entrances;
+    // A part the copy still held back where the check stopped, just short of the spot that sets it off, is above the window
+    // at the next stop: it was never seen coming in, and read as "simply there". Skinolift's words on a film come in 27 px
+    // of scroll later than on the live page, and the stop fell between the two (Shopify, 2027-01-01). Where a part with an
+    // entrance of ours stood waiting, and has come in by the end, that is said (gate.mjs). Other platforms only.
+    // PRESERVE_OFF=waitedThenCame
+    if (heldBack.size) out.__waited = await page.evaluate((W) => { const m = new Map(W), o = {}; for (const e of document.querySelectorAll('[data-pv-reveal]')) { const w = m.get(e.__pvLk); if (!w || o[w[0]]) continue; const c = getComputedStyle(e);
+      if (+c.opacity - w[1] > 0.3 || (w[2] && c.transform !== w[3])) o[w[0]] = 1; } return o; }, [...heldBack]).catch(() => ({}));
     for (const id of focus) {
       if (out[id]) continue;
       const ok = await page.evaluate((id) => {
@@ -1249,15 +1299,19 @@ export async function probePhoneMenu(browser, url, { list = false, shot = null }
 }
 
 // One row of the opened phone menu pressed (menu-levels.mjs pressMenuRow), on a page of its own; or, with row 'shut', what
-// shuts it (pressMenuShut).
-export async function probeMenuRow(browser, url, row, deeper = null) {
-  const ctx = await browser.newContext({ ...PROFILES.mobile.context, ignoreHTTPSErrors: true }), page = await ctx.newPage();
+// shuts it (pressMenuShut), or 'down' for the same part way down the page (pressMenuDown).
+// (On desktop too, where a "Menu" button opens a drawer: prof.)
+export async function probeMenuRow(browser, url, row, deeper = null, prof = 'mobile') {
+  const ctx = await browser.newContext({ ...PROFILES[prof].context, ignoreHTTPSErrors: true }), page = await ctx.newPage();
   try {
     await gotoSteady(page, url, { waitUntil: 'load', timeout: 60000 });
     await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {}); await sleep(2000);
     await page.evaluate(markPromos).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
     if (row === 'shut') return await pressMenuShut(page, async () => (await tapPhoneMenu(page)).state === 'pass');
-    return await pressMenuRow(page, async () => (await tapPhoneMenu(page)).state === 'pass', row, deeper);
+    if (row === 'top') return await readTopButton(page);
+    if (row === 'colours') return await readCardColours(page, { touch: prof === 'mobile' });
+    if (row === 'down') return await pressMenuDown(page, async () => (await tapPhoneMenu(page)).state === 'pass');
+    return await pressMenuRow(page, async () => (await tapPhoneMenu(page)).state === 'pass', row, deeper, prof);
   } catch (e) { return { error: String(e.message).split('\n')[0] }; }
   finally { await ctx.close(); }
 }

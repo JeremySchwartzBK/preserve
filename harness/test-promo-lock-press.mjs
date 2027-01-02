@@ -26,5 +26,12 @@ try {
   };
   assert.deepEqual(await run(false), [true, false], 'the menu the press opened stays open; a lock that comes by itself is still taken off');
   assert.deepEqual(await run(true), [false, false], 'switched off, the menu\'s class went as the pop-up\'s lock');
+  // A sign-up service's own class that lands in the same moment as a press, its pop-up set aside or not there to see
+  // (Puntaloca, 2026-12-30: the desktop copy was saved with it): always the pop-up's.
+  const named = async (off) => { const p = await b.newPage({ viewport: { width: 390, height: 800 } }); await p.setContent(html.replace(/<div data-preserve-promo[^\n]*\n/, '').replace("toggle('menu-open')", "add('klaviyo-prevent-body-scrolling')").replace('body.popup-lock', 'body.klaviyo-prevent-body-scrolling'));
+    if (off) await p.evaluate(() => { window.__pvNoNamedLock = 1; });
+    await p.evaluate(unlockPromoLock, OVERLAY_SELECTORS.join(',')); await p.click('#m'); await sleep(300);
+    const r = await p.evaluate(() => getComputedStyle(document.body).overflowY); await p.close(); return r; };
+  assert.deepEqual([await named(false), await named(true)], ['visible', 'hidden'], 'a lock with a sign-up service\'s name goes, whatever pressed it');
   console.log('promo lock press: ok');
 } finally { await b.close(); }

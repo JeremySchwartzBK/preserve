@@ -26,5 +26,10 @@ try {
   assert.ok(moving.length >= 2 && moving.every((k) => k.startsWith('cell:')), 'the strip on the fourth screen moves on the live page: ' + moving.join(' '));
   assert.ok(moving.every((k) => live[k].at.pageY > 2700), 'and nothing else does: ' + moving.map((k) => live[k].at.pageY).join(','));
   assert.ok(moving.every((k) => copy[k] && !copy[k].moving), 'the same cells are watched in the copy, and found still: ' + moving.map((k) => JSON.stringify(copy[k])).join(' '));
+  // The foot of a slideshow in the square below it says nothing of what stands there (Hazlewood, Shopify, 2027-01-02).
+  fs.mkdirSync(path.join(root, 'foot')); fs.writeFileSync(path.join(root, 'foot', 'desktop.html'), `<!doctype html><style>body{margin:0;height:900px}.my-slideshow{height:325px}p{margin:60px;height:80px;background:#888}</style><div class="my-slideshow"></div><p></p><script>let i=0;setInterval(()=>{document.querySelector('div').style.background=['#c33','#36c','#3a3','#fd0','#222'][i++%5]},900)</script>`);
+  const foot = async (off) => { process.env.PRESERVE_PLATFORM = 'shopify'; process.env.PRESERVE_OFF = off; const m = await probeMotion(browser, at('foot'), 'desktop', { isCopy: true }); delete process.env.PRESERVE_PLATFORM; delete process.env.PRESERVE_OFF; return Object.keys(m).filter((k) => m[k]?.moving); };
+  assert.deepEqual(await foot(''), [], 'the square under the slideshow does not move');
+  assert.ok((await foot('galleryFoot')).length >= 2, 'without the rule it does');
 } finally { await browser.close(); srv.close(); fs.rmSync(root, { recursive: true, force: true }); }
 console.log('ok: motion is watched over the whole page, with or without blocks');

@@ -54,6 +54,7 @@ export const REAL_SWIPERS_BACK = () => {
 };
 import { mathForm, ownMotions } from './own-forms.mjs';
 import { hasHoverRead } from './has-hover.mjs';
+import { fieldFocus } from './field-focus.mjs';
 import { ruleOff } from './rules.mjs';
 
 // A page that loads itself again when its window changes width ("on resize, if the width changed, reload": a snippet
@@ -143,7 +144,17 @@ function covers(a, b) {
   if (a === 'border-radius') return /^border-.+-radius$/.test(b);
   if (a === 'inset') return SIDES.test(b);
   if (LOGICAL[a] && !ruleOff('logicalCovers') && LOGICAL[a].some((x) => b === x || b.startsWith(x + '-'))) return true;
+  if (TWIN[a] === b && otherPlatform() && !ruleOff('logicalTwins')) return true;
   return (ALSO_SETS[a] || []).includes(b);
+}
+// One side under its two names: "padding-bottom" and "padding-block-end" set the same thing, and the one written last
+// holds. Puntaloca's slideshow has a padding-bottom that grows with the window, taken away again by "padding-block-end:
+// 0" at every width; our width rule wrote the grown one alone, and the page under the slideshow stood 80 px lower than
+// live at 1920 and 48 px at 1024 (Shopify, 2027-01-01). Other platforms. PRESERVE_OFF=logicalTwins
+const TWIN = {};
+for (const [f, l] of [['top', 'block-start'], ['bottom', 'block-end'], ['left', 'inline-start'], ['right', 'inline-end']]) {
+  for (const k of ['padding', 'margin']) { TWIN[`${k}-${f}`] = `${k}-${l}`; TWIN[`${k}-${l}`] = `${k}-${f}`; }
+  TWIN[f] = `inset-${l}`; TWIN[`inset-${l}`] = f;
 }
 // Shorthands whose longhands don't start with their name.
 // (The block and inline shorthands also set the sides: "padding-block" resets padding-top and padding-bottom. A hero
@@ -162,7 +173,14 @@ const ALSO_SETS = {
   'place-items': ['align-items', 'justify-items'], 'place-content': ['align-content', 'justify-content'], 'place-self': ['align-self', 'justify-self'],
   font: ['line-height'], columns: ['column-width', 'column-count'],
 };
-function diffDecls(a = [], z = []) {
+// "border-color" and "border-bottom" each set the colour of the bottom line, and neither holds the other whole, so covers
+// says nothing of them. Where the one written changed, the other, kept and written after it on the site, is written
+// again too: Almada's menu tabs say "border-color: currentcolor; border-bottom: 1px solid transparent", and as another
+// tab was tapped our rule put the first back alone, so the line under the tab left stayed (Shopify, 2027-01-01).
+// Other platforms. PRESERVE_OFF=bordersCross
+const ASPECT = /^border-(width|style|color)$/, SIDE = /^border-(top|right|bottom|left|block|inline)(-start|-end)?$/;
+const crosses = (a, b) => ((ASPECT.test(a) && SIDE.test(b)) || (SIDE.test(a) && ASPECT.test(b))) && otherPlatform() && !ruleOff('bordersCross');
+export function diffDecls(a = [], z = []) {
   a = a.filter((x) => !NO_LOOK.has(x[0])); z = z.filter((x) => !NO_LOOK.has(x[0]));
   const am = new Map(a.map((x) => [x[0], x])), zm = new Map(z.map((x) => [x[0], x]));
   const out = [], put = [];
@@ -183,14 +201,29 @@ function diffDecls(a = [], z = []) {
   }
   for (const [k, x] of zm) {
     const y = am.get(k), under = strong.size > 0 && [...strong].some((p) => covers(p, k));
-    if (!y || y[1] !== x[1] || y[2] !== x[2] || again.has(k) || under || put.some((p) => covers(p, k))) out.push([k, x[1], x[2] || !!(y && y[2]) || strong.has(k) || under]), put.push(k);
+    if (!y || y[1] !== x[1] || y[2] !== x[2] || again.has(k) || under || put.some((p) => covers(p, k) || crosses(p, k))) out.push([k, x[1], x[2] || !!(y && y[2]) || strong.has(k) || under]), put.push(k);
   }
   return out;
 }
+// The look of every part now, as diffAll wants it. A large page's looks are ten megabytes, read again for each menu, fold
+// and width (hundreds of times), and handing them over piece by piece took most of this whole step: Sonari ran
+// out of its 29 minutes. The page keeps the looks at rest as text (restLooksKept) and hands over, as one text, only the
+// parts that are not as they were; the others are the very same lists. Other platforms (Shopify, 2027-01-01).
+// PRESERVE_OFF=changedLooksOnly
+const changedOnly = () => otherPlatform() && !ruleOff('changedLooksOnly');
+export const LOOKS_NOW = () => {
+  const now = window.__oc.capture(), was = window.__pvRestLooks; if (!was) return JSON.stringify({ all: now });
+  const ch = {}, gone = []; for (const i in now) if (was[i] !== JSON.stringify(now[i])) ch[i] = now[i];
+  for (const i in was) if (!(i in now)) gone.push(i);
+  return JSON.stringify({ ch, gone });
+};
+export const KEEP_REST_LOOKS = (r) => { const w = {}; for (const i in r) w[i] = JSON.stringify(r[i]); window.__pvRestLooks = w; };
+export function looksFrom(rest, text) { const o = JSON.parse(text); if (o.all) return o.all; const now = { ...rest, ...o.ch }; for (const i of o.gone) delete now[i]; return now; }
+const looksNow = async (page, rest) => (changedOnly() ? looksFrom(rest, await page.evaluate(LOOKS_NOW)) : page.evaluate(() => window.__oc.capture()));
 function diffAll(rest, now, only) {
   const out = {};
   for (const i of only || Object.keys(now)) {
-    const r = rest[i] || {}, n = now[i] || {};
+    const r = rest[i] || {}, n = now[i] || {}; if (r === n) continue;
     for (const ps of new Set([...Object.keys(r), ...Object.keys(n)])) {
       const d = diffDecls(r[ps], n[ps]);
       if (d.length) (out[i] ||= {})[ps] = d;
@@ -454,6 +487,7 @@ async function layoutCss(base, stage, layout, report) {
     });
     const page = await ctx.newPage();
     await page.goto(`${base}/.oc-${layout}.html`, { waitUntil: 'load', timeout: 60000 });
+    if (otherPlatform() && !ruleOff('repeatSheets')) { const n = await page.evaluate(REPEAT_SHEETS_OFF).catch(() => 0); if (n) report.repeatSheets = n; }
     if (process.env.PV_TEST_CORNER) await page.mouse.move(1, 1); // (that older browser's pointer, for the test)
     if (otherPlatform() && !ruleOff('noPointerHere')) await page.mouse.move(-10, -10).catch(() => {});
     await stayPut(page);
@@ -517,18 +551,22 @@ async function layoutCss(base, stage, layout, report) {
       for (const [i, deep] of got) { const g = gone.find((x) => x.i === i); adopted.push({ ...g, sub: deep ? g.sub.map(([j, tag]) => ({ j, tag, cls: ($m(els[j]).attr('class') || '').split(/\s+/).filter(Boolean) })) : [] }); }
       if (adopted.length) report.adopted = adopted.length;
     }
+    await page.evaluate((on) => { window.__pvMeasuredKept = on; }, otherPlatform() && !ruleOff('measuredKept'));
     report.collected = await page.evaluate(() => window.__oc.collect());
     // The class names each stand-in carries at the moment its look is read, taken in the same step as the looks. The
     // saved element's names are not the stand-in's: the owner's code moves a name such as "on" from one piece to the
     // next by itself (a set of quotes that changes every few seconds), so the piece standing in for the one saved as
     // "on" is often not the one that is "on" now. Written under the saved names, the lit look went to the pieces at
     // rest and the look at rest to the lit one: no quote showed, and every photo but the right one (2026-12-22).
-    const [rest, liveCls, restVars] = await page.evaluate((ids) => {
+    if (changedOnly()) await page.evaluate(`window.__pvKeepRest = ${KEEP_REST_LOOKS}`);
+    const atRest = await page.evaluate((ids) => {
       const r = window.__oc.capture(), c = {}, v = {};
       try { for (const b of JSON.parse(document.documentElement.getAttribute('data-pv-mvars')) || []) v[b.n] = (b.o === 'b' ? document.body : document.documentElement).style.getPropertyValue(b.n); } catch { /* none measured */ }
       for (const i of ids) { const e = document.querySelector(`[data-pz="${i}"]`); if (e) c[i] = [...e.classList]; }
-      return [r, c, v];
+      if (!window.__pvKeepRest) return [r, c, v];
+      window.__pvKeepRest(r); return JSON.stringify([r, c, v]);
     }, ruleOff('adoptedLiveNames') ? [] : adopted.flatMap((g) => [g.i, ...g.sub.map((x) => x.j)]));
+    const [rest, liveCls, restVars] = typeof atRest === 'string' ? JSON.parse(atRest) : atRest;
     for (const g of adopted) { if (liveCls[g.i]) g.cls = liveCls[g.i]; for (const x of g.sub) if (liveCls[x.j]) x.cls = liveCls[x.j]; }
     // Elements the owner's code had already taken out of the page when we measured (the real Swiper throws away the
     // saved copies of its end slides and makes new ones): nothing was measured for them. See "twin" in the rewrite.
@@ -565,12 +603,22 @@ async function layoutCss(base, stage, layout, report) {
     // from 1,100 down; ours stayed 30 px. Webflow round 1, 2026-12-10). Those values are written per width, marked
     // important because nothing else outranks a style attribute.
     const inl0 = await page.evaluate(() => window.__oc.inlineVarDecls()), inlineWidth = [];
+    // An !important declaration a width no longer has gives way to the element's own style attribute where that sets the
+    // property, not to the browser's default: Fiesta Factory writes its colour grid three times, each style="display:grid"
+    // and hidden at the other widths by "display:none!important". Ours put the one for 1,024 back as a plain block, one
+    // colour under the other, 13,468 tall for 544 (Shopify set 3, 2026-12-30). PRESERVE_OFF=ownStyleBack
+    const toOwnStyle = async (d) => {
+      const want = []; for (const i in d) for (const x of d[i][''] || []) if (x[1] === 'revert' && x[2]) want.push([i, x[0]]);
+      if (!want.length || ruleOff('ownStyleBack')) return;
+      const own = await page.evaluate((want) => want.map(([i, k]) => { const e = document.querySelector(`[data-pz="${i}"][style]`), v = e && e.style.getPropertyValue(k); return v && !v.includes('var(') && !e.style.getPropertyPriority(k) ? v : null; }), want);
+      want.forEach(([i, k], n) => { if (own[n] !== null) d[i][''].find((x) => x[0] === k && x[1] === 'revert')[1] = own[n]; });
+    };
     for (const [a, z] of ranges) {
       if (W >= a && W <= z) continue;
       const w = Math.min(z, Math.max(a, Math.round((a + Math.min(z, a + 400)) / 2)));
       await page.setViewportSize({ width: w, height: H }); await sleep(250); await swipersBack();
-      const now = await page.evaluate(() => window.__oc.capture());
-      const d = diffAll(rest, now);
+      const now = await looksNow(page, rest);
+      const d = diffAll(rest, now); await toOwnStyle(d);
       if (Object.keys(d).length) widthRules.push({ media: `(min-width:${a}px)${z < hi ? ` and (max-width:${z}px)` : ''}`, d });
       const inlW = await page.evaluate(() => window.__oc.inlineVarDecls()), di = {};
       for (const i in inl0) for (const k in inl0[i]) if (inlW[i]?.[k] !== undefined && inlW[i][k] !== inl0[i][k]) (di[i] ||= {})[k] = inlW[i][k];
@@ -581,15 +629,20 @@ async function layoutCss(base, stage, layout, report) {
 
     // Reduced motion (people who ask their system for less movement).
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    const rm = diffAll(rest, await page.evaluate(() => window.__oc.capture()));
+    const rm = diffAll(rest, await looksNow(page, rest));
     await page.emulateMedia({ reducedMotion: 'no-preference' });
 
     // Ancestors and preceding siblings, for placing state rules on the element whose attributes changed.
-    const tree = await page.evaluate(() => [...document.querySelectorAll('[data-pz]')].map((e) => {
-      const up = []; for (let x = e; x && x.nodeType === 1; x = x.parentElement) if (x.hasAttribute('data-pz')) up.push(+x.getAttribute('data-pz'));
-      const sib = up.map((a) => { const s = []; for (let x = document.querySelector(`[data-pz="${a}"]`).previousElementSibling; x; x = x.previousElementSibling) if (x.hasAttribute('data-pz')) s.push(+x.getAttribute('data-pz')); return s; });
-      return { i: +e.getAttribute('data-pz'), up, sib };
-    }));
+    // (Each part's list of siblings is made once and shared by all it holds: worked out anew for every part and each of
+    // its ancestors, a page of 11,000 parts took 42 s here on each layout. Milu Party Store, 2026-12-30.)
+    const tr = await page.evaluate(() => {
+      const first = new Map(), sib = {}, t = [], all = [...document.querySelectorAll('[data-pz]')];
+      for (const e of all) { const a = +e.getAttribute('data-pz'); if (!first.has(a)) first.set(a, e); }
+      for (const [a, e] of first) { const s = []; for (let x = e.previousElementSibling; x; x = x.previousElementSibling) if (x.hasAttribute('data-pz')) s.push(+x.getAttribute('data-pz')); sib[a] = s; }
+      for (const e of all) { const up = []; for (let x = e; x && x.nodeType === 1; x = x.parentElement) if (x.hasAttribute('data-pz')) up.push(+x.getAttribute('data-pz')); t.push([+e.getAttribute('data-pz'), up]); }
+      return { sib, t };
+    });
+    const tree = tr.t.map(([i, up]) => ({ i, up, sib: up.map((a) => tr.sib[a]) }));
     const T = new Map(tree.map((t) => [t.i, t]));
     const unique = new Set();
     const stateRules = [], dropActs = new Set(), actTall = {};
@@ -617,7 +670,7 @@ async function layoutCss(base, stage, layout, report) {
     // A level's rules stand over those of the menu it opens inside, whichever of their marks is the longer.
     const levelSel = (deep) => (E, ch) => `.u${E}`.repeat(3 * deep) + stateSel0(E, ch);
     let actLog = null, levLog = null;
-    function addState(name, d, changed, prefix = '', stateSel = stateSel0) {
+    function addState(name, d, changed, prefix = '', stateSel = stateSel0, tell = null) {
       let n = 0, orphan = 0;
       for (const i in d) {
         const t = T.get(+i); if (!t) continue;
@@ -627,6 +680,7 @@ async function layoutCss(base, stage, layout, report) {
           if (changed[a]) sel = stateSel(a, changed[a]) + (a === +i ? '' : ` .u${i}`), unique.add(a), mark = a;
           else { const s = t.sib[k].find((x) => changed[x]); if (s !== undefined) { mark = s; sel = stateSel(s, changed[s]) + ` ~ .u${a}` + (a === +i ? '' : ` .u${i}`); unique.add(s); unique.add(a); } }
         }
+        if (sel && tell) { const more = tell(+i, t, changed, mark); if (more) sel = `${more} ${sel}`; }
         // Otherwise the element whose attributes changed sits elsewhere: a following sibling or a cousin, which plain
         // selectors can't reach (Colorize, Nov 19: a slideshow's pagers toggle and the slides beside them fade).
         // Key the rule on their nearest common ancestor holding the changed element in its new state.
@@ -652,7 +706,7 @@ async function layoutCss(base, stage, layout, report) {
       report.states[name] = { changed: Object.keys(changed).length, rules: n, orphans: orphan };
     }
     report.states = {};
-    const capture = () => page.evaluate(() => window.__oc.capture());
+    const capture = () => looksNow(page, rest);
 
     // Entrance animations: the "not yet shown" state.
     if (await page.evaluate(() => !!document.querySelector('.preFade,.preSlide,.preScale,.preClip,.preFlex'))) {
@@ -848,8 +902,27 @@ async function layoutCss(base, stage, layout, report) {
         for (const x of [...a.tokens].sort()) s += now.has(x) ? '.' + esc(x) : `:not(.${esc(x)})`;
         return s;
       };
+      // The nearest mark can read the same at two steps while the look comes from another further out: Homebred's product
+      // rows say "at_end" on the row after every move and "data-at-end" on the whole slideshow at the last slide only, so
+      // the "next" arrow was hidden from the first press on (Shopify, 2027-01-01). Where a part looks different at two
+      // steps whose nearest mark is the same, the next mark out that tells them apart is asked for too. Other platforms.
+      // PRESERVE_OFF=stepMarksBoth
+      const whole = otherPlatform() && !ruleOff('stepMarksBoth') ? [{ ch: {}, d: {} }, ...runs.filter((r) => typeof r.i === 'number')] : [];
+      const marksOut = (t) => t.up.flatMap((a, k) => (all[a] ? [{ m: a, k }] : (() => { const s = t.sib[k].find((x) => all[x]); return s === undefined ? [] : [{ m: s, k, by: a }]; })()));
+      const tell = !whole.length ? null : (i, t, ch, mark) => {
+        const out = marksOut(t), marks = out.slice(out.findIndex((o) => o.m === mark)); if (marks.length < 2 || marks[0].m !== mark) return null;
+        const look = (r) => JSON.stringify(r.d[i] || {}), says = (m, c) => galSel(m, c[m] || {}), here = JSON.stringify((whole.find((r) => r.ch === ch) || { d: {} }).d[i] || {});
+        let same = whole.filter((r) => says(marks[0].m, r.ch) === says(marks[0].m, ch));
+        if (!whole.some((r) => r.ch === ch) || same.every((r) => look(r) === here)) return null;
+        for (const o of marks.slice(1)) {
+          if (!same.filter((r) => says(o.m, r.ch) === says(o.m, ch)).every((r) => look(r) === here)) continue;
+          unique.add(o.m); if (o.by !== undefined) unique.add(o.by); report.stepMarksBoth = (report.stepMarksBoth || 0) + 1;
+          return galSel(o.m, ch[o.m] || {}) + (o.by === undefined ? '' : ` ~ .u${o.by}`);
+        }
+        return null;
+      };
       let rules = 0, orphans = 0;
-      for (const r of runs) { addState(`gallery-${gi}-${r.i}`, r.d, r.ch, '', galSel); rules += report.states[`gallery-${gi}-${r.i}`].rules; orphans += report.states[`gallery-${gi}-${r.i}`].orphans; delete report.states[`gallery-${gi}-${r.i}`]; }
+      for (const r of runs) { addState(`gallery-${gi}-${r.i}`, r.d, r.ch, '', galSel, tell); rules += report.states[`gallery-${gi}-${r.i}`].rules; orphans += report.states[`gallery-${gi}-${r.i}`].orphans; delete report.states[`gallery-${gi}-${r.i}`]; }
       report.states[`gallery-${gi}`] = { steps: runs.length, rules, orphans };
     }
 
@@ -863,6 +936,13 @@ async function layoutCss(base, stage, layout, report) {
       if (otherPlatform() && !ruleOff('levelsOwnMark')) levLog = [];
       const levCh = {};
       const levelDecls = {}; // what each opened state sets, and its parts with no mark but one an inner level takes
+      // Words a state writes into a part that held none stay there as it goes (our player has nothing to put back), so
+      // the next state was compared with a part already filled: Almada's menu has one title line for five rows, hidden
+      // while it is empty, and only the first row's level showed it (Shopify, 2026-12-30). The words are put back after
+      // each. Other platforms. PRESERVE_OFF=actWordsBack
+      const wordsBack = otherPlatform() && !ruleOff('actWordsBack');
+      if (wordsBack) await page.evaluate(() => { const m = window.__pvWords0 = new Map(); let D = []; try { D = JSON.parse(document.getElementById('preserve-acts-data').textContent); } catch {}
+        for (const d of D) for (const id in d.ch || {}) if (d.ch[id].w) { const e = document.querySelector(`[data-pv-at="${id}"]`); if (e && !e.childElementCount && !m.has(e)) m.set(e, e.textContent); } });
       for (let i = 0; i < nActs; i++) {
         // A level inside an opened menu (menu-levels.mjs) is drawn with what it opens inside open, and told from that.
         const over = await page.evaluate((i) => { const D = JSON.parse(document.getElementById('preserve-acts-data').textContent), l = []; for (let d = D[i]; d && d.k === 'n';) { const j = D.findIndex((x) => x.id === d.in); if (j < 0) break; l.unshift(j); d = D[j]; } return l; }, i);
@@ -947,7 +1027,7 @@ async function layoutCss(base, stage, layout, report) {
         // numbers ("8.44px * 100 - 106px"): its first part is this window, so it is written as any window's. Other platforms. PRESERVE_OFF=actsWindowTall
         if (otherPlatform() && !ruleOff('actsWindowTall')) {
           const TALL = /^calc\(100dvh - \(?([\d.]+)px\)?\)$/, OWN = /^calc\(\(?(?:([\d.]+)px ?\* ?100|100 ?\* ?([\d.]+)px|([\d.]+)px)\)? - \(?([\d.]+)px\)?\)$/;
-          const lessThan = ([pk, pv]) => (pk !== 'height' ? null : TALL.test(pv) ? +TALL.exec(pv)[1] : ((m) => (m && Math.abs((m[1] ?? m[2] ? 100 * (m[1] ?? m[2]) : +m[3]) - H) <= 1 ? +m[4] : null))(OWN.exec(pv)));
+          const lessThan = ([pk, pv0], pv = String(pv0).replace(/var\(--[\w-]+, ([^()]+)\)/g, '$1')) => (pk !== 'height' ? null : TALL.test(pv) ? +TALL.exec(pv)[1] : ((m) => (m && Math.abs((m[1] ?? m[2] ? 100 * (m[1] ?? m[2]) : +m[3]) - H) <= 1 ? +m[4] : null))(OWN.exec(pv)));
           const cand = Object.keys(dd).flatMap((k) => (dd[k][''] || []).filter((x) => lessThan(x) !== null).map((x) => [k, lessThan(x), !TALL.test(x[1])]));
           const less = cand.length ? await page.evaluate(([i, cand]) => {
             const d = JSON.parse(document.getElementById('preserve-acts-data').textContent)[i] || { ch: {} }, out = {};
@@ -1016,6 +1096,14 @@ async function layoutCss(base, stage, layout, report) {
             for (const at in ch[k]) if (at === 'class') { const c = ch[k][at].map(words); if (c[0].split(' ').sort().join(' ') !== c[1].split(' ').sort().join(' ')) less[at] = c; } else if (!loose[k].a.includes(at)) less[at] = ch[k][at];
             if (Object.keys(less).length) asked[k] = less; else (levelDecls[i] ||= { by: new Set(), dd: null }).by.add(+k);
           }
+          // Where it was the only mark of its part, and the menu has put a lasting one on another part (Burnside: the
+          // page's body says "modal-active" as long as the menu is open, the header's data-tab-index goes at the first
+          // press inside), the menu is told by those alone. Its dark back, search box and links went as a row opened
+          // (held-back stores, 2026-12-30). Other platforms. PRESERVE_OFF=levelMarksElsewhere
+          if (!over.length && otherPlatform() && !ruleOff('levelMarksElsewhere')) {
+            const only = Object.keys(asked).filter((k) => levelDecls[i]?.by.has(+k)), lasting = Object.keys(asked).some((k) => !only.includes(k) && T.get(+k));
+            if (only.length && lasting) { for (const k of only) delete asked[k]; report.levelMarksElsewhere = (report.levelMarksElsewhere || 0) + only.length; }
+          }
         }
         // Nor a mark a level puts back as it stands with the whole menu shut: asked for alone, the level's look came on
         // with the menu itself. Dorina's second list goes from current="true" to "false" as the third one opens, as it
@@ -1054,6 +1142,7 @@ async function layoutCss(base, stage, layout, report) {
         }
         await page.evaluate((i) => window.__pvAct(i, 0), i); await revert(ch);
         if (over.length) { for (const j of [...over].reverse()) await page.evaluate((j) => window.__pvAct(j, 0), j); await revert(overCh); }
+        if (wordsBack) await page.evaluate(() => { for (const [e, t] of window.__pvWords0) if (!e.childElementCount && e.textContent !== t) e.textContent = t; });
       }
       // A mark two states share does not tell them apart. Tenn Travel's one panel serves its search bar, menu and cart:
       // search and menu both hide the search box ("hidden"), the nearest changed part to the panel, so the search
@@ -1072,6 +1161,14 @@ async function layoutCss(base, stage, layout, report) {
             const a = t.up[k], tail = a === +e.i ? '' : ` .u${e.i}`;
             if (own(a)) { sel = stateSel0(a, mine[a]) + tail; unique.add(a); }
             else { const s = t.sib[k].find(own); if (s !== undefined) { sel = stateSel0(s, mine[s]) + ` ~ .u${a}` + tail; unique.add(s); unique.add(a); } }
+          }
+          // (Or one that stands anywhere else on the page: Almada's shade gets the same class from its menu and its cart, and a
+          // rule of the site's, "no shade while the menu is open", asks for the menu, which comes later in the page. Drawn for
+          // the cart, the shade lay over the open menu and took every press; Shopify, 2026-12-30. PRESERVE_OFF=actsMarkElsewhere)
+          if (!sel && !ruleOff('actsMarkElsewhere')) {
+            let best = null;
+            for (const x in mine) { const tx = T.get(+x); if (!tx || !own(x)) continue; const ups = new Set(tx.up), k = t.up.findIndex((a) => ups.has(a)); if (k >= 0 && (!best || k < best.k)) best = { k, x: +x }; }
+            if (best) { const a = t.up[best.k]; sel = `.u${a}:has(${stateSel0(best.x, mine[best.x])})${a === +e.i ? '' : ` .u${e.i}`}`; unique.add(a); unique.add(best.x); }
           }
           if (sel) { stateRules[e.at] = `${sel}${e.ps}{${e.text}}`; n++; }
         }
@@ -1427,6 +1524,15 @@ async function layoutCss(base, stage, layout, report) {
     const cdp = await ctx.newCDPSession(page); await cdp.send('DOM.enable'); await cdp.send('CSS.enable');
     const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
     let hoverRules = 0;
+    // Dots beside each other, one of them marked as the current one ("swiper-pagination-bullet-active"): what the pointer does
+    // to that one is the mark's, which moves on with the slideshow. Tied to the element, the faint ring round Robags' current
+    // dot came on the first dot only, current or not (Shopify working set, 2027-01-01). Other platforms. PRESERVE_OFF=hoverOfMark
+    const marked = otherPlatform() && !ruleOff('hoverOfMark') ? await page.evaluate((list) => { const on = new Set(list), out = [], seen = new Set();
+      for (const e of document.querySelectorAll('[data-pz]')) { const up = e.parentElement; if (!on.has(+e.dataset.pz) || !up || seen.has(up)) continue; seen.add(up);
+        const l = [...up.children].filter((x) => x.localName === e.localName && on.has(+x.dataset.pz)); if (l.length < 2 || l.some((x) => x.textContent.trim().length > 3)) continue;
+        const marks = [...new Set(l.flatMap((x) => [...x.classList]))].filter((c) => /(^|[-_])(active|selected|current)$/i.test(c) && l.filter((x) => x.classList.contains(c)).length === 1);
+        if (marks.length === 1) out.push({ mark: marks[0], lit: +l.find((x) => x.classList.contains(marks[0])).dataset.pz, l: l.map((x) => +x.dataset.pz) }); }
+      return out; }, targets.list) : [], dotHover = new Map();
     for (const t of targets.list) {
       const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `[data-pz="${t}"]` });
       if (!nodeId) continue;
@@ -1442,8 +1548,17 @@ async function layoutCss(base, stage, layout, report) {
         else { const k = ti.up.findIndex((a, k) => ti.sib[k].includes(t)); if (k >= 0) rel = `.u${t}:hover ~ ` + (ti.up[k] === +i ? `.u${i}` : `.u${ti.up[k]} .u${i}`), unique.add(ti.up[k]); }
         if (!rel) continue;
         unique.add(t); unique.add(+i);
+        if (+i === t && marked.some((g) => g.l.includes(t))) { dotHover.set(t, d[i]); continue; }
         for (const ps in d[i]) { stateRules.push(`${rel}${ps}{${ser(d[i][ps])}}`); hoverRules++; }
       }
+    }
+    for (const g of marked) {
+      const dim = g.l.filter((t) => t !== g.lit), say = (d) => JSON.stringify(Object.entries(d || {}).map(([ps, v]) => [ps, ser(v)]).sort());
+      // (Only where the others agree among themselves and the marked one differs from them; else each keeps its own.)
+      const moves = dim.every((t) => say(dotHover.get(t)) === say(dotHover.get(dim[0]))) && say(dotHover.get(g.lit)) !== say(dotHover.get(dim[0]));
+      const put = (t, sel, d) => { for (const ps in d || {}) { stateRules.push(`.u${t}${sel}:hover${ps}{${ser(d[ps])}}`); hoverRules++; } };
+      for (const t of g.l) { unique.add(t); if (!moves) { put(t, '', dotHover.get(t)); continue; }
+        put(t, `.${esc(g.mark)}`, dotHover.get(g.lit)); put(t, `:not(.${esc(g.mark)})`, dotHover.get(dim[0])); }
     }
     // And what it changes in the box around it (has-hover.mjs). Other platforms. PRESERVE_OFF=hasHover
     let around = 0;
@@ -1454,6 +1569,18 @@ async function layoutCss(base, stage, layout, report) {
       stateRules.push(`.u${h.box}:has(.u${h.x}:hover)${h.sub === h.box ? '' : ` .u${h.sub}`}${h.ps}{${text}}`);
     }
     report.hover = { targets: targets.list.length, of: targets.total, rules: hoverRules, ...(around ? { around } : {}) };
+    // A field being typed in (field-focus.mjs). Other platforms. PRESERVE_OFF=fieldFocus
+    if (otherPlatform() && !ruleOff('fieldFocus')) {
+      const fields = await fieldFocus(page, cdp, root.nodeId).catch(() => []);
+      for (const f of fields) {
+        if (![f.x, f.sub, f.box ?? f.x].every((i) => T.has(i))) continue;
+        const text = ser(f.d); if (!text) continue;
+        unique.add(f.x); unique.add(f.sub); if (f.box != null) unique.add(f.box);
+        const on = `.u${f.x}${f.seen ? ':focus-visible' : ':focus'}`;
+        stateRules.push(`${f.how === 'self' ? on : f.how === 'after' ? `${on} ~ .u${f.sub}` : `.u${f.box}:focus-within${f.sub === f.box ? '' : ` .u${f.sub}`}`}${f.ps}{${text}}`);
+      }
+      if (fields.length) report.fieldFocus = fields.length;
+    }
 
     const inline = await page.evaluate(() => window.__oc.inlineVars());
     const attrVars = ruleOff('attrVars') ? {} : await page.evaluate(() => window.__oc.attrVars()).catch(() => ({}));
@@ -1485,7 +1612,7 @@ async function layoutCss(base, stage, layout, report) {
     // one kept, so which rule wins where two apply stays as it was.
     const adoptedRules = [], adoptedAt = adopted.length ? new Map(els.map((el, i) => [el, i])) : new Map();
     for (const g of adopted) {
-      const name = (tag, cls) => tag + cls.map((c) => '.' + CSS_ESC(rename(c))).join('');
+      const name = (tag, cls) => tag + cls.map((c) => '.' + esc(rename(c))).join('');
       const root = `.u${g.p}>${name(g.tag, g.cls)}`;
       unique.add(g.p);
       for (const [ps, d] of Object.entries(rest[g.i] || {})) adoptedRules.push(`${root}${ps}{${ser(d)}}\n`);
@@ -1622,17 +1749,22 @@ async function layoutCss(base, stage, layout, report) {
     // own --animation-distance), which our classes don't carry: chelsey arce's project strip stood still, 2026-11-17.
     // They're kept as written, and each element playing one gets those custom properties with its own values.
     const varKf = Object.keys(kf).filter((n) => /var\(/.test(kf[n]));
+    const followVars = new Set();
     if (varKf.length) {
       const want = Object.fromEntries(varKf.map((n) => [n, [...new Set([...kf[n].matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]))]]));
-      const vals = await page.evaluate((want) => {
-        const out = {};
+      // (A value the site's script works out anew for each window width stays with the part it is written on, and follows
+      // the window there: data-pv-wsv, capture.mjs widthSizes. Rule keyframeVars.)
+      const [vals, follow] = await page.evaluate((want) => {
+        const out = {}, follow = new Set(), tab = new Map([...document.querySelectorAll('[data-pv-wsv]')].map((e) => { try { return [e, JSON.parse(e.getAttribute('data-pv-wsv'))]; } catch { return [e, {}]; } }));
+        const follows = (e, p, v) => { for (let x = e; x; x = x.parentElement) if (x.style && x.style.getPropertyValue(p)) return !!(tab.get(x) && tab.get(x)[p]) && x.style.getPropertyValue(p).trim() === v; return false; };
         for (const e of document.querySelectorAll('[data-pz]')) {
           const cs = getComputedStyle(e), d = {};
-          for (const n of cs.animationName.split(',').map((x) => x.trim())) for (const p of want[n] || []) { const v = cs.getPropertyValue(p).trim(); if (v) d[p] = v; }
+          for (const n of cs.animationName.split(',').map((x) => x.trim())) for (const p of want[n] || []) { const v = cs.getPropertyValue(p).trim(); if (v && follows(e, p, v)) follow.add(p); else if (v) d[p] = v; }
           if (Object.keys(d).length) out[e.getAttribute('data-pz')] = d;
         }
-        return out;
+        return [out, [...follow]];
       }, want);
+      follow.forEach((p) => followVars.add(p));
       for (const [i, d] of Object.entries(vals)) { unique.add(+i); css += `.u${i}{${Object.entries(d).map(([k, v]) => `${k}:${v}`).join(';')}}\n`; }
     }
     let kfCss = '', kn = 0;
@@ -1737,6 +1869,10 @@ async function layoutCss(base, stage, layout, report) {
     // The class names our scroll-following stand-in switches, renamed as on the elements themselves.
     $('[data-pv-tcyc]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-tcyc')); c.v = c.v.map(rename); c.seq = c.seq.map((s) => s.map(rename)); $(el).attr('data-pv-tcyc', JSON.stringify(c)); } catch {} });
     $('[data-pv-tp]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-tp')); c.v = (c.v || []).map(rename); c.s = c.s.map((s) => s.map(rename)); $(el).attr('data-pv-tp', JSON.stringify(c)); } catch {} });
+    // The custom properties a kept animation reads join the part's table of sizes by window width; the others go.
+    $('[data-pv-wsv]').each((_, el) => { const e = $(el); let V = {}, T = null; try { V = JSON.parse(e.attr('data-pv-wsv')); T = JSON.parse(e.attr('data-pv-ws') || 'null'); } catch {} e.removeAttr('data-pv-wsv');
+      const take = Object.keys(V).filter((p) => followVars.has(p)); if (!take.length) return;
+      T ||= { '~': V['~'] }; for (const p of take) T[p] = V[p]; e.attr('data-pv-ws', renameText(JSON.stringify(T))); report.keyframeVars = (report.keyframeVars || 0) + take.length; });
     // And the class names a part carries at some window widths only (build.mjs WIDTH_SIZES_SCRIPT, listed with a dot).
     $('[data-pv-ws]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-ws')), o = {}; let any = false; for (const k in c) { const r = k[0] === '.' ? '.' + rename(k.slice(1)) : k; if (r !== k) any = true; o[r] = c[k]; } if (any) $(el).attr('data-pv-ws', JSON.stringify(o)); } catch {} });
     $('[data-pv-spy]').each((_, el) => { try { const c = JSON.parse($(el).attr('data-pv-spy')); c.v = c.v.map(rename); c.s0 = c.s0.map(rename); if (c.o) c.o = c.o.map(rename); for (const b of c.b) b[2] = b[2].map(rename); $(el).attr('data-pv-spy', JSON.stringify(c)); } catch {} });
@@ -1749,6 +1885,7 @@ async function layoutCss(base, stage, layout, report) {
     $('*').contents().add($.root().contents()).filter((_, n) => n.type === 'comment').remove();
     if (Object.keys(actTall).length) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); for (const i in actTall) for (const id in actTall[i]) for (const n in actTall[i][id]) if (d[i]?.ch?.[id]?.s?.[n]) d[i].ch[id].s[n][1] = actTall[i][id][n]; $(el).text(JSON.stringify(d)); });
     if (dropActs.size) $('#preserve-acts-data').each((_, el) => { const d = JSON.parse($(el).html() || '[]'); $(el).text(JSON.stringify(d.filter((_, i) => !dropActs.has(i)))); });
+    if (css.includes('var(--pvm-')) $('html').attr('data-pv-mw', String(PROFILES[layout].context.viewport.width));
     $('head').append(`<style id="pv-css">${css}</style>`);
     // (Set in the head, so the first picture of the page is already the one before the entrance.)
     if (spyOpen != null) $('head').append(`<script id="preserve-spy-open">if(!window.__pvStill&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&!location.hash)document.documentElement.setAttribute('data-pv-spys',window.__pvSpyOpen=${JSON.stringify(spyOpen).replace(/</g, '\\u003c')})</script>`);
@@ -1905,6 +2042,24 @@ export async function shots(base, layout, name) {
     return out;
   } finally { await browser.close(); }
 }
+// A stylesheet the page loads again further down: a store theme links a section's styles in every section that uses them
+// (Milu's phone page: 231 links to 50 files), and each was read in full for every look of every menu and fold (Shopify,
+// 2027-01-01; what took the time was mostly the handing over, see looksNow). What an earlier copy
+// says, the last one says again with the same weight and later, so an earlier one never decides anything: it is switched
+// off while we read. Not a sheet with cascade layers in it, whose order the first copy sets. -> how many.
+// Other platforms. PRESERVE_OFF=repeatSheets
+export const REPEAT_SHEETS_OFF = () => {
+  const last = new Map(), L = [...document.querySelectorAll('link[rel~="stylesheet" i][href]')].filter((l) => l.sheet && !l.disabled && !/alternate/i.test(l.rel));
+  const key = (l) => l.href + '|' + (l.media || 'all'); for (const l of L) last.set(key(l), l);
+  const layered = (rs) => { for (const r of rs) if (/^CSSLayer/.test(r.constructor.name) || r.layerName != null || (r.cssRules && !r.selectorText && layered(r.cssRules))) return true; return false; };
+  const no = new Map(); let n = 0;
+  for (const l of L) { const k = key(l); if (last.get(k) === l) continue; if (!no.has(k)) { let y = true; try { y = layered(last.get(k).sheet.cssRules); } catch {} no.set(k, y); } if (!no.get(k)) { l.disabled = true; n++; } }
+  // The same for a section's own style block, written out again with each card (Sonari: 305 blocks, 42 different ones).
+  const S = [...document.querySelectorAll('style')].filter((e) => e.sheet && !e.id && !e.sheet.disabled && e.textContent.trim()), sk = (e) => (e.media || 'all') + '|' + e.textContent, lastS = new Map();
+  for (const e of S) lastS.set(sk(e), e);
+  for (const e of S) { const l = lastS.get(sk(e)); if (l === e) continue; let y = true; try { y = layered(l.sheet.cssRules); } catch {} if (!y) { e.textContent = ''; n++; } }
+  return n;
+};
 const EXTRA_WIDTHS = { desktop: [1024, 1280, 1920], mobile: [360, 430] };
 export function pctDiff(a, b, masks = []) {
   const A = PNG.sync.read(a), B = PNG.sync.read(b);

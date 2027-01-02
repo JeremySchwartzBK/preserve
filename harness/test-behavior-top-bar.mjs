@@ -18,7 +18,7 @@ section{height:${short ? 300 : 900}px}section:nth-child(odd){background:#eee}</s
 <section data-section-id="a"><p>One</p></section><section data-section-id="b"><p>Two</p></section><section data-section-id="c"><p>Three</p></section><section data-section-id="d"><p>Four</p></section><section data-section-id="e"><p>End</p></section>
 <script>${held === 2 ? "hd.style.cssText='position:fixed;top:0;left:0;right:0;transform:translateY(-100%)';hd.setAttribute('data-pv-dir','{}');hd.textContent='Store'" : held === 6 ? "hd.classList.add('stuck');hd.setAttribute('data-pv-dir','{}')" : held === 3 ? "addEventListener('scroll',function(){hd.classList.toggle('stuck',scrollY>810)},{passive:true})" : held === 5 ? "var y0=0;addEventListener('scroll',function(){var up=scrollY<y0;y0=scrollY;hd.style.cssText=up&&scrollY>0?'position:sticky;top:0':''},{passive:true})" : held === 4 ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck');hd.style.background='none';hd.style.pointerEvents='none';hd.firstElementChild.style.cssText=scrollY>1200?'display:block;transform:translateY(-100px)':''},{passive:true})" : held ? "addEventListener('scroll',function(){if(scrollY>0)hd.classList.add('stuck')},{passive:true})" : ''}</script></body></html>`;
 for (const [name, held, short] of [['live', 1, 0], ['good', 1, 0], ['lost', 0, 0], ['liveshort', 1, 1], ['lostshort', 0, 1], ['lostdir', 2, 0], ['livelate', 3, 0], ['liveslid', 4, 0], ['liveback', 5, 0], ['dirstuck', 6, 0]]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index.html', 'desktop.html']) fs.writeFileSync(path.join(dir, name, f), html(held, short)); }
-for (const [name, css] of [['liveheader', ''], ['awayheader', 'header{transform:translateY(-100%)}']]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index', 'desktop']) fs.writeFileSync(path.join(dir, name, f + '.html'), `<!doctype html><style>body{margin:0}header{height:70px}section{height:400px}${css}</style><header><a href="/">Store</a> <button>Menu</button></header><section>One</section><section>Two</section>`); }
+for (const [name, css] of [['liveheader', ''], ['awayheader', 'header{transform:translateY(-100%)}'], ['fadeheader', '@keyframes in{from{opacity:0}to{opacity:1}}header{animation:in 1s 1.3s both}']]) { fs.mkdirSync(path.join(dir, name)); for (const f of ['index', 'desktop']) fs.writeFileSync(path.join(dir, name, f + '.html'), `<!doctype html><style>body{margin:0}header{height:70px}section{height:400px}${css}</style><header><a href="/">Store</a> <button>Menu</button></header><section>One</section><section>Two</section>`); }
 const srv = await serve(dir), base = `http://127.0.0.1:${srv.address().port}`;
 const browser = await launch();
 try {
@@ -55,6 +55,12 @@ try {
   assert.equal(compareBehavior(hd, away, 'desktop')['top-bar-missing'].length, 1, 'found');
   assert.deepEqual([compareBehavior(opens, opens, 'desktop'), compareBehavior(shut, opens, 'desktop'), compareBehavior(shut, shut, 'desktop')].map((r) => r['top-bar-missing'].length), [0, 0, 0], 'there on both, only in the copy, or on neither: not this');
   process.env.PRESERVE_OFF = 'topBarMissing'; assert.deepEqual(compareBehavior(hd, away, 'desktop')['top-bar-missing'], [], 'rule off'); delete process.env.PRESERVE_OFF;
+  // A header that fades in as the page opens, on both alike, is read once its opening has played: Oscar Health's comes
+  // in 1.3 s after the page opens, and the copy, served in an instant, was read before it began (2026-12-30).
+  const fade = await probe('fadeheader', true);
+  assert.equal(fade.atTop.n, 2, 'read after its opening: ' + JSON.stringify(fade.atTop));
+  assert.equal(compareBehavior(hd, fade, 'desktop')['top-bar-missing'].length, 0, 'not held');
+  process.env.PRESERVE_OFF = 'topBarOpening'; assert.equal((await probe('fadeheader', true)).atTop.n, 0, 'switch off: read at once'); delete process.env.PRESERVE_OFF;
   // It is its own: a header that leaves on the live page and stays over the copy all the way down (Lobie, 2026-12-23).
   assert.equal(compareBehavior(lost, live, 'desktop')['top-bar-stays'].length, 1, 'a bar only the copy holds is found');
   assert.deepEqual(compareBehavior(live, good, 'desktop')['top-bar-stays'], [], 'one both hold is not');
@@ -92,6 +98,12 @@ try {
     const r = await probeHeaderMenus(p); await p.close(); return r; };
   const both = await menus([1, 2]), one = await menus([1]);
   assert.ok(both['menu 1'] >= 2 && both['menu 2'] >= 2 && both.about === 0, 'two menus open, a plain link does not: ' + JSON.stringify(both));
+  // A window that comes by itself while an item is pointed at, and stays, is no menu of that item's (Fiesta Factory).
+  const popup = async () => { const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await p.setContent(`<style>body{margin:0;height:3000px}header{display:flex;gap:40px;height:70px;align-items:center;padding:0 40px}.sub{display:none;position:absolute;left:0;top:70px;width:600px;height:300px;background:#cde}#m2:hover .sub{display:block}.pop{position:fixed;right:0;top:100px;width:700px;height:500px;background:#fed}</style><header><a href="/log">Log in</a><div id="m2"><a href="/2">Menu 2</a><div class="sub">Things</div></div><a href="/about">About</a></header><main>Page</main><script>document.querySelector('a').addEventListener('mouseenter',()=>setTimeout(()=>{const d=document.createElement('div');d.className='pop dropdown-like';d.textContent='Join';document.body.append(d)},300))</script>`);
+    const r = await probeHeaderMenus(p); await p.close(); return r; };
+  const pop = await popup(); assert.ok(pop['log in'] === 0 && pop.about === 0 && pop['menu 2'] >= 2, 'the window is no menu, the menu still is: ' + JSON.stringify(pop));
+  process.env.PRESERVE_OFF = 'menusLeave'; const pop0 = await popup(); delete process.env.PRESERVE_OFF; assert.ok(pop0['log in'] >= 2, 'rule off: ' + JSON.stringify(pop0));
   const said = (l, c) => compareBehavior({ ...live, menus: l }, { ...good, menus: c }, 'desktop')['dropdown-broken'];
   assert.ok(/menu 2/.test(said(both, one)[0]?.detail) && !/menu 1/.test(said(both, one)[0].detail), 'the one shut in the copy is named');
   assert.deepEqual([said(both, both), said(one, both), said(both, {}), said(null, one)], [[], [], [], []], 'alike, live shut, no such item, not looked at: nothing said');

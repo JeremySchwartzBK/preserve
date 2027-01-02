@@ -49,6 +49,12 @@ try {
   await c.evaluate(() => { delete window.__pvNoArrow0; });
   assert.equal(await c.evaluate(putArrowsRest), 1, 'the arrow hidden before the recording is shown again');
   assert.equal(await c.evaluate(() => document.querySelector('#a .previous').style.display), 'flex');
+  // Arrows that are plain boxes taking the keyboard, named as the row's "next" and "prev" (Homebred, 2026-12-30).
+  const d = await b.newPage({ viewport: { width: 1440, height: 900 } });
+  await d.setContent(html.replace(/<button class="flickity-button flickity-prev-next-button previous"[^>]*?onclick="([^"]*)">‹<\/button>/, '<div class="carousel--prev" tabindex="-1" onclick="$1">‹</div>').replace(/<button class="flickity-button flickity-prev-next-button next"[^>]*?onclick="([^"]*)">›<\/button>/, '<div class="carousel--next" tabindex="0" onclick="$1">›</div>'));
+  const boxes = await recordGalleries(d, { watchMs: 1500 });
+  assert.ok(await d.$('.carousel--next') && boxes.some((x) => x.steps >= 2 && x.how === 'arrow'), 'a row whose arrows are boxes is recorded by them: ' + JSON.stringify(boxes).slice(0, 300));
+  assert.ok(await d.$('.carousel--next[data-pv-gal-next]') && await d.$('.carousel--prev[data-pv-gal-prev]'), 'and both are noted for the copy');
   console.log('gallery arrows rest: ok');
 } finally { await b.close(); }
 process.exit(0);

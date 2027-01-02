@@ -57,6 +57,8 @@ const measure = () => {
     const txt = (el.innerText || '').trim().replace(/\s+/g, ' ');
     let th = 0; for (const ch of txt.toLowerCase().replace(/[^a-z]+/g, '')) th = (th * 31 + ch.charCodeAt(0)) | 0;
     const b = { box: box(r), leaf, label: txt.slice(0, 60), th };
+    // How much taller one turn of a slideshow in it makes it than another, by the copy's own record of the turns.
+    for (const g of [el, ...el.querySelectorAll('[data-pv-gal]')]) { const t = g.getAttribute('data-pv-gal'); if (!t || !/"auto":[1-9]/.test(t)) continue; try { const H = {}; for (const st of JSON.parse(t).steps || []) st.forEach((q, i) => { const m = /(?:^|;)\s*height:\s*([\d.]+)px/.exec(q[1] || ''); if (m) (H[i] ||= []).push(+m[1]); }); for (const l of Object.values(H)) b.turnH = Math.max(b.turnH || 0, Math.round(Math.max(...l) - Math.min(...l))); } catch {} }
     // Owner code blocks run their own scripts (text that types itself, tabs, reveals): their lines aren't steady.
     if (leaf && el.matches('.sqs-block-code,.ps-block-code,.sqs-block-embed,.ps-block-embed')) b.code = true;
     if (!leaf && el.matches('header,footer')) b.edge = true;
@@ -194,10 +196,13 @@ const measure = () => {
       // largest one loaded on one side is then not the largest on the other (see compareLayout).
       if (glide.length) { const seen = new Set(); b.picsGlideAll = glide.filter((x) => !seen.has(x.join('x')) && seen.add(x.join('x'))).slice(0, 24); }
       // Filled boxes and buttons (shapes, color blocks, outlined buttons) draw too.
+      // (The copy's own names for the template's buttons begin "ps-": without them an outlined button drew nothing in the
+      // copy, so a heading that runs into one on both pages read as overlapping on the live page alone, 2027-01-01.)
+      const BTN = 'button,input,textarea,select,' + ['sqs', 'ps'].map((n) => `a.${n}-button-element--primary,a.${n}-block-button-element,.${n}-button-element`).join(',');
       for (const p of [el, ...el.querySelectorAll('*')].slice(0, 300)) {
         const cs = getComputedStyle(p); if (!shown(p)) continue;
         const filled = cs.backgroundColor && !/rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor);
-        const btn = p.matches('a.sqs-button-element--primary,a.sqs-block-button-element,button,.sqs-button-element,input,textarea,select');
+        const btn = p.matches(BTN);
         if (!filled && !btn) continue;
         const q = cut(p.getBoundingClientRect(), p); if (q && q.width >= 12 && q.height >= 12) paint.push(box(q));
       }
@@ -308,7 +313,9 @@ export function settleScaledText() {
 }
 
 // Rows whose items run past their holder's edge (products side by side, moved by arrows or a swipe): the items in order
-// and which one shows first. Read twice, 2.5 s apart, so a row that moves by itself is left out. The Essential's
+// and which one shows first. Read twice, 2.5 s apart, so a row that moves by itself is left out; one that waits longer
+// between two steps is known by our own player's note on it (Rosie Ray's reviews step every three seconds and a bit,
+// and were held for standing one review on, 2027-01-01. PRESERVE_OFF=rowsSelfPlaying). The Essential's
 // Bestsellers and then its New Arrivals opened two and three products along in the Preserve and nothing said so
 // (Shopify working set, 2026-12-27).
 export const rowStarts = () => {
@@ -321,6 +328,8 @@ export const rowStarts = () => {
     let l = 0, r = innerWidth;
     for (let e = strip; e && e !== document.body; e = e.parentElement) { const c = getComputedStyle(e); if (c.display === 'none' || c.visibility === 'hidden') { r = l; break; } if (c.overflowX !== 'visible') { const q = e.getBoundingClientRect(); l = Math.max(l, q.left); r = Math.min(r, q.right); } }
     if (r - l < a.width * 0.6) continue;
+    const play = !window.__pvRowsAll && strip.closest('[data-pv-gal],[data-pv-swiper]');
+    if (play && /"auto(play)?":[1-9]/.test((play.getAttribute('data-pv-gal') || '') + (play.getAttribute('data-pv-swiper') || ''))) continue;
     on.sort((i, j) => rs[i].left - rs[j].left);
     if (rs[on[on.length - 1]].right <= r + 20 && rs[on[0]].left >= l - 20) continue; // all of it shows
     const names = on.map((i) => (kids[i].textContent || '').toLowerCase().replace(/[^\p{L}]+/gu, '').slice(0, 80));
@@ -409,6 +418,7 @@ export async function probeLayout(browser, url, { prof = 'desktop', width, isCop
     if (process.env.PV_DEBUG_LAYOUT_PAINT) await page.evaluate(() => { window.__pvKeepPaint = 1; });
     const m = await page.evaluate(measure);
     if (otherPlatform() && !ruleOff('rowStarts')) {
+      if (ruleOff('rowsSelfPlaying')) await page.evaluate(() => { window.__pvRowsAll = 1; }).catch(() => {});
       const one = await page.evaluate(rowStarts).catch(() => []); await sleep(2500);
       const two = new Map((await page.evaluate(rowStarts).catch(() => [])).map((x) => [x.key, x.first]));
       m.rows = one.filter((x) => x.first && two.get(x.key) === x.first);
@@ -484,7 +494,11 @@ export function compareLayout(live, copy, { label = '', codes = null } = {}) {
     const sameText = lb.th === cb.th && !reworded.has(lb.leaf ? lb.sec : k);
     const name = lb.label ? `“${lb.label.slice(0, 40)}”` : k.replace(/#\d+$/, '');
     const big = lb.leaf ? Math.min(lb.box.w, lb.box.h, cb.box.w, cb.box.h) >= L.minBlock : !lb.edge && !k.startsWith('el:');
-    if (big && sameText && (off(lb.box.w, cb.box.w, L.size, L.sizePx) || off(lb.box.h, cb.box.h, L.size, L.sizePx)))
+    // (A self-playing slideshow whose box takes each slide's own height is as tall as the slide each page was on when it was
+    // measured: Dos Foxes' phone hero, 517 on its first slide and 378 on its third, on both pages; Shopify held-back
+    // stores, 2026-12-30. A difference its own turns make says nothing. Other platforms. PRESERVE_OFF=sizeByTurn)
+    const byTurn = cb.turnH && otherPlatform() && !ruleOff('sizeByTurn') && Math.abs(lb.box.h - cb.box.h) <= cb.turnH + L.sizePx;
+    if (big && sameText && (off(lb.box.w, cb.box.w, L.size, L.sizePx) || (!byTurn && off(lb.box.h, cb.box.h, L.size, L.sizePx))))
       out['part-size-differs'].push({ at: at(k, lb), leaf: lb.leaf, detail: `${where}${name} is ${cb.box.w}×${cb.box.h} px in the Preserve, ${lb.box.w}×${lb.box.h} on the live page` });
     if (!lb.leaf) continue;
     const ls = lb.sec && secs(live, lb.sec), cs = lb.sec && secs(copy, lb.sec);
