@@ -106,7 +106,6 @@ R.forEach((r,i)=>r.onclick=()=>{off();r.setAttribute('aria-expanded','true');$('
   assert.deepEqual([yes.out.kept, yes.out.inTurn], [4, 4], 'all four rows, each in the last one\'s place: ' + JSON.stringify(yes.out)); assert.ok(no.out.kept < 4, 'the rules off: fewer rows: ' + JSON.stringify(no.out));
   assert.deepEqual(await press(yes.html), ['p0', 'p1', 'p3'], 'each row shows its own panel beside the drawer, alone');
   assert.notDeepEqual(await press(yes.html, () => { window.__pvNoLvTurn = 1; }), ['p0', 'p1', 'p3'], 'without the turn they pile up');
-} finally { await browser.close(); }
 // What an open menu does to the page behind it: a dark layer, a blurring one, one drawn by a pseudo-element, the page
 // itself blurred; told when the copy leaves the page bare (Little Cup Coffee, Shopify, 2027-01-02).
 {
@@ -118,4 +117,5 @@ R.forEach((r,i)=>r.onclick=()=>{off();r.setAttribute('aria-expanded','true');$('
   assert.deepEqual([bareBehind(o(dim), o(rest)), bareBehind(o(blur), o(dim)), bareBehind(o(dim), o(dim)), bareBehind(o(rest), o(dim)), bareBehind({ rest: dim, open: dim }, o(rest)), bareBehind(undefined, o(rest))], ['dim', 'blur', null, null, null, null]);
   await p.close();
 }
+} finally { await browser.close(); }
 console.log('menu pairs: ok');
