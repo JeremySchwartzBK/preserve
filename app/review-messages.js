@@ -42,6 +42,7 @@ export const SPOT_MESSAGES = {
   'card-colours': () => 'Choosing a color on a product doesn\u2019t change its photo as it does on the original site.',
   'top-button': () => 'The button that goes back to the top doesn\u2019t behave as it does on the original site.',
   'menu-down-page': () => 'Opened part way down the page, the menu doesn\u2019t behave as it does on the original site.',
+  'menu-backdrop': () => 'The page behind the open menu isn\u2019t darkened or blurred here, as it is on the original site.',
   'row-dead': () => 'A row that opens on your site does nothing here.',
   'row-stays-open': () => 'A row that opens here doesn’t close again, but does on your site.',
   'phone-menu-broken': () => 'The menu doesn’t open here, but opens on your site.',

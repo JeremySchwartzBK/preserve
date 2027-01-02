@@ -107,4 +107,15 @@ R.forEach((r,i)=>r.onclick=()=>{off();r.setAttribute('aria-expanded','true');$('
   assert.deepEqual(await press(yes.html), ['p0', 'p1', 'p3'], 'each row shows its own panel beside the drawer, alone');
   assert.notDeepEqual(await press(yes.html, () => { window.__pvNoLvTurn = 1; }), ['p0', 'p1', 'p3'], 'without the turn they pile up');
 } finally { await browser.close(); }
+// What an open menu does to the page behind it: a dark layer, a blurring one, one drawn by a pseudo-element, the page
+// itself blurred; told when the copy leaves the page bare (Little Cup Coffee, Shopify, 2027-01-02).
+{
+  const { layersNow, bareBehind } = await import('./header-menus.mjs'), p = await browser.newPage({ viewport: { width: 390, height: 800 } }), read = async (css, body = '<i class="s"></i>') => { await p.setContent(`<style>body{margin:0}main{height:2000px}.s{position:fixed;inset:0}${css}</style><main>Page</main>${body}`); return p.evaluate(layersNow); };
+  const rest = await read('.s{display:none}'), dim = await read('.s{background:rgba(0,0,0,.5);opacity:.8}'), blur = await read('.s{backdrop-filter:blur(8px)}');
+  assert.deepEqual([rest, dim, blur], [{ dim: 0, blur: false }, { dim: 0.4, blur: false }, { dim: 0, blur: true }]);
+  assert.deepEqual([(await read('.s{opacity:0;background:#000}')).dim, (await read('.s{background:#fff}')).dim, (await read('.s{inset:auto}.s::before{content:"";position:fixed;inset:0;background:rgb(0 0 0 / .3)}')).dim, (await read('main{filter:blur(4px)}', '')).blur, (await read('.s{backdrop-filter:blur(0px)}')).blur], [0, 0, 0.3, true, false], 'unseen, solid, drawn by ::before, the page blurred, a blur of nothing');
+  const o = (open) => ({ rest, open });
+  assert.deepEqual([bareBehind(o(dim), o(rest)), bareBehind(o(blur), o(dim)), bareBehind(o(dim), o(dim)), bareBehind(o(rest), o(dim)), bareBehind({ rest: dim, open: dim }, o(rest)), bareBehind(undefined, o(rest))], ['dim', 'blur', null, null, null, null]);
+  await p.close();
+}
 console.log('menu pairs: ok');

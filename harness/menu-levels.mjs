@@ -9,6 +9,7 @@
 // build.mjs ACT_SCRIPT replays them, own-css.mjs writes their looks. Other platforms only. PRESERVE_OFF=menuLevels
 import { splitChange, LAZY_ATTR, fillsCart } from './interact.mjs';
 import { ruleOff } from './rules.mjs';
+import { layersNow } from './header-menus.mjs';
 import { OVERLAY_SELECTORS, markPromos } from './lib.mjs';
 
 const MAX_ROWS = 24, TWIN_ROWS = 44, MAX_MENUS = 3, BUDGET = 210000;
@@ -568,6 +569,7 @@ export async function pressMenuShut(page, openMenu) {
   await page.evaluate(LEVELS_INIT);
   const before = await page.evaluate(() => window.__pvLv.now().map((x) => x[0]));
   await page.evaluate(() => addEventListener('pointerdown', (e) => { window.__pvTap = [Math.round(e.clientX), Math.round(e.clientY)]; window.__pvTapOn = e.target.closest('button,a,summary,label,[role=button]') || e.target; }, true));
+  const bare = ruleOff('menuBackdrop') ? null : await page.evaluate(layersNow).catch(() => null);
   if (!(await openMenu())) return { state: 'shut' };
   const from = page.url().split('#')[0], opener = await page.evaluate(() => window.__pvTap || null);
   await sleep(900);
@@ -576,6 +578,8 @@ export async function pressMenuShut(page, openMenu) {
   // (How many of them stand on the screen: a menu opened part way down the page can hang above it, see pressMenuDown.)
   const seen = await page.evaluate((open) => open.filter((k) => { const r = window.__pvLv.els.get(k).getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2; return x > 0 && x < innerWidth && y > 0 && y < innerHeight; }).length, open);
   if (open.length < 3) return { state: 'few', open: open.length, seen };
+  // What the menu does to the page behind it (header-menus.mjs layersNow).
+  const behind = bare && { rest: bare, open: await page.evaluate(layersNow).catch(() => null) };
   const signs = await page.evaluate((open) => { const L = window.__pvLv;
     return open.map((k) => { const e = L.els.get(k), r = e.getBoundingClientRect(), says = ['aria-label', 'title', 'class', 'id'].map((a) => e.getAttribute(a)).join(' ') + ' ' + e.getAttributeNames().join(' ');
       const named = /close|dismiss|chiud|ferme|schlie|cerrar|fechar|sluit|閉じる/i.test(says), bare = !!e.querySelector('svg,img,i') && (e.innerText || '').trim().length < 3, l = e.closest('a[href]') || e.querySelector('a[href]'), away = !!l && !/^(#.*|javascript:.*)?$/.test(l.getAttribute('href'));
@@ -607,9 +611,9 @@ export async function pressMenuShut(page, openMenu) {
     const left = await now().catch(() => open); const swapped = !ruleOff('menuSwapped') && left.filter((k) => !before.includes(k) && !open.includes(k)).length >= 3;
     // (Another list in its place is no shut menu: a tab inside Penny Skateboards' menu swaps its whole list, and a press on
     // it read as the menu shutting, in a copy whose X did nothing; 2027-01-02. PRESERVE_OFF=menuSwapped)
-    if (!swapped && open.filter((k) => left.includes(k)).length <= open.length * (ruleOff('menuShutThird') ? 0.2 : 0.34)) return { state: 'pressed', shut: true, at: s.at, open: open.length, seen };
+    if (!swapped && open.filter((k) => left.includes(k)).length <= open.length * (ruleOff('menuShutThird') ? 0.2 : 0.34)) return { state: 'pressed', shut: true, at: s.at, open: open.length, seen, behind };
   }
-  return { state: signs.length ? 'pressed' : 'no sign', shut: false, open: open.length, seen };
+  return { state: signs.length ? 'pressed' : 'no sign', shut: false, open: open.length, seen, behind };
 }
 // Shuts on the live page and stays here.
 export const menuStays = (live, copy) => !!(live?.shut && copy && copy.open >= 3 && copy.shut === false);

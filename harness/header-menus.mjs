@@ -8,9 +8,35 @@ const MAX_ITEMS = 12, MAX_SAID = 18;
 // At least this many of the 42 looked-at points must be newly covered on the live page before it counts as a menu.
 export const MENU_POINTS = 2;
 
+// What lies over the whole window, or blurs what is under it: the darkest see-through layer (0 to 1) and whether anything
+// blurs. Run in the page. A menu that darkens or blurs the page behind it on the live site and leaves it bare in the copy
+// opened in the right place with the right rows, and passed: Little Cup Coffee's (Shopify, 2027-01-02).
+export const layersNow = () => {
+  let dim = 0, blur = false; const W = innerWidth, H = innerHeight;
+  const alpha = (c) => { const m = /^rgba\(.*,\s*([\d.]+)\)$|\/\s*([\d.]+)\)$/.exec(c); return m ? +(m[1] ?? m[2]) : c === 'transparent' ? 0 : 1; };
+  const shown = (e) => { let o = 1; for (let q = e; q && q !== document.documentElement; q = q.parentElement) o *= +getComputedStyle(q).opacity; return o; };
+  const blurs = (s) => /blur\((?!0(px)?\))/.test(s.backdropFilter || s.webkitBackdropFilter || '');
+  for (const e of document.querySelectorAll('body *')) {
+    const r = e.getBoundingClientRect(), s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden') continue;
+    const big = Math.min(r.right, W) - Math.max(r.left, 0) >= W * 0.85 && Math.min(r.bottom, H) - Math.max(r.top, 0) >= H * 0.6;
+    if (big && /fixed|absolute|sticky/.test(s.position)) { const a = alpha(s.backgroundColor) * (alpha(s.backgroundColor) ? shown(e) : 0); if (a < 0.95) dim = Math.max(dim, a); if (blurs(s) && shown(e) > 0.1) blur = true; }
+    if (big && /blur\((?!0(px)?\))/.test(s.filter) && shown(e) > 0.1) blur = true;
+    for (const p of ['::before', '::after']) { const t = getComputedStyle(e, p); if (t.content === 'none' || t.display === 'none' || t.visibility === 'hidden' || !/fixed|absolute/.test(t.position) || parseFloat(t.width) < W * 0.85 || parseFloat(t.height) < H * 0.6) continue;
+      if (t.position === 'absolute' && !big) continue; const o = +t.opacity * shown(e), a = alpha(t.backgroundColor) * o; if (a < 0.95) dim = Math.max(dim, a); if (blurs(t) && o > 0.1) blur = true; }
+  }
+  return { dim: Math.round(dim * 100) / 100, blur };
+};
+// What an open menu does to the page behind it on the live site and not in the copy: 'dim', 'blur' or null. Each side is
+// { rest, open } of the above.
+export const bareBehind = (live, copy) => {
+  if (!live?.open || !live.rest || !copy?.open || !copy.rest) return null;
+  if (live.open.blur && !live.rest.blur && !copy.open.blur) return 'blur';
+  return live.open.dim - live.rest.dim >= 0.15 && copy.open.dim - copy.rest.dim < 0.05 ? 'dim' : null;
+};
+
 // { words of the item: points of the window that a part of the header newly covers while it is hovered }, and in
 // "places" which of the points those are.
-export async function probeHeaderMenus(page, places = {}, lists = {}) {
+export async function probeHeaderMenus(page, places = {}, lists = {}, behind = {}) {
   await page.evaluate(() => scrollTo(0, 0)); await page.mouse.move(700, 885); await sleep(900);
   const items = await page.evaluate(([max, most, saidFirst]) => {
     const out = [], said = new Set();
@@ -49,6 +75,7 @@ export async function probeHeaderMenus(page, places = {}, lists = {}) {
     const r = e.getBoundingClientRect(); if (r.width < 8 || r.height < 6 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth || e.closest('main,#MainContent,footer') || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
     const h = document.elementFromPoint(r.left + Math.min(r.width / 2, 30), r.top + r.height / 2); return !!h && (e.contains(h) || h.contains(e));
   }).map((e) => (e.innerText || '').trim().replace(/\s+/g, ' ').toLowerCase().slice(0, 40)).filter(Boolean))].slice(0, 200)).catch(() => []);
+  const bare = ruleOff('menuBackdrop') ? null : await page.evaluate(layersNow).catch(() => null);
   const seen0 = ruleOff('menuOwnList') ? null : new Set(await links());
   let rest = await grid(); const out = {};
   for (const [t, x, y] of items) {
@@ -56,6 +83,7 @@ export async function probeHeaderMenus(page, places = {}, lists = {}) {
     const it = near ? [x, y] : null; if (it) rest = [...rest.slice(0, 42), ...(await grid(it)).slice(42)];
     await page.mouse.move(x, y, { steps: 5 }); await sleep(800);
     places[t] = (await grid(it)).flatMap((v, k) => (v[0] !== rest[k][0] && v[1] && !rest[k][1] ? [k] : []));
+    if (bare && places[t].length) behind[t] = { rest: bare, open: await page.evaluate(layersNow).catch(() => null) };
     if (seen0 && places[t].length) lists[t] = (await links()).filter((w) => !seen0.has(w));
     // What still stands there once the pointer has left is no menu of this item's: a window that came by itself while it
     // was pointed at (Fiesta Factory's rewards sign-up counted as the menu of three items; 2026-12-30). A menu may take

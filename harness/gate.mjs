@@ -5,6 +5,7 @@
 // There is no "close enough" score: every threshold below guards one specific kind of breakage.
 import { probeFoldRows, foldRowFaults } from './fold-rows.mjs';
 import { deadRows, stuckRows, menuStays, menuDownFault } from './menu-levels.mjs';
+import { bareBehind } from './header-menus.mjs';
 import { topButtonFault } from './top-button.mjs';
 import { deadColours } from './card-colours.mjs';
 import fs from 'node:fs';
@@ -130,6 +131,7 @@ const BEHAVIOR_TEXT = {
   'menu-stays-open': 'the close button of the opened phone menu shuts it on the live page, and does nothing here',
   'card-colours': 'pressing a colour on a product card changes its photo on the live page and does nothing here',
   'top-button': 'the button that goes back to the top is missing, does nothing or stands elsewhere than on the live page',
+  'menu-backdrop': 'an open menu darkens or blurs the page behind it on the live page and not here',
   'menu-down-page': 'the phone menu opened part way down the page is off the screen, or closing it loses the visitor\u2019s place',
   'top-bar-missing': 'the header shows as the live page opens, and not here',
   'top-bar-not-back': 'a bar that goes away as the page scrolls down comes back on the live page when it is scrolled up again, and not here',
@@ -534,6 +536,8 @@ export async function runGate({ id, url, siteDir, copyDir, exportReport, scrubOu
         const look = async () => { const [live, copy] = await withBrowser((b) => Promise.all([probeMenuRow(b, url, 'shut'), probeMenuRow(b, `${base}/${id}/mobile`, 'shut')])).catch(() => []); return { live, copy, stays: menuStays(live, copy) }; };
         let m = await look(); if (m.stays) m = await look();
         info.menuShut = m; if (m.stays) fail('menu-stays-open', L('the opened menu\u2019s own close button shuts it on the live page, not here'));
+        let bare = bareBehind(m.live?.behind, m.copy?.behind); if (bare) { m = await look(); bare = bareBehind(m.live?.behind, m.copy?.behind); }
+        if (bare) fail('menu-backdrop', L(`the open menu ${bare === 'blur' ? 'blurs' : 'darkens'} the page behind it on the live page, not here`));
       }
       // …and part way down the page it comes on the screen, and the page stays where it was once it is shut, as there
       // (pressMenuDown). Seen twice before it holds. PRESERVE_OFF=menuDownPage
