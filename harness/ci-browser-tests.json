@@ -558,7 +558,7 @@
   {"name": "A press that is left out leaves no start-on-open note on a film", "file": "test-acts-fplay-kept-only.mjs", "secs": 20},
   {"name": "Line-split text is laid out again at other widths, and left as saved where that would change it", "file": "test-reline-split-text.mjs", "secs": 30},
   {"name": "A window the page opens as a modal dialog opens over the page in the copy", "file": "test-acts-modal-dialog.mjs", "secs": 40},
-  {"name": "A plain box the site named as a window's close control closes it", "file": "test-acts-close-box.mjs", "secs": 20},
+  {"name": "A plain box the site named as a window's close control closes it", "file": "test-acts-close-box.mjs", "secs": 75},
   {"name": "A control that opens on hover is hovered first and not pressed", "file": "test-acts-hover-first.mjs", "secs": 50},
   {"name": "A drawing that animates itself is not taken for what a press does", "file": "test-acts-self-moving.mjs", "secs": 20},
   {"name": "A menu that opens over a part playing by itself is still a press", "file": "test-acts-over-self-moving.mjs", "secs": 140},

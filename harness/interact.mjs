@@ -1980,14 +1980,17 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
     // the screen never looks as it did): a tap anywhere lands on what it landed on before the press again, where
     // while it was open it landed on what had opened. Tote Label's phone menu closed on a second tap, and was left
     // out as "does not close" (first Shopify round, 2026-12-09). Shopify only until a Squarespace site check.
-    const undone = () => page.evaluate(() => {
+    const undone = () => page.evaluate((look) => {
       const H = window.__pvHit0, now = window.__pvHits(), open = window.__pvHit1; if (!H || !open) return false;
       // The slideshow may show another slide by now: a spot also counts when what is there no longer belongs to the
       // layer that had opened over it.
       const layer = (e) => { let l = null; for (; e && e !== document.body && e !== document.documentElement; e = e.parentElement) if (/fixed|absolute/.test(getComputedStyle(e).position)) l = e; return l; };
-      let was = 0, back = 0; for (let k = 0; k < H.length; k++) if (open[k] !== H[k]) { was++; const lo = open[k] && layer(open[k]); if (now[k] === H[k] || (lo && now[k] && layer(now[k]) !== lo)) back++; }
+      // (Not where a layer that came since lies over what had opened, still there under it: a sign-up window an app shows
+      // some seconds in, over an open search panel, read as the panel closed by Escape; 2027-01-02. PRESERVE_OFF=undoneUnder)
+      const before = new Set(H.map((e) => e && layer(e))), under = (n, lo) => { const top = layer(n); if (!look || !top || before.has(top) || getComputedStyle(top).position !== 'fixed' || top.contains(lo)) return false; const r = lo.getBoundingClientRect(), x = Math.max(0, Math.min(innerWidth - 1, r.left + r.width / 2)), y = Math.max(0, Math.min(innerHeight - 1, r.top + r.height / 2)); return document.elementsFromPoint(x, y).some((e) => lo.contains(e)); };
+      let was = 0, back = 0; for (let k = 0; k < H.length; k++) if (open[k] !== H[k]) { was++; const lo = open[k] && layer(open[k]); if (now[k] === H[k] || (lo && now[k] && layer(now[k]) !== lo && !under(now[k], lo))) back++; }
       return was >= 2 && back >= was * 0.8;
-    }).catch(() => false);
+    }, !ruleOff('undoneUnder')).catch(() => false);
     // Menus that close after a short delay and then fade out (ramp.com's, about a second) get up to three looks.
     // (Looked at where the page stood before the press: a window that closes can leave the page a pixel or two (or a lot) further down,
     // and Capstones' taller windows then read as "does not close".)
@@ -2038,7 +2041,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         else if (small && !e.hasAttribute('open') && e.getBoundingClientRect().width >= 8) e.__pvSlotOpen = window.__pvSlotted(e);
       }
     }, !ruleOff('shadowSmall'))).catch(() => {});
-    const findClose = () => page.evaluate(([i, shop, sticky, menu, px, py, words]) => {
+    const findClose = () => page.evaluate(([i, shop, sticky, menu, px, py, words, inside]) => {
             const CLOSES = /(^|\s)(chiud(i|ere)|ferme(r|z)|schlie(ß|ss)en|cerrar|cierra|fechar|sluit(en)?|luk|lukk|stäng|sulje|zamknij|zavřít|zatvoriť|bezárás|închide|kapat|закрыть|закрити|κλείσιμο|閉じる|닫기|关闭|關閉|إغلاق|סגור|סגירה)(?![a-zà-ÿ])/i;
             const L = window.__pvLast, roots = [...L.fresh, ...L.ch.map(([e]) => e)].filter((e) => e !== document.body && e !== document.documentElement);
             // A drawer that was in the page all along and slides in when the page itself is given a class has changed
@@ -2078,7 +2081,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
             // Squarespace for now): Fjallraven Australia's menu drawer has a currency picker, "popout__toggle", ahead
             // of its close button, and pressing that opened the picker instead (Shopify measuring batch e, 2026-12-10).
             let second = null;
-            for (const r of roots) for (const e of [r, ...r.querySelectorAll('*')]) {
+            for (const r of roots) for (let e of [r, ...r.querySelectorAll('*')]) {
               const lab = ((e.getAttribute('aria-label') || '') + ' ' + (e.className && e.className.toString()) + ' ' + (e.children.length ? '' : e.textContent)).toLowerCase();
               // (And a button whose only words are "Close", kept in a box for screen readers beside a drawn x: the same menu.)
               // (In the page's own language too, or by the name of a mark on it: Premiata's X is <div role="button"
@@ -2087,13 +2090,20 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
               const theirs = shop && words && ([e.getAttribute('aria-label'), e.getAttribute('title'), e.children.length ? '' : e.textContent].some((t) => t && t.length < 40 && CLOSES.test(t.trim())) || (/^(BUTTON|A)$/.test(e.tagName) || e.getAttribute('role') === 'button') && e.getAttributeNames().some((n) => /^data-(.*[-_])?close$/.test(n)));
               const says = theirs || /(^|[\s_-])close|^\s*[×✕✖x]\s*$|dismiss/.test(lab) || (sticky && shop && /^(BUTTON|A)$/.test(e.tagName) && /^\s*close( (the )?(menu|navigation|drawer))?\s*$/i.test(e.textContent));
               if (!says && !/(^|[\s_-])toggle/.test(lab) && !same(e)) continue;
+              // (A box that only has the name, round the one button that closes: the button is pressed, not the middle of the
+              // box. Alias Mae's search panel has its x at the left of a wider "search__predictive__close"; each press fell
+              // beside it, and Search was left out as "does not close"; 2027-01-02. PRESERVE_OFF=closeInside)
+              if (inside && says && !/^(BUTTON|A|INPUT|SUMMARY)$/.test(e.tagName) && !/^(button|link)$/.test(e.getAttribute('role') || '')) {
+                const own = [...e.querySelectorAll('button,a,[role="button"]')].filter((q) => q.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && q.getBoundingClientRect().width >= 6);
+                if (own.length === 1) e = own[0];
+              }
               const b = e.getBoundingClientRect(); if (b.width < 6 || b.height < 6) continue;
               const x = b.left + b.width / 2, y = b.top + b.height / 2, top = document.elementFromPoint(x, y);
               if (top && (top === e || e.contains(top))) { if (shop && !says) { second = second || { e, x, y }; continue; } e.setAttribute('data-preserve-close', ''); return { x, y }; }
             }
             if (second) { second.e.setAttribute('data-preserve-close', ''); return { x: second.x, y: second.y }; }
             return null;
-    }, [c.i, SHOP, !ruleOff('stickyDrawer'), c.why === 'own-menu', p.x, p.y, !ruleOff('closeWords')]).catch(() => null);
+    }, [c.i, SHOP, !ruleOff('stickyDrawer'), c.why === 'own-menu', p.x, p.y, !ruleOff('closeWords'), SHOP && !ruleOff('closeInside')]).catch(() => null);
     if (keep) {
       if (c.k === 'h') {
         await page.mouse.move(away.x, away.y, { steps: 3 }); undo.leave = await closed();
@@ -2311,6 +2321,10 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
         if (!undo.again && !undo.esc) {
           // Also a "Toggle menu" button, or a button of the same kind as the one pressed (a class name in common): Lantern's
           // phone menu opens with one burger button and closes with another inside the menu (2026-12-08).
+          // (A sign-up window an app shows some seconds in can come while the panel is open, and takes the press meant for
+          // its x: Alias Mae's search panel again, 2027-01-02. It is put away first, and a look that finds none does not
+          // count as one of the three. PRESERVE_OFF=latePopupAtClose)
+          if (SHOP && !ruleOff('latePopupAtClose') && lateLooks < 3 && !(await latePopup(true))) lateLooks--;
           const btn = await findClose();
           if (btn) { await press(btn); undo.close = await closed(); }
           if (!undo.close) { await press(away); undo.out = await closed(); }
