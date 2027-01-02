@@ -4,7 +4,7 @@
 import { shell } from './embed-frame.js';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 import { PLANS } from './store-local.js';
-import { SUPABASE_URL, SUPABASE_KEY, VIEW, HOST, TURNSTILE_SITEKEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, VIEW, HOST, TURNSTILE_SITEKEY, TERMS_VERSION } from './config.js';
 import { source } from './track.js';
 
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { flowType: 'pkce' } });
@@ -175,6 +175,8 @@ function shape(r) {
     paidWith: r.paid_with || null, acceptedAt: r.accepted_at || null, acceptBy: r.accept_by || null, pagesLateAt: r.pages_late_at || null,
     refineFailed: r.status === 'review' && job?.state === 'failed' && job.attempt > 1,
     fonts: r.status === 'review' || last?.fonts?.length ? fontsOf(r, last) : null,
+    // The Terms of Use agreed to when it started (schema-terms.sql): its fonts are covered by them, not asked one by one.
+    terms: r.terms_version || null,
   };
 }
 
@@ -441,6 +443,8 @@ export const store = {
   // has its key (config.js), so until then people sign in first as before.
   guestStart: !!TURNSTILE_SITEKEY,
   turnstileKey: TURNSTILE_SITEKEY,
+  // The Terms of Use version the start screens ask people to agree to (config.js), or null while that is off.
+  terms: () => TERMS_VERSION || null,
   async startByEmail(email, url, pages, turnstile) {
     let u; try { u = new URL(/^https?:/.test(url) ? url : 'https://' + url); } catch { return { error: 'That doesn’t look like a web address.' }; }
     try {

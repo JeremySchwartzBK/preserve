@@ -478,6 +478,10 @@ function card(c) {
 let newFrom = null;
 // Draw the dashboard now (the hash change redraws later, once the note on top of it closes).
 const goDashboard = () => { history.pushState(null, '', '#/'); dashboard(); };
+// Every way to start a Preserve asks people to agree to the Terms of Use, once they are live (config.js TERMS_VERSION;
+// Jeremy 2026-12-30). The terms carry the one promise about fonts that review used to ask for each font; the database
+// records the version with the Preserve (platform/schema-terms.sql).
+const termsLine = () => (store.terms?.() ? `<p class="fine terms">By starting a Preserve, you agree to our <a href="${HOME}/terms/" target="_blank" rel="noopener">Terms of Use</a>, including that you have the right to use the fonts on the pages you preserve.</p>` : '');
 function newCopy() {
   // Already on screen: leave it alone. Every background refresh redraws the current screen, and this one used to be
   // drawn again from scratch, wiping the address being typed (every 5 seconds while another Preserve was being made,
@@ -489,7 +493,7 @@ function newCopy() {
   shell(`<div class="card narrow" id="newpf"><h1>New Preserve</h1><p class="lede">Paste the address of a page you designed. We’ll preserve that page as it looks right now, on phone and desktop. We swap emails, phone numbers and addresses for placeholders.</p>
     <form id="f"><label>Page address<input id="u" placeholder="https://www.clientsite.com/" required autofocus value="${esc(from?.url || '')}"></label>
     <div id="pick" hidden></div>
-    <p class="err" id="err" hidden></p><button class="btn wide" id="go">Start Preserve</button></form>
+    <p class="err" id="err" hidden></p><button class="btn wide" id="go">Start Preserve</button>${termsLine()}</form>
     <p class="fine" id="eta">${etaWords}${store.real ? '' : ' Try one of the test sites: minaab.com, breathpod.com, xanadu.nyc.'}</p></div>`, { back: '#/' });
   const fail = (m) => { $('#err').textContent = m; $('#err').hidden = false; $('#go').disabled = false; $('#go').textContent = 'Start Preserve'; };
   if (from?.err) { fail(from.err); newFrom = { url: from.url }; }
@@ -625,7 +629,12 @@ const LAYOUT_NAME = { desktop: 'Desktop', mobile: 'Phone' };
 // Fonts the Fonts step lists: only ones that need a decision (Jeremy, 2026-11-23: no non-questions). Not listed: a font
 // Adobe serves once Adobe Fonts is connected (the lapse fallback is in the help guide and Terms), and a font already
 // covered by a licensed file the studio uploaded earlier (the Preserve simply uses it).
-const fontsShown = (c) => (c.fonts || []).filter((f) => !adobeHas(f) && !(f.covered && !f.decision));
+// A Preserve started under the Terms of Use (c.terms, schema-terms.sql; Jeremy 2026-12-30) asks nothing about the fonts
+// the owner added to their site: the terms cover them, and the Preserve simply keeps them, with no way to switch them
+// to a substitute (Jeremy, 2027-01-02). The Fonts step then lists only Adobe fonts that still need something.
+// Preserves started before keep the per-font question.
+const blanket = (c) => !!(c?.whole || c)?.terms;
+const fontsShown = (c) => (c.fonts || []).filter((f) => !adobeHas(f) && !(f.covered && !f.decision) && (f.holder === 'platform' || !blanket(c)));
 const fontsToCheck = (c) => unanswered(c);
 // Adobe fonts still waiting for "Connect account" or "Use substitute" (or, if the connection broke, "I don't have an
 // Adobe account"): the Fonts step shows those buttons until one is chosen (fontGroups).
@@ -1415,7 +1424,7 @@ function fontRow(c, f, adobeShown = false) {
 }
 // No checkbox above Accept (Jeremy, 2026-11-23): each right is confirmed where it's given, one font at a time, and
 // recorded with who and when ("I have the rights"). Accept waits only for licensed fonts that haven't been answered.
-const unanswered = (c) => (c.fonts || []).filter((f) => f.holder === 'user' && !f.decision && !f.covered);
+const unanswered = (c) => blanket(c) ? [] : (c.fonts || []).filter((f) => f.holder === 'user' && !f.decision && !f.covered);
 let lookLoaded = '';
 function loadSubstitutes(c) {
   const fams = [...new Set(c.fonts.map((f) => f.look).filter(Boolean))].sort();
@@ -1832,7 +1841,8 @@ function fontSection(b, ar) {
         <option value="other"${sel === 'other' ? ' selected' : ''}>Another free font</option></select>
       ${sel === 'other' ? `<div class="row"><input type="text" data-bfname="${role}" value="${esc(cur?.family || '')}" placeholder="A Google Fonts name, like Fraunces" maxlength="80" spellcheck="false" aria-label="${label}: a free font’s name"></div>` : ''}
       ${pick?.adobe && !(adobe && adobe.state !== 'disconnected') ? `<p class="fine bad">${esc(found.family)} comes from Adobe Fonts. <a href="#/settings" data-jump="adobe">Connect Adobe Fonts</a> to use it${found.substitute ? `, or use ${esc(found.substitute)} instead` : ''}.</p>` : ''}
-      ${pick?.upload ? `<label class="check"><input type="checkbox" data-bfrights="${role}" ${cur?.rights ? 'checked' : ''}> I have the rights to use ${esc(found.family)} on the web</label>${found.substitute ? `<p class="fine">Not sure? <button class="link" data-bfsub="${role}">Use ${esc(found.substitute)} instead</button></p>` : ''}` : ''}
+      ${pick?.upload && store.terms?.() ? ''
+        : pick?.upload ? `<label class="check"><input type="checkbox" data-bfrights="${role}" ${cur?.rights ? 'checked' : ''}> I have the rights to use ${esc(found.family)} on the web</label>${found.substitute ? `<p class="fine">Not sure? <button class="link" data-bfsub="${role}">Use ${esc(found.substitute)} instead</button></p>` : ''}` : ''}
       ${!list.length && found?.family ? `<p class="fine">Your site uses ${esc(found.family)}, which we can’t serve. Pick a free font instead.</p>` : ''}
     </div>`;
   }).join('')}</div>`;
@@ -1940,7 +1950,8 @@ function wireBrand(again = settingsPage) {
     const role = x.dataset.bf, c = fontChoices(role, ar0()).find((y) => y.k === x.value);
     if (x.value === 'std') return setFont(role, null);
     if (x.value === 'other') return setFont(role, { use: 'free', family: '' });
-    setFont(role, c.upload ? { ...c.spec, rights: false } : c.spec);
+    // Once the Terms of Use are live, they cover the studio's own font files too (Jeremy, 2026-12-30): no checkbox.
+    setFont(role, c.upload ? { ...c.spec, rights: !!store.terms?.() } : c.spec);
   }));
   box.querySelectorAll('[data-bfname]').forEach((x) => (x.onchange = () => setFont(x.dataset.bfname, { use: 'free', family: x.value.trim().replace(/\s+/g, ' ') })));
   box.querySelectorAll('[data-bfrights]').forEach((x) => (x.onchange = () => setFont(x.dataset.bfrights, { ...cur().fonts[x.dataset.bfrights], rights: x.checked })));
@@ -1952,12 +1963,13 @@ function wireBrand(again = settingsPage) {
     if (a?.state !== 'done' || !a.result?.guess || auditApplied === a.done) return false;
     auditApplied = a.done; brandDraft = { ...cur(), ...a.result.guess, ...(iconChoices(a.result)[0] ? { icon: iconChoices(a.result)[0] } : {}) };
     // The font menus start on the site's fonts too, not on our standard ones (Jeremy, 2026-12-21): the font itself when
-    // it can be used with no more steps, else its closest free font. One that needs a step first (the studio's word on
-    // its own font files, or an Adobe connection) is left in the menu to pick.
+    // it can be used with no more steps, else its closest free font. One that needs a step first (an Adobe connection, or,
+    // until the Terms of Use are live, the studio's word on its own font files) is left in the menu to pick.
     const adobeOn = store.adobe?.() && store.adobe().state !== 'disconnected';
     for (const [role] of FONT_ROLES) {
-      const ch = fontChoices(role, a.result), site = ch.find((c) => c.k === 'site' && !c.upload && (!c.adobe || adobeOn)), pick = site || ch.find((c) => c.k === 'sub');
-      if (pick && store.brandFontsReady?.()) brandDraft.fonts = { ...(brandDraft.fonts || {}), [role]: pick.spec };
+      const terms = !!store.terms?.();
+      const ch = fontChoices(role, a.result), site = ch.find((c) => c.k === 'site' && (!c.upload || terms) && (!c.adobe || adobeOn)), pick = site || ch.find((c) => c.k === 'sub');
+      if (pick && store.brandFontsReady?.()) brandDraft.fonts = { ...(brandDraft.fonts || {}), [role]: pick.upload ? { ...pick.spec, rights: true } : pick.spec };
     }
     saveBrandSoon(); return true;
   };
@@ -2224,7 +2236,7 @@ function guestCards(from) {
     <div id="step1" hidden><h1>Pages to Preserve</h1><p class="lede" id="pickline"></p><div id="pick" hidden></div></div>
     <div id="step2" hidden><h1>Email Address</h1><p class="lede">We’ll email you when your Preserve is ready.</p>
       <input type="email" id="email" required placeholder="you@studio.com" autocomplete="email" aria-label="Email address">
-      <p class="fine typo" id="typo" hidden></p><div id="ts" class="ts"></div></div>
+      <p class="fine typo" id="typo" hidden></p><div id="ts" class="ts"></div>${termsLine()}</div>
     <p class="err" id="err" hidden></p><p class="fine" id="back2" hidden><button type="button" class="link" id="back">Back to page selector</button></p>
     <button class="btn wide" id="go" hidden>Next</button></form>
     <div id="alt" hidden><div class="or">or</div><button class="btn wide google" id="g"><span>G</span> Continue with Google</button>

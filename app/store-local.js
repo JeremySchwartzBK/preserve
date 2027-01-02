@@ -50,6 +50,8 @@ const SAMPLES = () => [
   { id: 'smpl0006', name: 'oldstudio', title: 'oldstudio.net', url: 'https://www.oldstudio.net/', status: 'failed', created: minsAgo(40), failKind: 'address', message: 'We couldn’t open this page. Check the address and that the site is public.' },
   { id: 'smpl0005', name: 'fernway', title: 'fernway.com', url: 'https://www.fernway.com/', status: 'failed', created: minsAgo(90), failKind: 'ours', message: '' },
 ].map((c) => ({ notes: [], pins: [], versions: [], live: null, fonts: null, ...c }));
+// ?demo&terms: the Terms of Use are live (config.js TERMS_VERSION), so the demo's Preserves don't ask about each font.
+const TERMS = typeof location !== 'undefined' && /[?&]terms\b/.test(location.search) ? '2027-01-demo' : null;
 const FONT_FILE = /\.(woff2|woff|otf|ttf)$/i;
 const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -84,7 +86,7 @@ export const store = {
   me() { return db?.person || null; },
   signIn(email, name) {
     db = { person: { email, name: name || email.split('@')[0] }, studio: { slug: 'demo', name: (name || 'My') + ' Studio', plan: 'studio', fonts: SEED_STUDIO_FONTS },
-      copies: [...(SAMPLE_STATES ? SAMPLES() : []), ...SEED_COPIES.map((c) => ({ ...c, fonts: SEED_FONTS[c.id] ? SEED_FONTS[c.id].map((x) => ({ ...x })) : null, pins: (SEED_FINDINGS[c.id] || []).map((p, i) => ({ ...p, id: 'f' + i, at: c.created })), versions: [{ v: 1, at: c.created }], live: c.status === 'ready' ? 1 : null, ...(SAMPLE_STATES && c.id === '9x2arj4e' ? { refineFailed: true } : {}) }))], notifications: [] };
+      copies: [...(SAMPLE_STATES ? SAMPLES() : []), ...SEED_COPIES.map((c) => ({ ...c, fonts: SEED_FONTS[c.id] ? SEED_FONTS[c.id].map((x) => ({ ...x })) : null, pins: (SEED_FINDINGS[c.id] || []).map((p, i) => ({ ...p, id: 'f' + i, at: c.created })), versions: [{ v: 1, at: c.created }], live: c.status === 'ready' ? 1 : null, terms: TERMS, ...(SAMPLE_STATES && c.id === '9x2arj4e' ? { refineFailed: true } : {}) }))], notifications: [] };
     emit();
   },
   signOut() { db = null; emit(); },
@@ -166,6 +168,7 @@ export const store = {
   },
   checkBrandAudit() { return Promise.resolve(db.studio.audit || null); },
   brandFontsReady() { return true; },
+  terms() { return TERMS; },
   brandIconReady() { return true; },
   embedDefaultReady() { return true; },
   embedDefault() { return db.studio.embed || null; },
@@ -279,7 +282,7 @@ export const store = {
     const id = known ? known.id : Math.random().toString(36).slice(2, 10);
     let name = (known?.name || u.hostname.replace(/^www\./, '').split('.')[0]).replace(/[^a-z0-9]+/g, '-');
     while (db.copies.some((c) => c.name === name && c.status !== 'deleted')) name += '-2';
-    const c = { id, name, title: known?.title || u.hostname.replace(/^www\./, ''), url: u.href, ...(pages.length ? { chosenPages: pages } : {}), status: 'processing', created: now(), notes: [], pins: [], versions: [], live: null, simulated: !known };
+    const c = { id, name, title: known?.title || u.hostname.replace(/^www\./, ''), url: u.href, ...(pages.length ? { chosenPages: pages } : {}), status: 'processing', created: now(), notes: [], pins: [], versions: [], live: null, simulated: !known, terms: TERMS };
     db.copies.unshift(c); emit();
     // The real steps (runner.mjs), each as long as its median, at a minute a second: about 23 seconds in all.
     run(c, 1, () => {
