@@ -1,6 +1,7 @@
 // Checks what works and what breaks on a page: errors, overlays, images, scroll animations, menus,
 // galleries, the replica notice, and pixel difference against the original.
 import { readTopButton } from './top-button.mjs';
+import { readSearchButton } from './search-button.mjs';
 import { readCardColours } from './card-colours.mjs';
 import { pressMenuRow, pressMenuShut, pressMenuDown } from './menu-levels.mjs';
 import fs from 'node:fs';
@@ -1309,6 +1310,7 @@ export async function probeMenuRow(browser, url, row, deeper = null, prof = 'mob
     await page.evaluate(markPromos).catch(() => 0); await page.addStyleTag({ content: OVERLAY_HIDE_CSS }).catch(() => {});
     if (row === 'shut') return await pressMenuShut(page, async () => (await tapPhoneMenu(page)).state === 'pass');
     if (row === 'top') return await readTopButton(page);
+    if (row === 'search') return await readSearchButton(page);
     if (row === 'colours') return await readCardColours(page, { touch: prof === 'mobile' });
     if (row === 'down') return await pressMenuDown(page, async () => (await tapPhoneMenu(page)).state === 'pass');
     return await pressMenuRow(page, async () => (await tapPhoneMenu(page)).state === 'pass', row, deeper, prof);

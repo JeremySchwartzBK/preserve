@@ -89,6 +89,13 @@ const topb = async (style, act, name = 'btn--scroll-top') => { const p = await b
   await p.setContent(`<!doctype html><style>body{margin:0;height:4000px}button{position:fixed;right:20px;bottom:20px;width:44px;height:44px;${style}}</style><button class="${name}"></button><script>document.querySelector('button').onclick=function(){window.hit=1;${act}}</script>`);
   const r = await readTopButton(p); r.hit = await p.evaluate(() => window.hit || 0); await p.close(); return r; };
 const up = "scrollTo({top:0,behavior:'smooth'})", [live, dead, low, away, chat] = await Promise.all([topb('', up), topb('', ''), topb('bottom:100px', up), topb('display:none', up), topb('', up, 'chat-bubble')]);
+// And its comparison of the header's search button (search-button.mjs): opens a box, does nothing, goes to its own page.
+const { readSearchButton, searchDead } = await import('./search-button.mjs');
+const find = async (act, head = '<a href="/search">Search</a>') => { const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await p.route('https://shop.test/**', (r) => r.fulfill({ contentType: 'text/html', body: `<!doctype html><header>${head}</header><div id="box" style="display:none"><input type="search" name="q"></div><script>document.querySelector('header').onclick=function(e){${act}}</script>` }));
+  await p.goto('https://shop.test/'); const r = (await readSearchButton(p)).state; await p.close(); return r; };
+const shows = "e.preventDefault();document.getElementById('box').style.display='block'";
+const finds = await Promise.all([find(shows), find('e.preventDefault()'), find(''), find(shows, '<button class="header__searchToggle">o</button>'), find(shows, '<a href="/pages/research">Research</a>')]);
 delete process.env.PRESERVE_OFF; delete process.env.PRESERVE_PLATFORM;
 await browser.close();
 assert.ok(got.up, 'the back-to-top button still shows once you scroll down');
@@ -108,4 +115,6 @@ assert.equal(lift['opacity:0scrollShowEdge'], '10,30', 'the rule off: it stays l
 assert.deepEqual(ups, { slow: 1, covered: 1, slowscrollShowWait: 0, dead: 0 }, 'which presses go back to the top: ' + JSON.stringify(ups));
 assert.deepEqual([live, dead, low, away].map((c) => topButtonFault(live, c)), [null, 'dead', 'misplaced', 'gone'], JSON.stringify([live, dead, low, away]));
 assert.ok(chat.state === 'none' && !chat.hit && topButtonFault(chat, away) === null, 'a button of another name is left alone: ' + JSON.stringify(chat));
+assert.deepEqual(finds, ['opens', 'nothing', 'leaves', 'opens', 'none'], JSON.stringify(finds));
+assert.ok(searchDead({ state: 'opens' }, { state: 'nothing' }) && !searchDead({ state: 'leaves' }, { state: 'nothing' }) && !searchDead({ state: 'opens' }, { state: 'opens' }));
 console.log('capture-backdrop: ok');
