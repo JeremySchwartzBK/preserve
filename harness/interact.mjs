@@ -650,6 +650,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
   // (Each part the sweep found gets a little time of its own, so the menus and presses keep theirs.)
   if (out.swept) budgetMs += Math.min(60000, out.swept * 6000);
   if (ruleOff('pickersOpen')) await page.evaluate(() => { window.__pvNoPickers = 1; }).catch(() => {});
+  if (ruleOff('searchLinks')) await page.evaluate(() => { window.__pvNoSearchLinks = 1; }).catch(() => {});
   if (ruleOff('pressSealedNot')) await page.evaluate(() => { window.__pvPressSealed = 1; }).catch(() => {});
   // A control that puts the page into another language is left alone. What it does can't work in the copy, and pressing it
   // changes the words of the whole page for good: a chalet's three flags ("English | French | German") drive a translation
@@ -719,7 +720,7 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       // newest themes write "on:pointerenter" on the item and hear it on the document, so no listener is found on it.
       // Cranks and Coffee's five header menus were passed over as plain links; 2026-12-27. PRESERVE_OFF=headerMenuLinks)
       const menuLink = menuLinks && k === 'h' && why === 'page-listener' && e.matches('a[aria-haspopup]') && !!e.closest('header, nav, [role="banner"], [role="navigation"]') && e.getBoundingClientRect().top + scrollY < innerHeight * 0.5;
-      if (!opener && !menuLink && (k === 'c' || (why !== 'listener' && why !== 'sweep' && why !== 'ix2')) && e.closest('a[href]') && !/^(#|javascript:|$)/.test(e.closest('a[href]').getAttribute('href') || '')) return;
+      if (!opener && !menuLink && why !== 'search-link' && (k === 'c' || (why !== 'listener' && why !== 'sweep' && why !== 'ix2')) && e.closest('a[href]') && !/^(#|javascript:|$)/.test(e.closest('a[href]').getAttribute('href') || '')) return;
       if (opener) nNamed++;
       seen[k].add(e); list.push({ e, k, why });
     };
@@ -776,6 +777,13 @@ async function recordPresses(page, prof, { budgetMs = actsTime(prof), maxCand = 
       return false;
     };
     if (L.deleg.c && bare) { const got = new Set(); let n = 0; for (const e of document.querySelectorAll('a[href="#"]')) { if (n >= 8) break; const r = e.getBoundingClientRect(), c = getComputedStyle(e); if (r.width < 8 || r.height < 8 || c.visibility === 'hidden') continue; const k = (e.textContent || '').trim().slice(0, 40) + '|' + e.className; if (got.has(k)) continue; if (+c.opacity < 0.05) { if (!hoverShown(e)) continue; hovs.add(e); } const was = list.length; add(e, 'c', 'bare-link'); if (list.length > was) { got.add(k); n++; } } }
+    // The header's search button is often a link to the search page (for a browser without script) that the theme answers
+    // by opening its search panel, and nothing on it says so: pressed in the copy it only showed the note about links,
+    // in some twenty of 64 stores (Almada, Girlfriend, Kidznbaby and others, Shopify working set, 2027-01-02). The first
+    // two seen near the top are pressed; one that does leave the page is dropped like any other press that does.
+    // Other platforms. PRESERVE_OFF=searchLinks
+    if (shop && !window.__pvNoSearchLinks) { let n = 0; for (const e of document.querySelectorAll('a[href*="/search"]')) { if (n >= 2) break; let u; try { u = new URL(e.getAttribute('href'), location.href); } catch { continue; }
+      const r = e.getBoundingClientRect(); if (u.host !== location.host || !/\/search\/?$/.test(u.pathname) || u.search.length > 1 || r.top + scrollY > innerHeight * 0.5) continue; const was = list.length; add(e, 'c', 'search-link'); if (list.length > was) n++; } }
     // The same for the controls inside a plain box that listens for clicks (a header wrapper that handles its menu button).
     // (A holder that names what its buttons control is still a holder: Lindsay Letters' <carousel-navigation
     // aria-controls> with a button per collection was pressed once in its middle, "nothing changed", and neither tab

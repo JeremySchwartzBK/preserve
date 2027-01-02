@@ -89,6 +89,16 @@ try {
   const untrimmed = await less('pressOwnPartsTrimmed');
   assert.equal(what(untrimmed), 'h5 h5', 'rule off: the menu is left out ' + JSON.stringify(untrimmed.rec.skipped));
   assert.ok(!/h5/.test(what(await less('foldedHeadings'))), 'rule off: the headings are never tried');
+  // The header's search button: a link to the search page the theme answers by opening its panel (rule searchLinks).
+  // One the theme leaves alone goes to that page, and is not kept.
+  const FIND = LINKED.replace('<a href="/" aria-controls="nav" id="burger">Menu</a>', '<a class="find" href="/search">Search</a>').replace(/<footer>[\s\S]*<\/footer>/, ''), FIND_JS = `document.querySelector('.find').addEventListener('click', function (e) { e.preventDefault(); document.body.classList.add('m2a'); });
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') document.body.classList.remove('m2a'); });`;
+  const find = await run('shopify', FIND, FIND_JS);
+  assert.match(what(find), /^a$/, 'the search link that opens a panel is recorded: ' + JSON.stringify(find.rec));
+  process.env.PRESERVE_OFF = 'searchLinks'; const unfound = await run('shopify', FIND, FIND_JS); if (off) process.env.PRESERVE_OFF = off; else delete process.env.PRESERVE_OFF;
+  assert.equal(what(unfound), '', 'rule off: never tried');
+  const goes = await run('shopify', FIND, 'document.body.dataset.x = 1;');
+  assert.equal(what(goes), '', 'a search link that only leaves the page is not kept: ' + JSON.stringify(goes.rec));
   console.log('acts phone menu box: ok');
 } finally { if (was) process.env.PRESERVE_PLATFORM = was; else delete process.env.PRESERVE_PLATFORM; await browser.close(); }
 process.exit(0);
